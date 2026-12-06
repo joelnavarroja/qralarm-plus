@@ -1,0 +1,20 @@
+// Despertar Plus: build-time customisation of the upstream QRAlarm app.
+// Applied with `./gradlew --init-script ci/plus.init.gradle`, so no upstream build file is edited
+// and merging new upstream versions never conflicts with our changes.
+//
+// - Gives the app its own package id (com.sweak.qralarm.plus), so it installs next to the
+//   official app and is updated only by our own releases.
+// - Derives a version code that always grows: upstreamVersionCode * 10000 + PLUS_BUILD.
+
+def plusBuild = (System.getenv('PLUS_BUILD') ?: '0').toInteger() % 10000
+
+gradle.beforeProject { p ->
+    p.pluginManager.withPlugin('com.android.application') {
+        p.extensions.getByName('androidComponents').finalizeDsl { ext ->
+            def upstreamVersionCode = ext.defaultConfig.versionCode
+            ext.defaultConfig.versionCode = upstreamVersionCode * 10000 + plusBuild
+            ext.buildTypes.getByName('release').applicationIdSuffix = '.plus'
+            ext.buildTypes.getByName('release').versionNameSuffix = "-plus.${plusBuild}"
+        }
+    }
+}

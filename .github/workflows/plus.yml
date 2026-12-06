@@ -1,0 +1,118 @@
+name: Despertar Plus
+
+# Every day: merge the latest upstream QRAlarm, build the app with the Despertar Plus overlay,
+# sign it and publish it as a GitHub release. The app installs new releases by itself.
+
+on:
+  schedule:
+    - cron: '17 4 * * *' # every day at 04:17 UTC
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Publish a new build even if nothing changed'
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: despertar-plus
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Merge upstream QRAlarm
+        run: |
+          git config user.name "despertar-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream https://github.com/sweakpl/qralarm-android.git
+          git fetch --quiet upstream master
+          git merge --no-edit upstream/master
+          # Scheduled workflows stop after 60 days without commits; keep the repo active:
+          last_commit=$(git log -1 --format=%ct)
+          if [ $(( $(date +%s) - last_commit )) -gt $(( 50 * 86400 )) ]; then
+            git commit --allow-empty -m "chore: keepalive"
+          fi
+          git push origin HEAD:main
+
+      - name: Decide whether to build
+        id: decide
+        run: |
+          head=$(git rev-parse HEAD)
+          last=$(gh release view --json targetCommitish -q .targetCommitish 2>/dev/null || echo none)
+          if [ "${{ github.event_name }}" = "schedule" ] && [ "$head" = "$last" ]; then
+            echo "Nothing new since the last release."
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.force }}" != "true" ] && [ "$head" = "$last" ]; then
+            echo "Nothing new since the last release (use force to rebuild)."
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-java@v4
+        if: steps.decide.outputs.build == 'true'
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v4
+        if: steps.decide.outputs.build == 'true'
+
+      - name: Signing key
+        if: steps.decide.outputs.build == 'true'
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          echo "$KEYSTORE_B64" | base64 -d > app/despertar-plus.jks
+          {
+            echo "storeFile=despertar-plus.jks"
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyAlias=despertar"
+            echo "keyPassword=$KEYSTORE_PASSWORD"
+          } > keystore.properties
+
+      - name: Build
+        if: steps.decide.outputs.build == 'true'
+        env:
+          PLUS_BUILD: ${{ github.run_number }}
+        run: ./gradlew :app:assembleRelease --init-script ci/plus.init.gradle --no-daemon --console=plain
+
+      - name: Publish release
+        if: steps.decide.outputs.build == 'true'
+        run: |
+          meta=app/build/outputs/apk/release/output-metadata.json
+          version_code=$(jq -r '.elements[0].versionCode' "$meta")
+          version_name=$(jq -r '.elements[0].versionName' "$meta")
+          cp app/build/outputs/apk/release/app-release.apk despertar-plus.apk
+          upstream=$(git log -1 --format='%h %s' upstream/master)
+          gh release create "plus-$version_code" despertar-plus.apk \
+            --target "$(git rev-parse HEAD)" \
+            --title "Despertar $version_name" \
+            --notes "Compilación automática. Base QRAlarm: $upstream"
+
+      - name: Report a broken build
+        if: failure()
+        run: |
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          open=$(gh issue list --state open --search "Compilación fallida in:title" --json number -q '.[0].number')
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --body "Ha vuelto a fallar: $run_url"
+          else
+            gh issue create --title "Compilación fallida" --body "La compilación diaria ha fallado, probablemente porque QRAlarm ha cambiado algo que usa \`app/src/release/java/com/sweak/qralarm/plus/Upstream.kt\`. La app instalada sigue funcionando con la versión anterior. Detalles: $run_url"
+          fi

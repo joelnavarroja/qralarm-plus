@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="plus_app_name" translatable="false">Despertar</string>
+    <string name="plus_settings_label" translatable="false">Despertar · Ajustes</string>
+    <string name="plus_routine_label" translatable="false">Rutina de mañana</string>
+    <string name="plus_guard_label" translatable="false">Despertar · Protección</string>
+    <string name="plus_guard_description" translatable="false">Mientras suena la alarma: no deja salir de la pantalla de la alarma, cierra el menú de apagado y el panel rápido y no deja bajar el volumen. Antes de la alarma: impide forzar la detención o desinstalar la app. También arranca la rutina de mañana al apagar la alarma. Solo lee los nombres de las pantallas para hacer esto; no guarda ni envía nada.</string>
+
+    <string name="plus_toast_power_blocked" translatable="false">Primero escanea el código</string>
+    <string name="plus_toast_protected" translatable="false">Protegido hasta después de la alarma</string>
+    <string name="plus_toast_calibrated" translatable="false">Menú de apagado calibrado</string>
+
+    <string name="plus_routine_channel" translatable="false">Rutina de mañana</string>
+    <string name="plus_routine_step_title" translatable="false">Paso %1$d de %2$d · %3$s</string>
+    <string name="plus_routine_timer_hint" translatable="false">Termina solo; el móvil vibrará.</string>
+    <string name="plus_routine_manual_hint" translatable="false">Pulsa «Hecho» cuando acabes.</string>
+    <string name="plus_routine_done" translatable="false">Hecho</string>
+    <string name="plus_routine_finish" translatable="false">Terminar</string>
+    <string name="plus_routine_stop" translatable="false">Parar rutina</string>
+    <string name="plus_routine_done_title" translatable="false">Rutina completada</string>
+    <string name="plus_routine_done_text" translatable="false">Buen día.</string>
+</resources>

@@ -1,0 +1,178 @@
+package com.sweak.qralarm.plus.routine
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.sweak.qralarm.core.designsystem.theme.QRAlarmTheme
+import kotlinx.coroutines.delay
+
+/** Full-screen view of the current routine step, with a big "Hecho" button. */
+class RoutineActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        setContent {
+            QRAlarmTheme {
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    RoutineScreen(onClose = { finish() })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RoutineScreen(onClose: () -> Unit) {
+    val context = LocalContext.current
+    val version by RoutineEngine.version.collectAsState()
+    var snapshot by remember { mutableStateOf(RoutineEngine.snapshot(context)) }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var confirmStop by remember { mutableStateOf(false) }
+
+    LaunchedEffect(version) { snapshot = RoutineEngine.snapshot(context) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = System.currentTimeMillis()
+            snapshot = RoutineEngine.snapshot(context)
+            delay(1_000)
+        }
+    }
+
+    val step = snapshot.step
+    if (!snapshot.active || step == null) {
+        LaunchedEffect(Unit) { onClose() }
+        return
+    }
+    val isLast = snapshot.index == snapshot.total - 1
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .safeDrawingPadding()
+            .padding(24.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                "Paso ${snapshot.index + 1} de ${snapshot.total}",
+                style = MaterialTheme.typography.labelLarge
+            )
+            Spacer(Modifier.height(8.dp))
+            LinearProgressIndicator(
+                progress = { (snapshot.index + 1f) / snapshot.total },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(40.dp))
+            Text(
+                step.title,
+                fontSize = 40.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
+            )
+            if (step.instructions.isNotBlank()) {
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    step.instructions,
+                    style = MaterialTheme.typography.titleMedium,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+
+        if (snapshot.endsAt > 0) {
+            val remaining = ((snapshot.endsAt - now) / 1000).coerceAtLeast(0)
+            Text(
+                "%d:%02d".format(remaining / 60, remaining % 60),
+                fontSize = 72.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Light
+            )
+        } else {
+            Text(
+                "Cuando acabes, pulsa «${if (isLast) "Terminar" else "Hecho"}»",
+                style = MaterialTheme.typography.titleMedium,
+                textAlign = TextAlign.Center
+            )
+        }
+
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            if (step.mediaLink.isNotBlank()) {
+                OutlinedButton(
+                    onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(step.mediaLink.trim()))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Abrir la música") }
+                Spacer(Modifier.height(12.dp))
+            }
+            Button(
+                onClick = { RoutineEngine.next(context) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(72.dp)
+            ) {
+                Text(if (isLast) "Terminar" else "Hecho", fontSize = 24.sp)
+            }
+            Spacer(Modifier.height(8.dp))
+            TextButton(onClick = { confirmStop = true }) { Text("Parar rutina") }
+        }
+    }
+
+    if (confirmStop) {
+        AlertDialog(
+            onDismissRequest = { confirmStop = false },
+            title = { Text("¿Parar la rutina?") },
+            text = { Text("Se cancela lo que queda de la rutina de hoy.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmStop = false
+                    RoutineEngine.stop(context)
+                }) { Text("Parar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmStop = false }) { Text("Seguir") }
+            }
+        )
+    }
+}

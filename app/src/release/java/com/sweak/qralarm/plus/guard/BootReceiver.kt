@@ -1,0 +1,41 @@
+package com.sweak.qralarm.plus.guard
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import com.sweak.qralarm.plus.PlusPrefs
+import com.sweak.qralarm.plus.Upstream
+import com.sweak.qralarm.plus.update.UpdateScheduler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+
+/**
+ * After a reboot: if an alarm was still ringing when the phone went off (upstream keeps it marked
+ * as running), it rings again until the code is scanned. Switching the phone off is no escape.
+ */
+class BootReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val prefs = PlusPrefs(context)
+                if (prefs.resumeAfterReboot) {
+                    val interrupted = try {
+                        Upstream.interruptedAlarm(context)
+                    } catch (_: Throwable) {
+                        null // storage not unlocked yet; BOOT_COMPLETED will try again
+                    }
+                    if (interrupted != null && !Upstream.isAlarmRinging(context)) {
+                        Upstream.scheduleImmediateRing(context, interrupted.alarmId)
+                    }
+                }
+                if (intent.action != Intent.ACTION_LOCKED_BOOT_COMPLETED) {
+                    UpdateScheduler.ensureScheduled(context)
+                }
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+}
