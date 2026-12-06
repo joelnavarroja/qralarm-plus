@@ -31,7 +31,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
@@ -64,13 +64,13 @@ jobs:
             echo "build=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         if: steps.decide.outputs.build == 'true'
         with:
           distribution: temurin
           java-version: 21
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
         if: steps.decide.outputs.build == 'true'
 
       - name: Signing key
@@ -91,7 +91,7 @@ jobs:
         if: steps.decide.outputs.build == 'true'
         env:
           PLUS_BUILD: ${{ github.run_number }}
-        run: ./gradlew :app:assembleRelease --init-script ci/plus.init.gradle --no-daemon --console=plain
+        run: ./gradlew :app:assembleRelease --init-script ci/plus.init.gradle --no-daemon --console=plain --stacktrace
 
       - name: Publish release
         if: steps.decide.outputs.build == 'true'
@@ -114,5 +114,5 @@ jobs:
           if [ -n "$open" ]; then
             gh issue comment "$open" --body "Ha vuelto a fallar: $run_url"
           else
-            gh issue create --title "Compilación fallida" --body "La compilación diaria ha fallado, probablemente porque QRAlarm ha cambiado algo que usa \`app/src/release/java/com/sweak/qralarm/plus/Upstream.kt\`. La app instalada sigue funcionando con la versión anterior. Detalles: $run_url"
+            gh api "repos/$GITHUB_REPOSITORY/issues" -f title="Compilación fallida" -f body="La compilación diaria ha fallado, probablemente porque QRAlarm ha cambiado algo que usa \`app/src/release/java/com/sweak/qralarm/plus/Upstream.kt\`. La app instalada sigue funcionando con la versión anterior. Detalles: $run_url"
           fi
