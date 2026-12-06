@@ -60,6 +60,77 @@ class PlusPrefs(context: Context) {
     var routineStepEndsAt: Long
         get() = sp.getLong("routine_step_ends", 0)
         set(v) = sp.edit(commit = true) { putLong("routine_step_ends", v) }
+    /** Which routine is running: a [com.sweak.qralarm.plus.routine.RoutineKind] key. */
+    var routineKind: String
+        get() = sp.getString("routine_kind", "morning") ?: "morning"
+        set(v) = sp.edit(commit = true) { putString("routine_kind", v) }
+    var routineStartedAt: Long
+        get() = sp.getLong("routine_started", 0)
+        set(v) = sp.edit(commit = true) { putLong("routine_started", v) }
+    /** The alarm that started the morning routine; it rings again if a required scan is missed. */
+    var routineAlarmId: Long
+        get() = sp.getLong("routine_alarm", -1)
+        set(v) = sp.edit(commit = true) { putLong("routine_alarm", v) }
+    /** True while the running routine still has a code to scan before a deadline. */
+    var routineLocked: Boolean
+        get() = sp.getBoolean("routine_locked", false)
+        set(v) = sp.edit(commit = true) { putBoolean("routine_locked", v) }
+
+    // Night routine
+    var nightRoutineEnabled: Boolean
+        get() = sp.getBoolean("night_enabled", false)
+        set(v) = sp.edit { putBoolean("night_enabled", v) }
+    var nightRoutineJson: String?
+        get() = sp.getString("night_json", null)
+        set(v) = sp.edit { putString("night_json", v) }
+    /** Minute of the day the night routine starts, or -1 to start it with the bedtime heads-up. */
+    var nightStartMinute: Int
+        get() = sp.getInt("night_start", -1)
+        set(v) = sp.edit { putInt("night_start", v) }
+    var nightScheduledAt: Long
+        get() = sp.getLong("night_scheduled", 0)
+        set(v) = sp.edit { putLong("night_scheduled", v) }
+
+    // App blocking during set hours, unlocked by scanning a code
+    var blockEnabled: Boolean
+        get() = sp.getBoolean("block_enabled", false)
+        set(v) = sp.edit { putBoolean("block_enabled", v) }
+    var blockStartMinute: Int
+        get() = sp.getInt("block_start", 23 * 60)
+        set(v) = sp.edit { putInt("block_start", v) }
+    var blockEndMinute: Int
+        get() = sp.getInt("block_end", 7 * 60)
+        set(v) = sp.edit { putInt("block_end", v) }
+    /** Block every app except the phone, the keyboard, the home screen and this app. */
+    var blockAll: Boolean
+        get() = sp.getBoolean("block_all", false)
+        set(v) = sp.edit { putBoolean("block_all", v) }
+    var blockedPackages: Set<String>
+        get() = sp.getStringSet("blocked_pkgs", emptySet()) ?: emptySet()
+        set(v) = sp.edit { putStringSet("blocked_pkgs", v) }
+    var unlockMinutes: Int
+        get() = sp.getInt("unlock_min", 10)
+        set(v) = sp.edit { putInt("unlock_min", v) }
+    var unlockCode: String
+        get() = sp.getString("unlock_code", "") ?: ""
+        set(v) = sp.edit { putString("unlock_code", v) }
+    var unlockedUntil: Long
+        get() = sp.getLong("unlocked_until", 0)
+        set(v) = sp.edit(commit = true) { putLong("unlocked_until", v) }
+
+    /** True while [blockEnabled] and the clock is inside the blocking hours (which may span midnight). */
+    fun isInBlockWindow(now: Long = System.currentTimeMillis()): Boolean {
+        if (!blockEnabled) return false
+        val calendar = java.util.Calendar.getInstance().apply { timeInMillis = now }
+        val minute = calendar.get(java.util.Calendar.HOUR_OF_DAY) * 60 + calendar.get(java.util.Calendar.MINUTE)
+        val start = blockStartMinute
+        val end = blockEndMinute
+        return when {
+            start == end -> false
+            start < end -> minute in start until end
+            else -> minute >= start || minute < end
+        }
+    }
 
     /** Last time the user tapped a routine button: proof of being awake for the wake-up check. */
     var lastUserActionAt: Long
@@ -123,6 +194,8 @@ class PlusPrefs(context: Context) {
         if (!protectApp) return false
         if (ringingSince > 0 && now - ringingSince < 3 * 3_600_000L) return true
         if (isWakeCheckPending(now)) return true
+        if (routineActive && routineLocked) return true
+        if (isInBlockWindow(now)) return true
         val next = nextAlarmMillis
         if (next <= 0 || protectHoursBefore <= 0) return false
         return next - now in 0..protectHoursBefore * 3_600_000L

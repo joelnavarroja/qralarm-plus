@@ -10,6 +10,7 @@ import android.content.Intent
 import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.os.Build
+import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -40,7 +41,12 @@ object WakeCheck {
     private const val RC_TIMEOUT = 7_802
     private const val RC_CONFIRM = 7_803
     private const val RC_OPEN = 7_804
+    /** A routine tap counts as awake if it came at most this long before the check... */
     private const val RECENT_ACTION_MS = 3 * 60_000L
+    /** ...and in the second half of the wait, so one tap right after scanning is not enough. */
+    private const val STALE_MS = 2 * 3_600_000L
+    /** A running timer step (e.g. the shower) moves the check to its end, at most this far. */
+    private const val MAX_POSTPONE_MS = 20 * 60_000L
 
     private val _version = MutableStateFlow(0L)
     /** Changes whenever a check starts or ends, so the check screen can react. */
@@ -66,22 +72,39 @@ object WakeCheck {
     /** Drops any pending check without counting it, e.g. because an alarm rings again. */
     fun cancel(context: Context) {
         val prefs = PlusPrefs(context)
+        val wasPrompting = prefs.wakeCheckDeadline > 0
         prefs.wakeCheckDueAt = 0
         prefs.wakeCheckDeadline = 0
         cancelAlarm(context, RC_DUE, ACTION_DUE)
         cancelAlarm(context, RC_TIMEOUT, ACTION_TIMEOUT)
         context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
+        if (wasPrompting) stopVibration(context)
         bump()
     }
 
     fun onDue(context: Context) {
         val prefs = PlusPrefs(context)
-        if (prefs.wakeCheckDueAt == 0L) return
-        prefs.wakeCheckDueAt = 0
+        val dueAt = prefs.wakeCheckDueAt
+        if (dueAt == 0L) return
         val now = System.currentTimeMillis()
-        if (Upstream.isAlarmRinging(context)) return
+        if (Upstream.isAlarmRinging(context)) {
+            prefs.wakeCheckDueAt = 0
+            return
+        }
 
-        if (now - prefs.lastUserActionAt < RECENT_ACTION_MS) {
+        // In the middle of a timed routine step (shower...) nobody can tap: ask when it ends.
+        val stepEndsAt = prefs.routineStepEndsAt
+        if (prefs.routineActive && stepEndsAt > now && stepEndsAt - dueAt < MAX_POSTPONE_MS) {
+            val newDue = stepEndsAt + 60_000L
+            prefs.wakeCheckDueAt = newDue
+            setAlarm(context, RC_DUE, ACTION_DUE, newDue)
+            return
+        }
+        prefs.wakeCheckDueAt = 0
+
+        val wait = prefs.wakeCheckMinutes * 60_000L
+        val tapWindow = minOf(RECENT_ACTION_MS, wait / 2)
+        if (prefs.lastUserActionAt > 0 && now - prefs.lastUserActionAt < tapWindow) {
             WakeLog.onWakeCheck(prefs, passed = true)
             bump()
             return
@@ -112,6 +135,7 @@ object WakeCheck {
         if (prefs.wakeCheckDeadline == 0L) return
         prefs.wakeCheckDeadline = 0
         context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
+        stopVibration(context)
         WakeLog.onWakeCheck(prefs, passed = false)
         val alarmId = prefs.wakeCheckAlarmId
         if (alarmId >= 0 && !Upstream.isAlarmRinging(context)) {
@@ -120,10 +144,20 @@ object WakeCheck {
         bump()
     }
 
-    /** After a reboot: a check that was running counts as failed; a scheduled one is set again. */
+    /**
+     * After a reboot: a check that was running counts as failed; a scheduled one is set again.
+     * Checks from hours ago (the battery died, say) are dropped instead.
+     */
     fun restoreAfterBoot(context: Context) {
         val prefs = PlusPrefs(context)
         val now = System.currentTimeMillis()
+        val deadline = prefs.wakeCheckDeadline
+        val dueAt = prefs.wakeCheckDueAt
+        if ((deadline > 0 && now - deadline > STALE_MS) || (dueAt > 0 && now - dueAt > STALE_MS)) {
+            prefs.wakeCheckDeadline = 0
+            prefs.wakeCheckDueAt = 0
+            return
+        }
         when {
             prefs.wakeCheckDeadline > 0 -> {
                 prefs.wakeCheckDeadline = 1 // make onTimeout act even if the deadline is stale
@@ -231,7 +265,17 @@ object WakeCheck {
         val pattern = longArrayOf(0, 600, 900)
         val repeats = (RESPONSE_SECONDS * 1_000L / pattern.sum()).toInt()
         val timings = LongArray(1 + repeats * 2) { i -> if (i == 0) 0 else pattern[1 + (i - 1) % 2] }
-        vibrator(context)?.vibrate(VibrationEffect.createWaveform(timings, -1))
+        val effect = VibrationEffect.createWaveform(timings, -1)
+        // Alarm usage, or Android drops vibrations from apps that are not on screen.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            vibrator(context)?.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_ALARM))
+        } else {
+            @Suppress("DEPRECATION")
+            vibrator(context)?.vibrate(
+                effect,
+                AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build()
+            )
+        }
     }
 
     private fun stopVibration(context: Context) {

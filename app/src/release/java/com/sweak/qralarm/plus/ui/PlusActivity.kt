@@ -7,6 +7,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +22,8 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -37,6 +40,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -49,6 +54,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.getValue
@@ -67,7 +74,11 @@ import androidx.compose.ui.unit.dp
 import com.sweak.qralarm.app.activity.MainActivity
 import com.sweak.qralarm.core.designsystem.theme.QRAlarmTheme
 import com.sweak.qralarm.plus.PlusPrefs
+import com.sweak.qralarm.plus.focus.AppBlocker
 import com.sweak.qralarm.plus.guard.GuardService
+import com.sweak.qralarm.plus.routine.NightRoutine
+import com.sweak.qralarm.plus.routine.RoutineKind
+import com.sweak.qralarm.plus.scan.CodeScanActivity
 import com.sweak.qralarm.plus.routine.RoutineEngine
 import com.sweak.qralarm.plus.routine.RoutineStep
 import com.sweak.qralarm.plus.routine.RoutineStore
@@ -117,19 +128,62 @@ private fun PlusScreen(refreshKey: Int) {
 
     val locked = remember(key) { prefs.isInProtectionWindow() }
     val guardOn = remember(key) { GuardService.isRunning() }
-    var steps by remember { mutableStateOf(RoutineStore.load(prefs)) }
-    var editing by remember { mutableStateOf<Pair<Int, RoutineStep>?>(null) }
+    var morningSteps by remember { mutableStateOf(RoutineStore.load(prefs, RoutineKind.MORNING)) }
+    var nightSteps by remember { mutableStateOf(RoutineStore.load(prefs, RoutineKind.NIGHT)) }
+    var editing by remember { mutableStateOf<Triple<RoutineKind, Int, RoutineStep>?>(null) }
+    var pickingApps by remember { mutableStateOf(false) }
+    var pickingTime by remember { mutableStateOf<TimeTarget?>(null) }
+    val registerUnlockCode = rememberLauncherForActivityResult(CodeScanActivity.Contract()) { code ->
+        if (code != null) {
+            prefs.unlockCode = code
+            Toast.makeText(context, "Código de desbloqueo guardado", Toast.LENGTH_SHORT).show()
+            tick++
+        }
+    }
     var updateStatus by remember(key) { mutableStateOf(prefs.lastUpdateStatus) }
     val mornings = remember(key) { WakeLog.load(prefs) }
 
     fun bedtimeChanged() {
         Bedtime.reschedule(context, prefs.nextAlarmMillis)
+        NightRoutine.reschedule(context, prefs.nextAlarmMillis)
         changed()
     }
 
-    fun saveSteps(newSteps: List<RoutineStep>) {
-        steps = newSteps
-        RoutineStore.save(prefs, newSteps)
+    fun stepsOf(kind: RoutineKind) = if (kind == RoutineKind.NIGHT) nightSteps else morningSteps
+
+    fun saveSteps(kind: RoutineKind, newSteps: List<RoutineStep>) {
+        if (kind == RoutineKind.NIGHT) nightSteps = newSteps else morningSteps = newSteps
+        RoutineStore.save(prefs, newSteps, kind)
+    }
+
+    fun LazyListScope.routineSteps(kind: RoutineKind) {
+        val steps = stepsOf(kind)
+        itemsIndexed(steps, key = { _, step -> kind.key + step.id }) { index, step ->
+            StepCard(
+                index = index,
+                step = step,
+                kind = kind,
+                canMoveUp = index > 0,
+                canMoveDown = index < steps.lastIndex,
+                onMoveUp = { saveSteps(kind, steps.toMutableList().apply { add(index - 1, removeAt(index)) }) },
+                onMoveDown = { saveSteps(kind, steps.toMutableList().apply { add(index + 1, removeAt(index)) }) },
+                onEdit = { editing = Triple(kind, index, step) },
+                onDelete = { saveSteps(kind, steps.toMutableList().apply { removeAt(index) }) }
+            )
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = {
+                    editing = Triple(kind, steps.size, RoutineStep(title = "Nuevo paso", mode = StepMode.MANUAL, minutes = 5))
+                }) { Text("Añadir paso") }
+                Button(onClick = { RoutineEngine.start(context, kind) }, enabled = steps.isNotEmpty() && !prefs.routineActive) {
+                    Text("Probar")
+                }
+            }
+            TextButton(onClick = { saveSteps(kind, RoutineStore.defaults(kind)) }) {
+                Text("Restablecer la rutina de ejemplo")
+            }
+        }
     }
 
     LazyColumn(
@@ -357,40 +411,105 @@ private fun PlusScreen(refreshKey: Int) {
             }
         }
 
-        // --- Routine -----------------------------------------------------------------------
+        // --- Morning routine --------------------------------------------------------------
         item { SectionTitle("Rutina de mañana") }
         item {
-            SwitchRow("Empezar la rutina al apagar la alarma", prefs.routineEnabled, enabled = true) {
-                prefs.routineEnabled = it; changed()
+            Column {
+                SwitchRow("Empezar la rutina al apagar la alarma", prefs.routineEnabled, enabled = true) {
+                    prefs.routineEnabled = it; changed()
+                }
+                Text(
+                    "Para una cadena de códigos (baño → cocina → …) añade pasos «Escanear código»: " +
+                        "si no lo escaneas a tiempo, la alarma vuelve a sonar.",
+                    style = MaterialTheme.typography.bodySmall
+                )
             }
         }
-        itemsIndexed(steps, key = { _, step -> step.id }) { index, step ->
-            StepCard(
-                index = index,
-                step = step,
-                canMoveUp = index > 0,
-                canMoveDown = index < steps.lastIndex,
-                onMoveUp = {
-                    saveSteps(steps.toMutableList().apply { add(index - 1, removeAt(index)) })
-                },
-                onMoveDown = {
-                    saveSteps(steps.toMutableList().apply { add(index + 1, removeAt(index)) })
-                },
-                onEdit = { editing = index to step },
-                onDelete = { saveSteps(steps.toMutableList().apply { removeAt(index) }) }
-            )
-        }
+        routineSteps(RoutineKind.MORNING)
+
+        // --- Night routine ----------------------------------------------------------------
+        item { SectionTitle("Rutina de noche") }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = {
-                    editing = steps.size to RoutineStep(title = "Nuevo paso", mode = StepMode.MANUAL, minutes = 5)
-                }) { Text("Añadir paso") }
-                Button(onClick = { RoutineEngine.start(context) }, enabled = steps.isNotEmpty()) {
-                    Text("Probar rutina")
+            Column {
+                SwitchRow("Empezar la rutina de noche", prefs.nightRoutineEnabled, enabled = true) {
+                    prefs.nightRoutineEnabled = it; bedtimeChanged()
+                }
+                ChoiceRow(
+                    title = "Cuándo",
+                    options = listOf(true, false),
+                    label = { if (it) "Con el aviso de dormir" else "A una hora fija" },
+                    selected = prefs.nightStartMinute < 0,
+                    enabled = prefs.nightRoutineEnabled
+                ) { auto ->
+                    prefs.nightStartMinute = if (auto) -1 else 22 * 60 + 30
+                    bedtimeChanged()
+                }
+                if (prefs.nightStartMinute >= 0) {
+                    OutlinedButton(onClick = { pickingTime = TimeTarget.NIGHT }, enabled = prefs.nightRoutineEnabled) {
+                        Text("A las ${AppBlocker.minuteLabel(prefs.nightStartMinute)}")
+                    }
+                }
+                val nextNight = prefs.nightScheduledAt
+                if (prefs.nightRoutineEnabled && nextNight > 0) {
+                    Text("Próxima: ${Bedtime.timeLabel(nextNight)}", style = MaterialTheme.typography.bodySmall)
                 }
             }
-            TextButton(onClick = { saveSteps(RoutineStore.defaultSteps) }) {
-                Text("Restablecer la rutina de ejemplo")
+        }
+        routineSteps(RoutineKind.NIGHT)
+
+        // --- App blocking -------------------------------------------------------------------
+        item { SectionTitle("Bloquear apps") }
+        item {
+            Column {
+                val hasCode = prefs.unlockCode.isNotBlank()
+                SwitchRow(
+                    "Bloquear apps de ${AppBlocker.minuteLabel(prefs.blockStartMinute)} a ${AppBlocker.minuteLabel(prefs.blockEndMinute)}",
+                    prefs.blockEnabled,
+                    enabled = !locked && hasCode
+                ) { prefs.blockEnabled = it; changed() }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { pickingTime = TimeTarget.BLOCK_START }, enabled = !locked) {
+                        Text("Desde ${AppBlocker.minuteLabel(prefs.blockStartMinute)}")
+                    }
+                    OutlinedButton(onClick = { pickingTime = TimeTarget.BLOCK_END }, enabled = !locked) {
+                        Text("Hasta ${AppBlocker.minuteLabel(prefs.blockEndMinute)}")
+                    }
+                }
+                ChoiceRow(
+                    title = "Qué bloquear",
+                    options = listOf(false, true),
+                    label = { if (it) "Todo el móvil" else "Solo las apps elegidas" },
+                    selected = prefs.blockAll,
+                    enabled = !locked
+                ) { prefs.blockAll = it; changed() }
+                if (!prefs.blockAll) {
+                    OutlinedButton(onClick = { pickingApps = true }, enabled = !locked) {
+                        Text("Elegir apps (${prefs.blockedPackages.size})")
+                    }
+                }
+                ChoiceRow(
+                    title = "Al escanear el código, usarlas durante",
+                    options = listOf(5, 10, 15, 30),
+                    label = { "$it min" },
+                    selected = prefs.unlockMinutes,
+                    enabled = !locked
+                ) { prefs.unlockMinutes = it; changed() }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (hasCode) "Código de desbloqueo guardado" else "Primero registra un código de desbloqueo",
+                        modifier = Modifier.weight(1f),
+                        color = if (hasCode) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error
+                    )
+                    OutlinedButton(
+                        onClick = { registerUnlockCode.launch(null to "Escanea el código que usarás para desbloquear") },
+                        enabled = !locked
+                    ) { Text(if (hasCode) "Cambiar" else "Registrar") }
+                }
+                Text(
+                    "«Todo el móvil» deja libres el teléfono, el teclado, la pantalla de inicio y esta app. " +
+                        "Pon el código lejos de la cama (por ejemplo, junto al cargador fuera del cuarto).",
+                    style = MaterialTheme.typography.bodySmall
+                )
             }
         }
 
@@ -420,15 +539,45 @@ private fun PlusScreen(refreshKey: Int) {
         }
     }
 
-    editing?.let { (index, step) ->
+    editing?.let { (kind, index, step) ->
         StepEditor(
             initial = step,
+            kind = kind,
             onDismiss = { editing = null },
             onSave = { edited ->
-                val list = steps.toMutableList()
+                val list = stepsOf(kind).toMutableList()
                 if (index < list.size) list[index] = edited else list.add(edited)
-                saveSteps(list)
+                saveSteps(kind, list)
                 editing = null
+            }
+        )
+    }
+
+    if (pickingApps) {
+        AppPicker(
+            selected = prefs.blockedPackages,
+            onDismiss = { pickingApps = false },
+            onSave = { prefs.blockedPackages = it; pickingApps = false; changed() }
+        )
+    }
+
+    pickingTime?.let { target ->
+        val initial = when (target) {
+            TimeTarget.NIGHT -> prefs.nightStartMinute.coerceAtLeast(0)
+            TimeTarget.BLOCK_START -> prefs.blockStartMinute
+            TimeTarget.BLOCK_END -> prefs.blockEndMinute
+        }
+        TimeDialog(
+            initialMinute = initial,
+            onDismiss = { pickingTime = null },
+            onSave = { minute ->
+                when (target) {
+                    TimeTarget.NIGHT -> { prefs.nightStartMinute = minute; bedtimeChanged() }
+                    TimeTarget.BLOCK_START -> prefs.blockStartMinute = minute
+                    TimeTarget.BLOCK_END -> prefs.blockEndMinute = minute
+                }
+                pickingTime = null
+                changed()
             }
         )
     }
@@ -570,6 +719,7 @@ private fun <T> ChoiceRow(
 private fun StepCard(
     index: Int,
     step: RoutineStep,
+    kind: RoutineKind,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
     onMoveUp: () -> Unit,
@@ -582,7 +732,15 @@ private fun StepCard(
             Column(Modifier.weight(1f)) {
                 Text("${index + 1}. ${step.title}", style = MaterialTheme.typography.titleMedium)
                 val parts = buildList {
-                    add(if (step.mode == StepMode.TIMER) "${step.minutes} min" else "hasta pulsar Hecho")
+                    when (step.mode) {
+                        StepMode.TIMER -> add("${step.minutes} min")
+                        StepMode.MANUAL -> add("hasta pulsar Hecho")
+                        StepMode.SCAN -> {
+                            add("escanear código")
+                            if (step.code.isBlank()) add("sin código registrado")
+                            else if (kind == RoutineKind.MORNING && step.minutes > 0) add("en ${step.minutes} min o vuelve a sonar")
+                        }
+                    }
                     if (step.mediaLink.isNotBlank()) add("con música")
                 }
                 Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
@@ -596,11 +754,24 @@ private fun StepCard(
 }
 
 @Composable
-private fun StepEditor(initial: RoutineStep, onDismiss: () -> Unit, onSave: (RoutineStep) -> Unit) {
+private fun StepEditor(
+    initial: RoutineStep,
+    kind: RoutineKind,
+    onDismiss: () -> Unit,
+    onSave: (RoutineStep) -> Unit
+) {
     var title by remember { mutableStateOf(initial.title) }
     var instructions by remember { mutableStateOf(initial.instructions) }
     var mode by remember { mutableStateOf(initial.mode) }
-    var minutes by remember { mutableStateOf(initial.minutes.coerceAtLeast(1).toString()) }
+    var minutes by remember {
+        mutableStateOf(
+            (if (initial.mode == StepMode.SCAN) initial.minutes.coerceAtLeast(0) else initial.minutes.coerceAtLeast(1)).toString()
+        )
+    }
+    var code by remember { mutableStateOf(initial.code) }
+    val registerCode = rememberLauncherForActivityResult(CodeScanActivity.Contract()) { scanned ->
+        if (scanned != null) code = scanned
+    }
     var link by remember { mutableStateOf(initial.mediaLink) }
     var volume by remember { mutableStateOf(initial.volumePercent.toFloat()) }
 
@@ -619,18 +790,43 @@ private fun StepEditor(initial: RoutineStep, onDismiss: () -> Unit, onSave: (Rou
                     label = { Text("Qué hacer (opcional)") },
                     minLines = 2
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     FilterChip(selected = mode == StepMode.TIMER, onClick = { mode = StepMode.TIMER }, label = { Text("Temporizador") })
                     FilterChip(selected = mode == StepMode.MANUAL, onClick = { mode = StepMode.MANUAL }, label = { Text("Hasta pulsar Hecho") })
+                    FilterChip(selected = mode == StepMode.SCAN, onClick = { mode = StepMode.SCAN }, label = { Text("Escanear código") })
                 }
-                if (mode == StepMode.TIMER) {
+                if (mode == StepMode.SCAN) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            if (code.isBlank()) "Sin código: registra el QR o código de barras de este sitio"
+                            else "Código registrado",
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        OutlinedButton(onClick = { registerCode.launch(null to "Escanea el código de este paso") }) {
+                            Text(if (code.isBlank()) "Registrar" else "Cambiar")
+                        }
+                    }
+                }
+                if (mode == StepMode.TIMER || (mode == StepMode.SCAN && kind == RoutineKind.MORNING)) {
                     OutlinedTextField(
                         value = minutes,
                         onValueChange = { minutes = it.filter(Char::isDigit).take(3) },
-                        label = { Text("Minutos") },
+                        label = {
+                            Text(if (mode == StepMode.SCAN) "Minutos para escanearlo (0 = sin límite)" else "Minutos")
+                        },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                     )
+                    if (mode == StepMode.SCAN) {
+                        Text(
+                            "Si no lo escaneas a tiempo, la alarma vuelve a sonar y luego la rutina sigue aquí.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                 }
                 OutlinedTextField(
                     value = link,
@@ -657,7 +853,12 @@ private fun StepEditor(initial: RoutineStep, onDismiss: () -> Unit, onSave: (Rou
                             title = title.ifBlank { "Paso" },
                             instructions = instructions.trim(),
                             mode = mode,
-                            minutes = minutes.toIntOrNull()?.coerceIn(1, 240) ?: 5,
+                            minutes = if (mode == StepMode.SCAN) {
+                                minutes.toIntOrNull()?.coerceIn(0, 240) ?: 0
+                            } else {
+                                minutes.toIntOrNull()?.coerceIn(1, 240) ?: 5
+                            },
+                            code = code,
                             mediaLink = link.trim(),
                             volumePercent = volume.toInt()
                         )
@@ -665,6 +866,51 @@ private fun StepEditor(initial: RoutineStep, onDismiss: () -> Unit, onSave: (Rou
                 }
             ) { Text("Guardar") }
         },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
+    )
+}
+
+private enum class TimeTarget { NIGHT, BLOCK_START, BLOCK_END }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TimeDialog(initialMinute: Int, onDismiss: () -> Unit, onSave: (Int) -> Unit) {
+    val state = rememberTimePickerState(initialHour = initialMinute / 60, initialMinute = initialMinute % 60, is24Hour = true)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        text = { TimePicker(state = state) },
+        confirmButton = { TextButton(onClick = { onSave(state.hour * 60 + state.minute) }) { Text("Guardar") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
+    )
+}
+
+@Composable
+private fun AppPicker(selected: Set<String>, onDismiss: () -> Unit, onSave: (Set<String>) -> Unit) {
+    val context = LocalContext.current
+    val apps = remember { AppBlocker.launchableApps(context) }
+    var chosen by remember { mutableStateOf(selected) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Apps que bloquear") },
+        text = {
+            LazyColumn(Modifier.height(420.dp)) {
+                items(apps, key = { it.packageName }) { app ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Checkbox(
+                            checked = app.packageName in chosen,
+                            onCheckedChange = { on ->
+                                chosen = if (on) chosen + app.packageName else chosen - app.packageName
+                            }
+                        )
+                        Text(app.label)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(chosen) }) { Text("Guardar") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
     )
 }

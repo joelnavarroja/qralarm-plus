@@ -5,29 +5,58 @@ Personal, unofficial fork of [QRAlarm](https://github.com/sweakpl/qralarm-androi
 with the original author. If you just want a great QR alarm, use the official app and support its
 developer by buying QRAlarm PRO.
 
+## Install
+
+1. On the phone, open [the latest release](../../releases/latest) and download `despertar-plus.apk`.
+2. Open it and allow installing from the browser. If Play Protect warns, choose "Install anyway".
+3. Open **Despertar · Ajustes** and follow "Configuración inicial". If the accessibility switch is
+   greyed out: Settings → Apps → Despertar → ⋮ → "Allow restricted settings".
+
+The app checks this repository once a day and installs new releases by itself.
+
 ## What it adds
 
 All additions live in `app/src/release/` and `ci/`; no upstream file is edited, so new upstream
 versions merge without conflicts.
 
-- **Guard while the alarm rings** (accessibility service): keeps the alarm screen in front, closes
-  the power menu and quick settings, blocks lowering the volume. Emergency calls stay allowed. The
-  guards release themselves after a configurable time (30/60/90 min).
-- **App protection around alarm time**: from N hours before the alarm until it is dismissed, the
-  app's info page (force stop, uninstall), the uninstall dialog and the guard's accessibility page
-  are closed.
-- **Rings again after a reboot**: if the phone is switched off while the alarm rings, it rings again
-  when it starts.
-- **Morning routine**: starts when the alarm is dismissed. Configurable steps (timer or "Done"
-  button), each optionally opening a Spotify (or any) link that plays and pauses by itself.
-- **Self-updating**: a GitHub Action merges upstream every day, builds, signs and publishes a
-  release; the app checks once a day and installs it.
+| Module (`app/src/release/java/com/sweak/qralarm/plus/`) | What it does |
+| --- | --- |
+| `guard/` | Accessibility service. While the alarm rings: keeps the alarm screen in front, closes the power menu and quick settings, blocks lowering the volume (emergency calls stay allowed). Around alarm time: stops force-stop, uninstall and switching the guard off. Rings again after a reboot. |
+| `wake/` | Wake-up check: N minutes after dismissing, "still awake?"; no tap in 90 s → the alarm rings again. |
+| `routine/` | Morning routine (starts on dismissal) and night routine (fixed time or with the bedtime reminder). Steps: timer, "done" button, or scan a code. In the morning, a code not scanned in time makes the alarm ring again (QR chain: bathroom → kitchen → …). Steps can open a Spotify link that plays and pauses by itself. |
+| `focus/` | App blocking during set hours (chosen apps or the whole phone except essentials); scanning the unlock code opens them for a few minutes. |
+| `sleep/` | Bedtime reminder counted back from the next alarm (hours of sleep + 15 min). |
+| `stats/` | Mornings log: minutes to get up, snoozes, routine done, streak. |
+| `scan/` | Own QR/bar code scanner (CameraX + ZXing). |
+| `update/` | Daily self-update from this repository's releases. |
+| `ui/` | Settings screen. |
+| `Upstream.kt` | The only file that uses upstream classes. |
 
 ## How it is built
 
+- `.github/workflows/plus.yml` runs every day: merges upstream `master`, builds the release APK
+  with `--init-script ci/plus.init.gradle`, signs it and publishes a release `plus-<versionCode>`.
+  If nothing changed it does nothing; if the build breaks it opens an issue and installed apps
+  keep the previous version.
 - `ci/plus.init.gradle` sets the package id (`com.sweak.qralarm.plus`) and a growing version code
   (`upstreamVersionCode * 10000 + run number`) without touching `build.gradle.kts`.
-- `app/src/release/java/com/sweak/qralarm/plus/Upstream.kt` is the only file that uses upstream
-  classes. If an upstream change breaks the build, the workflow opens an issue and the installed
-  app keeps working.
 - Secrets: `KEYSTORE_B64` (base64 of the signing keystore) and `KEYSTORE_PASSWORD`.
+
+### Build it yourself
+
+Requirements: JDK 21 and the Android SDK (Android Studio installs both).
+
+```bash
+git clone https://github.com/joelnavarroja/qralarm-plus.git
+cd qralarm-plus
+# keystore.properties: storeFile=<path to .jks>, storePassword, keyAlias, keyPassword
+./gradlew :app:assembleRelease --init-script ci/plus.init.gradle
+# → app/build/outputs/apk/release/app-release.apk
+```
+
+An APK signed with a different key cannot update one installed from the releases: uninstall first.
+
+### When upstream breaks the build
+
+Fix `Upstream.kt` (the only place that touches upstream code) and push to `main`; the workflow
+builds and publishes on every push.

@@ -1,0 +1,73 @@
+package com.sweak.qralarm.plus.routine
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import com.sweak.qralarm.plus.PlusPrefs
+import com.sweak.qralarm.plus.Upstream
+import com.sweak.qralarm.plus.sleep.Bedtime
+import java.util.Calendar
+
+/**
+ * Starts the night routine every evening: at a fixed time, or together with the bedtime
+ * heads-up (counted back from the next alarm).
+ */
+object NightRoutine {
+
+    const val ACTION_START = "com.sweak.qralarm.plus.NIGHT_ROUTINE"
+    private const val REQUEST_CODE = 7_950
+
+    /** When the night routine should start next, or 0 for never. */
+    fun nextStart(prefs: PlusPrefs, nextAlarmAt: Long, now: Long = System.currentTimeMillis()): Long {
+        if (!prefs.nightRoutineEnabled) return 0
+        val minute = prefs.nightStartMinute
+        if (minute < 0) {
+            if (nextAlarmAt <= 0) return 0
+            val start = Bedtime.bedtimeFor(prefs, nextAlarmAt) - prefs.bedtimeLeadMinutes * 60_000L
+            return if (start > now) start else 0
+        }
+        val calendar = Calendar.getInstance().apply {
+            timeInMillis = now
+            set(Calendar.HOUR_OF_DAY, minute / 60)
+            set(Calendar.MINUTE, minute % 60)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        if (calendar.timeInMillis <= now) calendar.add(Calendar.DAY_OF_YEAR, 1)
+        return calendar.timeInMillis
+    }
+
+    fun reschedule(context: Context, nextAlarmAt: Long) {
+        val prefs = PlusPrefs(context)
+        val alarmManager = context.getSystemService(AlarmManager::class.java)
+        alarmManager.cancel(intent(context))
+        val at = nextStart(prefs, nextAlarmAt)
+        prefs.nightScheduledAt = at
+        if (at > 0) alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent(context))
+    }
+
+    private fun intent(context: Context): PendingIntent = PendingIntent.getBroadcast(
+        context,
+        REQUEST_CODE,
+        Intent(context, NightRoutineReceiver::class.java).setAction(ACTION_START),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+
+    internal fun onStart(context: Context) {
+        val prefs = PlusPrefs(context)
+        if (prefs.nightRoutineEnabled && !prefs.routineActive && !Upstream.isAlarmRinging(context)) {
+            RoutineEngine.start(context, RoutineKind.NIGHT)
+        }
+        // A fixed time repeats tomorrow; the bedtime-based start waits for the next alarm.
+        prefs.nightScheduledAt = 0
+        reschedule(context, prefs.nextAlarmMillis)
+    }
+}
+
+class NightRoutineReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == NightRoutine.ACTION_START) NightRoutine.onStart(context)
+    }
+}

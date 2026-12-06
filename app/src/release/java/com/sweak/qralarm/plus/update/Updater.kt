@@ -16,6 +16,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.sweak.qralarm.R
 import com.sweak.qralarm.plus.PlusPrefs
+import com.sweak.qralarm.plus.Upstream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -72,6 +73,16 @@ object Updater {
     }
 
     /** Checks and, if there is a newer build, downloads and installs it. Returns a status line. */
+    /** Never update while the alarm rings, during a wake-up check or routine scan, or close to the alarm. */
+    private fun isBadMomentToUpdate(context: Context, prefs: PlusPrefs): Boolean {
+        val now = System.currentTimeMillis()
+        val next = prefs.nextAlarmMillis
+        return Upstream.isAlarmRinging(context) ||
+            prefs.isWakeCheckPending(now) ||
+            (prefs.routineActive && prefs.routineLocked) ||
+            (next > 0 && next - now in 0..2 * 3_600_000L)
+    }
+
     suspend fun checkAndInstall(context: Context, manual: Boolean): String {
         val prefs = PlusPrefs(context)
         val time = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date())
@@ -80,8 +91,8 @@ object Updater {
             when {
                 latest == null -> "No se pudo consultar GitHub ($time)"
                 latest.versionCode <= installedVersionCode(context) -> "Al día ($time)"
-                !manual && prefs.isInProtectionWindow() ->
-                    "Hay versión nueva; se instalará fuera del horario protegido ($time)"
+                !manual && isBadMomentToUpdate(context, prefs) ->
+                    "Hay versión nueva; se instalará más tarde, lejos de la alarma ($time)"
                 else -> {
                     val apk = download(context, latest.apkUrl)
                     install(context, apk)

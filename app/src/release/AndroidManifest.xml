@@ -9,6 +9,18 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- App blocking: list launchable apps and find the home screen and keyboard. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
+    </queries>
+
     <application
         android:label="@string/plus_app_name"
         tools:replace="android:label">
@@ -49,6 +61,25 @@
             android:theme="@style/Theme.QRAlarm"
             android:turnScreenOn="true" />
 
+        <activity
+            android:name=".plus.scan.CodeScanActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="Escanear código"
+            android:screenOrientation="portrait"
+            android:showWhenLocked="true"
+            android:theme="@style/Theme.QRAlarm" />
+
+        <activity
+            android:name=".plus.focus.BlockActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="En pausa"
+            android:launchMode="singleTask"
+            android:screenOrientation="portrait"
+            android:taskAffinity="com.sweak.qralarm.plus.block"
+            android:theme="@style/Theme.QRAlarm" />
+
         <service
             android:name=".plus.guard.GuardService"
             android:exported="true"
@@ -88,6 +119,10 @@
 
         <receiver
             android:name=".plus.sleep.BedtimeReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".plus.routine.NightRoutineReceiver"
             android:exported="false" />
 
     </application>

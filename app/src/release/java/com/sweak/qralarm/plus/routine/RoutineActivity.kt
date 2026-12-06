@@ -2,9 +2,11 @@ package com.sweak.qralarm.plus.routine
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -39,6 +41,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sweak.qralarm.core.designsystem.theme.QRAlarmTheme
+import com.sweak.qralarm.plus.scan.CodeScanActivity
 import kotlinx.coroutines.delay
 
 /** Full-screen view of the current routine step, with a big "Hecho" button. */
@@ -46,6 +49,12 @@ class RoutineActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1) {
+            @Suppress("DEPRECATION")
+            window.addFlags(
+                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+            )
+        }
         setContent {
             QRAlarmTheme {
                 Surface(color = MaterialTheme.colorScheme.background) {
@@ -63,6 +72,9 @@ private fun RoutineScreen(onClose: () -> Unit) {
     var snapshot by remember { mutableStateOf(RoutineEngine.snapshot(context)) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var confirmStop by remember { mutableStateOf(false) }
+    val scanLauncher = rememberLauncherForActivityResult(CodeScanActivity.Contract()) { code ->
+        if (code != null) RoutineEngine.next(context, scanned = true)
+    }
 
     LaunchedEffect(version) { snapshot = RoutineEngine.snapshot(context) }
     LaunchedEffect(Unit) {
@@ -117,11 +129,24 @@ private fun RoutineScreen(onClose: () -> Unit) {
 
         if (snapshot.endsAt > 0) {
             val remaining = ((snapshot.endsAt - now) / 1000).coerceAtLeast(0)
+            if (step.isScan) {
+                Text(
+                    "Escanéalo antes de que vuelva a sonar la alarma",
+                    style = MaterialTheme.typography.titleMedium,
+                    textAlign = TextAlign.Center
+                )
+            }
             Text(
                 "%d:%02d".format(remaining / 60, remaining % 60),
                 fontSize = 72.sp,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Light
+            )
+        } else if (step.isScan) {
+            Text(
+                "Ve hasta el código y escanéalo para seguir",
+                style = MaterialTheme.typography.titleMedium,
+                textAlign = TextAlign.Center
             )
         } else {
             Text(
@@ -147,15 +172,29 @@ private fun RoutineScreen(onClose: () -> Unit) {
                 Spacer(Modifier.height(12.dp))
             }
             Button(
-                onClick = { RoutineEngine.next(context) },
+                onClick = {
+                    if (step.isScan) scanLauncher.launch(step.code to "Escanea: ${step.title}")
+                    else RoutineEngine.next(context)
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(72.dp)
             ) {
-                Text(if (isLast) "Terminar" else "Hecho", fontSize = 24.sp)
+                Text(
+                    when {
+                        step.isScan -> "Escanear código"
+                        isLast -> "Terminar"
+                        else -> "Hecho"
+                    },
+                    fontSize = 24.sp
+                )
             }
             Spacer(Modifier.height(8.dp))
-            TextButton(onClick = { confirmStop = true }) { Text("Parar rutina") }
+            if (snapshot.canStop) {
+                TextButton(onClick = { confirmStop = true }) { Text("Parar rutina") }
+            } else {
+                Text("No se puede parar hasta escanear los códigos.", style = MaterialTheme.typography.bodySmall)
+            }
         }
     }
 

@@ -14,6 +14,8 @@ import android.widget.Toast
 import com.sweak.qralarm.R
 import com.sweak.qralarm.plus.PlusPrefs
 import com.sweak.qralarm.plus.Upstream
+import com.sweak.qralarm.plus.focus.AppBlocker
+import com.sweak.qralarm.plus.routine.NightRoutine
 import com.sweak.qralarm.plus.routine.RoutineEngine
 import com.sweak.qralarm.plus.sleep.Bedtime
 import com.sweak.qralarm.plus.stats.WakeLog
@@ -46,6 +48,9 @@ class GuardService : AccessibilityService() {
     private var lastNextAlarmRefresh = 0L
     private var lastBringBack = 0L
     private var lastSettingsCheck = 0L
+    /** Alarm snoozed this morning: scanning its code before the snooze ends is a dismissal too. */
+    private var snoozedAlarmId: Long? = null
+    private var lastSnoozeCheck = 0L
 
     private val tick = object : Runnable {
         override fun run() {
@@ -88,6 +93,13 @@ class GuardService : AccessibilityService() {
         else if (!ringingNow && ringing) onRingingStopped()
 
         if (ringing && guardsActive(now)) enforceWhileRinging(now)
+        if (!ringing) {
+            rootInActiveWindow?.packageName?.toString()?.let { AppBlocker.enforce(this, prefs, it) }
+        }
+        if (!ringing && snoozedAlarmId != null && now - lastSnoozeCheck > 10_000L) {
+            lastSnoozeCheck = now
+            checkSnoozedAlarm()
+        }
 
         if (now - lastNextAlarmRefresh > 60_000L) {
             lastNextAlarmRefresh = now
@@ -98,7 +110,10 @@ class GuardService : AccessibilityService() {
                     0L
                 }
                 prefs.nextAlarmMillis = next
-                if (next != prefs.bedtimeScheduledFor) Bedtime.reschedule(this@GuardService, next)
+                if (next != prefs.bedtimeScheduledFor) {
+                    Bedtime.reschedule(this@GuardService, next)
+                    NightRoutine.reschedule(this@GuardService, next)
+                }
             }
         }
     }
@@ -111,9 +126,10 @@ class GuardService : AccessibilityService() {
         prefs.ringingSince = now
         ringingAlarmId = Upstream.ringingAlarmId(this)
         alarmVolumeFloor = -1
+        snoozedAlarmId = null
         WakeLog.onRing(prefs, now)
-        if (prefs.isWakeCheckPending()) WakeCheck.cancel(this)
-        if (prefs.routineActive) RoutineEngine.stop(this)
+        if (prefs.wakeCheckDueAt > 0 || prefs.wakeCheckDeadline > 0) WakeCheck.cancel(this)
+        RoutineEngine.pauseForAlarm(this)
     }
 
     private fun onRingingStopped() {
@@ -136,11 +152,35 @@ class GuardService : AccessibilityService() {
             }
             if (Upstream.isAlarmSnoozed(alarm)) {
                 WakeLog.onSnooze(prefs)
+                snoozedAlarmId = alarmId
                 return@launch
             }
-            WakeLog.onDismiss(prefs)
-            if (alarmId != null) WakeCheck.schedule(this@GuardService, alarmId)
-            if (prefs.routineEnabled) RoutineEngine.start(this@GuardService)
+            onUp(alarmId)
+        }
+    }
+
+    /** The user got the alarm off for good: log it, plan the wake-up check, start the routine. */
+    private fun onUp(alarmId: Long?) {
+        WakeLog.onDismiss(prefs)
+        if (alarmId != null) WakeCheck.schedule(this, alarmId)
+        if (prefs.routineEnabled || prefs.routineActive) RoutineEngine.resumeOrStart(this, alarmId)
+    }
+
+    private fun checkSnoozedAlarm() {
+        val alarmId = snoozedAlarmId ?: return
+        scope.launch {
+            val alarm = try {
+                Upstream.alarm(this@GuardService, alarmId)
+            } catch (_: Throwable) {
+                return@launch
+            }
+            if (ringing || snoozedAlarmId != alarmId) return@launch
+            // Upstream marks the alarm running before it clears the snooze, so a snooze that is
+            // just starting to ring is not mistaken for a dismissal.
+            if (alarm == null || (!Upstream.isAlarmSnoozed(alarm) && !alarm.isAlarmRunning)) {
+                snoozedAlarmId = null
+                if (!Upstream.isAlarmRinging(this@GuardService)) onUp(alarmId)
+            }
         }
     }
 
@@ -199,6 +239,7 @@ class GuardService : AccessibilityService() {
                     wakeTick()
                 }
                 if (ringing && guardsActive(now)) handleWindowWhileRinging(pkg, cls, now)
+                if (!ringing && !cls.contains("Toast")) AppBlocker.enforce(this, prefs, pkg)
                 protectAppIfNeeded(pkg, now, force = true)
             }
 
