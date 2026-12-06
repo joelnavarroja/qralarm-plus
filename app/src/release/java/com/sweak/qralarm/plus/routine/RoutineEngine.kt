@@ -66,10 +66,18 @@ object RoutineEngine {
 
     private fun kind(prefs: PlusPrefs) = RoutineKind.of(prefs.routineKind)
 
+    /** The running routine's own copy of its steps (settings edits apply from the next run). */
+    private fun steps(prefs: PlusPrefs): List<RoutineStep> =
+        RoutineStore.decode(prefs.routineRunningJson) ?: RoutineStore.load(prefs, kind(prefs))
+
+    /** A routine left running for hours (e.g. a manual step never tapped) no longer counts. */
+    fun isStale(prefs: PlusPrefs, now: Long = System.currentTimeMillis()) =
+        prefs.routineActive && now - prefs.routineStartedAt !in 0 until RESUME_WINDOW_MS
+
     fun snapshot(context: Context): Snapshot {
         val prefs = PlusPrefs(context)
         val kind = kind(prefs)
-        val steps = RoutineStore.load(prefs, kind)
+        val steps = steps(prefs)
         val index = prefs.routineStepIndex
         return Snapshot(
             active = prefs.routineActive,
@@ -78,25 +86,29 @@ object RoutineEngine {
             total = steps.size,
             step = steps.getOrNull(index),
             endsAt = prefs.routineStepEndsAt,
-            canStop = !prefs.routineLocked
+            canStop = !prefs.isRoutineLockActive()
         )
     }
 
-    fun start(context: Context, kind: RoutineKind = RoutineKind.MORNING, alarmId: Long = -1) {
+    /** Starts a routine, ending one already running unless it still has a code to scan. */
+    fun start(context: Context, kind: RoutineKind = RoutineKind.MORNING, alarmId: Long = -1): Boolean {
         val prefs = PlusPrefs(context)
-        if (RoutineStore.load(prefs, kind).isEmpty()) return
+        val steps = RoutineStore.load(prefs, kind)
+        if (steps.isEmpty() || prefs.isRoutineLockActive()) return false
+        if (prefs.routineActive) finish(context, steps(prefs).getOrNull(prefs.routineStepIndex), completed = false)
+        prefs.routineRunningJson = RoutineStore.encode(steps)
         prefs.routineKind = kind.key
         prefs.routineStartedAt = System.currentTimeMillis()
         prefs.routineAlarmId = alarmId
         prefs.routineActive = true
         goTo(context, 0, previous = null)
+        return true
     }
 
     /** After the alarm is dismissed: carry on with a morning routine the alarm interrupted, or start it. */
     fun resumeOrStart(context: Context, alarmId: Long?) {
         val prefs = PlusPrefs(context)
-        val interrupted = prefs.routineActive && kind(prefs) == RoutineKind.MORNING &&
-            System.currentTimeMillis() - prefs.routineStartedAt < RESUME_WINDOW_MS
+        val interrupted = prefs.routineActive && kind(prefs) == RoutineKind.MORNING && !isStale(prefs)
         if (interrupted) {
             if (alarmId != null) prefs.routineAlarmId = alarmId
             goTo(context, prefs.routineStepIndex, previous = null)
@@ -109,11 +121,8 @@ object RoutineEngine {
     fun pauseForAlarm(context: Context) {
         val prefs = PlusPrefs(context)
         if (!prefs.routineActive) return
-        val steps = RoutineStore.load(prefs, kind(prefs))
-        val current = steps.getOrNull(prefs.routineStepIndex)
-        if (kind(prefs) != RoutineKind.MORNING ||
-            System.currentTimeMillis() - prefs.routineStartedAt > RESUME_WINDOW_MS
-        ) {
+        val current = steps(prefs).getOrNull(prefs.routineStepIndex)
+        if (kind(prefs) != RoutineKind.MORNING || isStale(prefs)) {
             finish(context, current, completed = false)
             return
         }
@@ -132,9 +141,8 @@ object RoutineEngine {
     fun next(context: Context, byUser: Boolean = true, scanned: Boolean = false) {
         val prefs = PlusPrefs(context)
         if (!prefs.routineActive) return
-        val steps = RoutineStore.load(prefs, kind(prefs))
         val index = prefs.routineStepIndex
-        val current = steps.getOrNull(index)
+        val current = steps(prefs).getOrNull(index)
         if (current?.isScan == true && !scanned) {
             openScreen(context)
             return
@@ -147,7 +155,7 @@ object RoutineEngine {
     fun onStepEnd(context: Context) {
         val prefs = PlusPrefs(context)
         if (!prefs.routineActive) return
-        val current = RoutineStore.load(prefs, kind(prefs)).getOrNull(prefs.routineStepIndex)
+        val current = steps(prefs).getOrNull(prefs.routineStepIndex)
         if (current?.isScan != true) {
             next(context, byUser = false)
             return
@@ -160,12 +168,29 @@ object RoutineEngine {
         }
     }
 
+    /**
+     * After a reboot or an app update the step timer may be gone: set it again, or act on it now
+     * if it ran out meanwhile (switching the phone off does not skip a scan deadline).
+     */
+    fun restore(context: Context) {
+        val prefs = PlusPrefs(context)
+        if (!prefs.routineActive) return
+        if (isStale(prefs)) {
+            finish(context, steps(prefs).getOrNull(prefs.routineStepIndex), completed = false)
+            return
+        }
+        val endsAt = prefs.routineStepEndsAt
+        if (endsAt <= 0) return
+        if (endsAt <= System.currentTimeMillis()) onStepEnd(context)
+        else scheduleStepEnd(context, prefs.routineStepIndex, endsAt)
+    }
+
     /** Returns false when the routine cannot be stopped now (a required code is still to scan). */
     fun stop(context: Context): Boolean {
         val prefs = PlusPrefs(context)
         if (!prefs.routineActive) return true
-        if (prefs.routineLocked) return false
-        val current = RoutineStore.load(prefs, kind(prefs)).getOrNull(prefs.routineStepIndex)
+        if (prefs.isRoutineLockActive()) return false
+        val current = steps(prefs).getOrNull(prefs.routineStepIndex)
         finish(context, previous = current, completed = false)
         return true
     }
@@ -173,7 +198,7 @@ object RoutineEngine {
     private fun goTo(context: Context, index: Int, previous: RoutineStep?) {
         val prefs = PlusPrefs(context)
         val kind = kind(prefs)
-        val steps = RoutineStore.load(prefs, kind)
+        val steps = steps(prefs)
         handler.removeCallbacksAndMessages(null)
 
         if (index >= steps.size) {
@@ -190,12 +215,13 @@ object RoutineEngine {
 
         prefs.routineStepIndex = index
         prefs.routineStepEndsAt = endsAt
-        prefs.routineLocked = kind == RoutineKind.MORNING &&
+        // Locked only when a missed code can make a real alarm ring again (not on "Probar").
+        prefs.routineLocked = kind == RoutineKind.MORNING && prefs.routineAlarmId >= 0 &&
             steps.drop(index).any { it.isScan && it.minutes > 0 }
         if (endsAt > 0) scheduleStepEnd(context, index, endsAt) else cancelStepEnd(context)
 
         vibrate(context)
-        showNotification(context, step, index, steps.size, endsAt, canStop = !prefs.routineLocked)
+        showNotification(context, step, index, steps.size, endsAt, canStop = !prefs.isRoutineLockActive())
         openScreen(context)
         if (step.mediaLink.isNotBlank()) startMedia(context, step)
         _version.value = System.nanoTime()
@@ -210,6 +236,7 @@ object RoutineEngine {
         prefs.routineActive = false
         prefs.routineLocked = false
         prefs.routineStepEndsAt = 0
+        prefs.routineRunningJson = null
         val notificationManager = context.getSystemService(NotificationManager::class.java)
         notificationManager.cancel(NOTIFICATION_ID)
         if (completed) {

@@ -79,7 +79,7 @@ object Updater {
         val next = prefs.nextAlarmMillis
         return Upstream.isAlarmRinging(context) ||
             prefs.isWakeCheckPending(now) ||
-            (prefs.routineActive && prefs.routineLocked) ||
+            prefs.isRoutineLockActive(now) ||
             (next > 0 && next - now in 0..2 * 3_600_000L)
     }
 

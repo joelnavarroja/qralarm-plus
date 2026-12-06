@@ -93,6 +93,14 @@ object RoutineStore {
         }
     }
 
+    fun encode(steps: List<RoutineStep>): String = json.encodeToString(steps)
+
+    fun decode(raw: String?): List<RoutineStep>? = try {
+        raw?.let { json.decodeFromString<List<RoutineStep>>(it) }
+    } catch (_: Throwable) {
+        null
+    }
+
     fun save(prefs: PlusPrefs, steps: List<RoutineStep>, kind: RoutineKind = RoutineKind.MORNING) {
         val encoded = json.encodeToString(steps)
         if (kind == RoutineKind.NIGHT) prefs.nightRoutineJson = encoded else prefs.routineJson = encoded

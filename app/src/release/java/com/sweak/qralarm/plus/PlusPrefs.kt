@@ -75,6 +75,14 @@ class PlusPrefs(context: Context) {
     var routineLocked: Boolean
         get() = sp.getBoolean("routine_locked", false)
         set(v) = sp.edit(commit = true) { putBoolean("routine_locked", v) }
+    /** The steps of the running routine, copied at its start so editing them cannot skip a scan. */
+    var routineRunningJson: String?
+        get() = sp.getString("routine_running", null)
+        set(v) = sp.edit(commit = true) { putString("routine_running", v) }
+
+    /** A morning routine still has a code to scan; the lock lapses 3 h after the routine started. */
+    fun isRoutineLockActive(now: Long = System.currentTimeMillis()): Boolean =
+        routineActive && routineLocked && now - routineStartedAt in 0 until 3 * 3_600_000L
 
     // Night routine
     var nightRoutineEnabled: Boolean
@@ -194,7 +202,7 @@ class PlusPrefs(context: Context) {
         if (!protectApp) return false
         if (ringingSince > 0 && now - ringingSince < 3 * 3_600_000L) return true
         if (isWakeCheckPending(now)) return true
-        if (routineActive && routineLocked) return true
+        if (isRoutineLockActive(now)) return true
         if (isInBlockWindow(now)) return true
         val next = nextAlarmMillis
         if (next <= 0 || protectHoursBefore <= 0) return false

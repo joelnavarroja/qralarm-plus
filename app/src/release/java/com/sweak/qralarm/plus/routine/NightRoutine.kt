@@ -57,7 +57,9 @@ object NightRoutine {
 
     internal fun onStart(context: Context) {
         val prefs = PlusPrefs(context)
-        if (prefs.nightRoutineEnabled && !prefs.routineActive && !Upstream.isAlarmRinging(context)) {
+        // A morning routine left open all day (a manual step never tapped) gives way to the night one.
+        val free = !prefs.routineActive || RoutineEngine.isStale(prefs)
+        if (prefs.nightRoutineEnabled && free && !Upstream.isAlarmRinging(context)) {
             RoutineEngine.start(context, RoutineKind.NIGHT)
         }
         // A fixed time repeats tomorrow; the bedtime-based start waits for the next alarm.

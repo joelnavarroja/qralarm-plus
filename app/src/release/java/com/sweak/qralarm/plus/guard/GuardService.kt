@@ -93,9 +93,7 @@ class GuardService : AccessibilityService() {
         else if (!ringingNow && ringing) onRingingStopped()
 
         if (ringing && guardsActive(now)) enforceWhileRinging(now)
-        if (!ringing) {
-            rootInActiveWindow?.packageName?.toString()?.let { AppBlocker.enforce(this, prefs, it) }
-        }
+        enforceBlockOnForeground()
         if (!ringing && snoozedAlarmId != null && now - lastSnoozeCheck > 10_000L) {
             lastSnoozeCheck = now
             checkSnoozedAlarm()
@@ -103,6 +101,7 @@ class GuardService : AccessibilityService() {
 
         if (now - lastNextAlarmRefresh > 60_000L) {
             lastNextAlarmRefresh = now
+            if (RoutineEngine.isStale(prefs)) RoutineEngine.restore(this)
             scope.launch {
                 val next = try {
                     Upstream.nextAlarmTimeMillis(this@GuardService) ?: 0L
@@ -316,6 +315,11 @@ class GuardService : AccessibilityService() {
     }
 
     /** Used by the routine when sending a play key is not enough to start the music. */
+    /** Blocks the app in front if it is blocked now (also re-checked shortly after a block). */
+    fun enforceBlockOnForeground() {
+        if (!ringing) rootInActiveWindow?.packageName?.toString()?.let { AppBlocker.enforce(this, prefs, it) }
+    }
+
     fun clickPlayButton(): Boolean {
         val root = rootInActiveWindow ?: return false
         for (label in PLAY_LABELS) {

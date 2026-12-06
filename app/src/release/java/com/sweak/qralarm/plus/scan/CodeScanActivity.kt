@@ -188,8 +188,13 @@ class CodeScanActivity : ComponentActivity() {
         finish()
     }
 
-    /** Decodes the centre of each frame with ZXing; also tries the inverted image. */
+    /**
+     * Decodes the centre of each frame with ZXing; also tries the inverted image. Bar codes (1D)
+     * misread easily, so they count only after [ONE_D_READS] identical reads in a row.
+     */
     private class CodeAnalyzer(private val onCode: (String) -> Unit) : ImageAnalysis.Analyzer {
+        private var lastOneD: String? = null
+        private var oneDReads = 0
         private val reader = MultiFormatReader().apply {
             setHints(mapOf(DecodeHintType.POSSIBLE_FORMATS to BarcodeFormat.entries, DecodeHintType.TRY_HARDER to true))
         }
@@ -209,17 +214,29 @@ class CodeScanActivity : ComponentActivity() {
                 } catch (_: IllegalArgumentException) {
                     return
                 }
-                decode(source)?.let(onCode) ?: decode(source.invert())?.let(onCode)
+                val result = decode(source) ?: decode(source.invert()) ?: return
+                if (result.barcodeFormat in TWO_D) {
+                    onCode(result.text)
+                    return
+                }
+                oneDReads = if (result.text == lastOneD) oneDReads + 1 else 1
+                lastOneD = result.text
+                if (oneDReads >= ONE_D_READS) onCode(result.text)
             }
         }
 
-        private fun decode(source: com.google.zxing.LuminanceSource): String? = try {
+        private fun decode(source: com.google.zxing.LuminanceSource): com.google.zxing.Result? = try {
             reader.reset()
-            reader.decode(BinaryBitmap(HybridBinarizer(source))).text
+            reader.decode(BinaryBitmap(HybridBinarizer(source)))
         } catch (_: ReaderException) {
             null
         } catch (_: Throwable) {
             null
+        }
+
+        private companion object {
+            const val ONE_D_READS = 3
+            val TWO_D = setOf(BarcodeFormat.QR_CODE, BarcodeFormat.AZTEC, BarcodeFormat.DATA_MATRIX, BarcodeFormat.PDF_417)
         }
     }
 
