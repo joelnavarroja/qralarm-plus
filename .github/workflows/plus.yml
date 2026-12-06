@@ -34,6 +34,8 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
+          # Always the newest main, even for a run that waited behind another one.
+          ref: main
           fetch-depth: 0
 
       - name: Merge upstream QRAlarm
@@ -48,7 +50,12 @@ jobs:
           if [ $(( $(date +%s) - last_commit )) -gt $(( 50 * 86400 )) ]; then
             git commit --allow-empty -m "chore: keepalive"
           fi
-          git push origin HEAD:main
+          # main may have moved while this run waited or merged: catch up and retry.
+          for attempt in 1 2 3; do
+            git push origin HEAD:main && break
+            git fetch --quiet origin main
+            git merge --no-edit origin/main
+          done
 
       - name: Decide whether to build
         id: decide
