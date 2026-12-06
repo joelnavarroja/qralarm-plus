@@ -12,7 +12,8 @@ developer by buying QRAlarm PRO.
 3. Open **Despertar · Ajustes** and follow "Configuración inicial". If the accessibility switch is
    greyed out: Settings → Apps → Despertar → ⋮ → "Allow restricted settings".
 
-The app checks this repository once a day and installs new releases by itself.
+The app checks this repository once a day and installs new releases by itself. The first update after installing
+by hand may ask for confirmation once; after that updates install silently, never near alarm time.
 
 ## What it adds
 
@@ -26,7 +27,7 @@ versions merge without conflicts.
 | `routine/` | Morning routine (starts on dismissal) and night routine (fixed time or with the bedtime reminder). Steps: timer, "done" button, or scan a code. In the morning, a code not scanned in time makes the alarm ring again (QR chain: bathroom → kitchen → …). Steps can open a Spotify link that plays and pauses by itself. |
 | `focus/` | App blocking during set hours (chosen apps or the whole phone except essentials); scanning the unlock code opens them for a few minutes. |
 | `sleep/` | Bedtime reminder counted back from the next alarm (hours of sleep + 15 min). |
-| `stats/` | Mornings log: minutes to get up, snoozes, routine done, streak. |
+| `stats/` | Mornings log: minutes to get up, snoozes, routine done, streak, and why a morning went wrong. |
 | `scan/` | Own QR/bar code scanner (CameraX + ZXing). |
 | `update/` | Daily self-update from this repository's releases. |
 | `ui/` | Settings screen. |
