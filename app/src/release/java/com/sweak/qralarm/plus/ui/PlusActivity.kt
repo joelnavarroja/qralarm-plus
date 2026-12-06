@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -232,7 +233,12 @@ private fun PlusScreen(refreshKey: Int) {
         }
 
         // --- Mornings ----------------------------------------------------------------------
-        item { MorningsCard(mornings) }
+        item {
+            MorningsCard(mornings) { morning, reason ->
+                WakeLog.setReason(prefs, morning.ringAt, reason)
+                changed()
+            }
+        }
 
         // --- Setup -------------------------------------------------------------------------
         item { SectionTitle("Configuración inicial") }
@@ -584,7 +590,14 @@ private fun PlusScreen(refreshKey: Int) {
 }
 
 @Composable
-private fun MorningsCard(mornings: List<Morning>) {
+private fun MorningsCard(mornings: List<Morning>, onReason: (Morning, String) -> Unit) {
+    var asking by remember { mutableStateOf<Morning?>(null) }
+    asking?.let { morning ->
+        ReasonDialog(morning, onDismiss = { asking = null }) { reason ->
+            onReason(morning, reason)
+            asking = null
+        }
+    }
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.padding(12.dp)) {
             Text("Tus mañanas", style = MaterialTheme.typography.titleMedium)
@@ -605,6 +618,14 @@ private fun MorningsCard(mornings: List<Morning>) {
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(vertical = 4.dp)
             )
+            val reasons = WakeLog.topReasons(mornings)
+            if (reasons.isNotEmpty()) {
+                Text(
+                    "Lo que más falla (14 días): " + reasons.take(3).joinToString(", ") { "${it.first} ×${it.second}" },
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(bottom = 4.dp)
+                )
+            }
             val dayFormat = SimpleDateFormat("EEE d · HH:mm", Locale.getDefault())
             mornings.takeLast(7).asReversed().forEach { morning ->
                 val parts = buildList {
@@ -612,8 +633,15 @@ private fun MorningsCard(mornings: List<Morning>) {
                     add(if (morning.snoozes == 0) "sin aplazar" else "aplazada ${morning.snoozes}×")
                     if (morning.wakeChecksFailed > 0) add("volvió a sonar ${morning.wakeChecksFailed}×")
                     if (morning.routineDone) add("rutina ✓")
+                    if (morning.reason.isNotBlank()) add("motivo: ${morning.reason}")
+                    else if (!morning.isClean) add("toca para apuntar por qué")
                 }
-                Row(Modifier.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier
+                        .clickable(enabled = !morning.isClean) { asking = morning }
+                        .padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Icon(
                         if (morning.isClean) Icons.Filled.CheckCircle else Icons.Filled.ErrorOutline,
                         contentDescription = if (morning.isClean) "A la primera" else "Con fallos",
@@ -629,6 +657,36 @@ private fun MorningsCard(mornings: List<Morning>) {
             }
         }
     }
+}
+
+/** "Why did this morning go wrong?": a quick answer or my own words. */
+@Composable
+private fun ReasonDialog(morning: Morning, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var text by remember { mutableStateOf(morning.reason) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("¿Qué pasó esta mañana?") },
+        text = {
+            Column {
+                WakeLog.REASONS.forEach { reason ->
+                    FilterChip(
+                        selected = text == reason,
+                        onClick = { text = reason },
+                        label = { Text(reason) }
+                    )
+                }
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it.take(60) },
+                    label = { Text("U otro motivo") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(text) }) { Text("Guardar") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
+    )
 }
 
 @Composable

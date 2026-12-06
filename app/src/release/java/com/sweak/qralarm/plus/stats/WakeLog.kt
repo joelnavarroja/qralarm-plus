@@ -13,7 +13,9 @@ data class Morning(
     val snoozes: Int = 0,
     val wakeChecksPassed: Int = 0,
     val wakeChecksFailed: Int = 0,
-    val routineDone: Boolean = false
+    val routineDone: Boolean = false,
+    /** Why it was not a clean morning, as the user put it. */
+    val reason: String = ""
 ) {
     /** Minutes from the first ring until the code was scanned, or null if it never was. */
     val minutesToGetUp: Long? get() = if (dismissedAt > 0) (dismissedAt - ringAt) / 60_000L else null
@@ -76,6 +78,29 @@ object WakeLog {
 
     fun onRoutineDone(prefs: PlusPrefs, now: Long = System.currentTimeMillis()) =
         updateCurrent(prefs, now) { it.copy(routineDone = true) }
+
+    /** Quick answers for "why?" on a morning that did not go well. */
+    val REASONS = listOf(
+        "Me acosté tarde",
+        "Muy cansado",
+        "Frío u oscuridad",
+        "Fin de semana",
+        "Enfermo",
+        "Sin motivo claro"
+    )
+
+    @Synchronized
+    fun setReason(prefs: PlusPrefs, ringAt: Long, reason: String) {
+        val mornings = load(prefs)
+        save(prefs, mornings.map { if (it.ringAt == ringAt) it.copy(reason = reason.trim()) else it })
+    }
+
+    /** The reasons given most often in the last [days] days, most frequent first. */
+    fun topReasons(mornings: List<Morning>, days: Int = 14, now: Long = System.currentTimeMillis()): List<Pair<String, Int>> =
+        mornings.filter { it.reason.isNotBlank() && now - it.ringAt <= days * 86_400_000L }
+            .groupingBy { it.reason }.eachCount()
+            .entries.sortedByDescending { it.value }
+            .map { it.key to it.value }
 
     /** Clean mornings in a row, counting back from the latest one. */
     fun streak(mornings: List<Morning>): Int = mornings.asReversed().takeWhile { it.isClean }.size
