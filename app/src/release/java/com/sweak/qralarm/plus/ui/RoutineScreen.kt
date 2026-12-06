@@ -71,6 +71,8 @@ internal fun RoutineScreen(scope: ModuleScope, kind: RoutineKind) {
     var editing by remember { mutableStateOf<Pair<Int, RoutineStep>?>(null) }
     var picking by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
+    // Near the alarm, the steps (the QR chain above all) cannot be removed or switched off.
+    val editable = !scope.locked
 
     fun save(newSteps: List<RoutineStep>) {
         RoutineStore.save(prefs, newSteps, kind)
@@ -86,7 +88,7 @@ internal fun RoutineScreen(scope: ModuleScope, kind: RoutineKind) {
         title = kind.label,
         onBack = scope.back,
         actions = {
-            Box {
+            if (editable) Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "Más") }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(
@@ -97,18 +99,21 @@ internal fun RoutineScreen(scope: ModuleScope, kind: RoutineKind) {
             }
         }
     ) {
+        if (scope.locked) item { LockedBanner() }
         item {
             SettingsGroup {
                 if (kind == RoutineKind.MORNING) {
                     SwitchSetting(
                         "Empezar al apagar la alarma",
                         prefs.routineEnabled,
+                        enabled = editable,
                         description = "Al escanear el código de la alarma empieza el primer paso."
                     ) { prefs.routineEnabled = it; scope.refresh() }
                 } else {
                     SwitchSetting(
                         "Empezar cada noche",
                         prefs.nightRoutineEnabled,
+                        enabled = editable,
                         description = if (prefs.nightRoutineEnabled && prefs.nightScheduledAt > 0) {
                             "Próxima: ${Bedtime.timeLabel(prefs.nightScheduledAt)}"
                         } else null
@@ -119,7 +124,7 @@ internal fun RoutineScreen(scope: ModuleScope, kind: RoutineKind) {
                         listOf(true, false),
                         prefs.nightStartMinute < 0,
                         { if (it) "Con el aviso de dormir" else "A una hora fija" },
-                        prefs.nightRoutineEnabled
+                        prefs.nightRoutineEnabled && editable
                     ) { auto ->
                         prefs.nightStartMinute = if (auto) -1 else 22 * 60 + 30
                         nightChanged()
@@ -129,7 +134,7 @@ internal fun RoutineScreen(scope: ModuleScope, kind: RoutineKind) {
                         ValueSetting(
                             "Hora",
                             com.sweak.qralarm.plus.focus.AppBlocker.minuteLabel(prefs.nightStartMinute),
-                            prefs.nightRoutineEnabled
+                            prefs.nightRoutineEnabled && editable
                         ) { picking = true }
                     }
                 }
@@ -152,6 +157,7 @@ internal fun RoutineScreen(scope: ModuleScope, kind: RoutineKind) {
                         index = index,
                         step = step,
                         kind = kind,
+                        editable = editable,
                         canMoveUp = index > 0,
                         canMoveDown = index < steps.lastIndex,
                         onEdit = { editing = index to step },
@@ -169,6 +175,7 @@ internal fun RoutineScreen(scope: ModuleScope, kind: RoutineKind) {
                     onClick = {
                         editing = steps.size to RoutineStep(title = "Nuevo paso", mode = StepMode.MANUAL, minutes = 5)
                     },
+                    enabled = editable,
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -246,6 +253,7 @@ private fun StepRow(
     index: Int,
     step: RoutineStep,
     kind: RoutineKind,
+    editable: Boolean,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
     onEdit: () -> Unit,
@@ -257,7 +265,7 @@ private fun StepRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onEdit)
+            .clickable(enabled = editable, onClick = onEdit)
             .padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -281,7 +289,7 @@ private fun StepRow(
                 Text(stepDetail(step, kind), style = MaterialTheme.typography.bodySmall, color = muted())
             }
         }
-        Box {
+        if (editable) Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "Opciones del paso") }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(text = { Text("Editar") }, onClick = { menu = false; onEdit() })
@@ -338,8 +346,9 @@ private fun StepEditor(
                         SegmentedButton(
                             selected = mode == value,
                             onClick = { mode = value },
-                            shape = SegmentedButtonDefaults.itemShape(index = i, count = modes.size)
-                        ) { Text(label) }
+                            shape = SegmentedButtonDefaults.itemShape(index = i, count = modes.size),
+                            icon = {}
+                        ) { Text(label, maxLines = 1) }
                     }
                 }
                 Text(
@@ -408,6 +417,7 @@ private fun StepEditor(
         },
         confirmButton = {
             TextButton(
+                colors = dialogButtonColors(),
                 onClick = {
                     onSave(
                         initial.copy(
@@ -427,6 +437,6 @@ private fun StepEditor(
                 }
             ) { Text("Guardar") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
+        dismissButton = { TextButton(colors = dialogButtonColors(), onClick = onDismiss) { Text("Cancelar") } }
     )
 }

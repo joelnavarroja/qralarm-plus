@@ -208,7 +208,7 @@ private fun AppPicker(selected: Set<String>, onDismiss: () -> Unit, onSave: (Set
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(chosen) }) { Text("Guardar") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
+        confirmButton = { TextButton(colors = dialogButtonColors(), onClick = { onSave(chosen) }) { Text("Guardar") } },
+        dismissButton = { TextButton(colors = dialogButtonColors(), onClick = onDismiss) { Text("Cancelar") } }
     )
 }

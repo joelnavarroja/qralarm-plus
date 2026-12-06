@@ -5,6 +5,8 @@ import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.ButtonColors
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -59,6 +61,12 @@ internal fun plusCardColor(): Color =
 internal fun plusAccent(): Pair<Color, Color> =
     if (MaterialTheme.isQRAlarmTheme) Color.White to BlueZodiac
     else MaterialTheme.colorScheme.primary to MaterialTheme.colorScheme.onPrimary
+
+/** Text buttons (dialogs): a light lavender that reads well on dark surfaces. */
+@Composable
+internal fun dialogButtonColors(): ButtonColors = ButtonDefaults.textButtonColors(
+    contentColor = if (MaterialTheme.isQRAlarmTheme) Color(0xFFC9C3FF) else MaterialTheme.colorScheme.primary
+)
 
 /** Opens QRAlarm's own alarm list (in the same task, so "back" returns to Despertar). */
 internal fun openAlarms(context: Context) {

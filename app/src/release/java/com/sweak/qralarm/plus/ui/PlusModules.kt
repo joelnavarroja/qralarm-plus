@@ -140,7 +140,7 @@ internal val plusModules: List<PlusModule> = listOf(
         isActive = { _, prefs -> prefs.blockEnabled },
         summary = { _, prefs ->
             val hours = "${AppBlocker.minuteLabel(prefs.blockStartMinute)}–${AppBlocker.minuteLabel(prefs.blockEndMinute)}"
-            val what = if (prefs.blockAll) "todo el móvil" else "${prefs.blockedPackages.size} apps"
+            val what = if (prefs.blockAll) "todo el móvil" else prefs.blockedPackages.size.let { if (it == 1) "1 app" else "$it apps" }
             when {
                 prefs.blockEnabled -> "$hours · $what"
                 prefs.unlockCode.isBlank() -> "Desactivado · falta el código de desbloqueo"

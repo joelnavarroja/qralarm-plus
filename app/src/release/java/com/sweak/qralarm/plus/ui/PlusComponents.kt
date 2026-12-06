@@ -1,5 +1,9 @@
 package com.sweak.qralarm.plus.ui
 
+import androidx.compose.runtime.remember
+import com.sweak.qralarm.plus.focus.AppBlocker
+import com.sweak.qralarm.plus.PlusPrefs
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -30,12 +34,14 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -64,6 +70,15 @@ import androidx.compose.ui.unit.dp
  */
 
 internal val Ok = Color(0xFF5BD08A)
+
+/** Something to do (not an error): pending setup steps. */
+internal val Warn = Color(0xFF8A5A12)
+
+/** Error text that stays readable on the dark purple gradient. */
+internal val ErrorText = Color(0xFFFF8A80)
+
+/** Dates always in Spanish, like the rest of the app. */
+internal val Spanish: java.util.Locale = java.util.Locale.forLanguageTag("es-ES")
 
 /** Secondary text: the current content colour, a bit dimmer. */
 @Composable
@@ -252,14 +267,24 @@ internal fun ActionSetting(
             Icon(
                 if (ok) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
                 contentDescription = if (ok) "Hecho" else "Pendiente",
-                tint = if (ok) Ok else MaterialTheme.colorScheme.error,
+                tint = if (ok) Ok else ErrorText,
                 modifier = Modifier.size(24.dp)
             )
             Spacer(Modifier.width(12.dp))
         }
         TitleAndDescription(title, description, true, Modifier.weight(1f))
         Spacer(Modifier.width(8.dp))
-        FilledTonalButton(onClick = onAction, enabled = enabled) { Text(action) }
+        if (ok == true) {
+            // Already done: a quiet button, so the pending ones stand out.
+            OutlinedButton(onClick = onAction, enabled = enabled) { Text("Revisar") }
+        } else {
+            val (container, content) = plusAccent()
+            Button(
+                onClick = onAction,
+                enabled = enabled,
+                colors = ButtonDefaults.buttonColors(containerColor = container, contentColor = content)
+            ) { Text(action) }
+        }
     }
 }
 
@@ -281,6 +306,8 @@ internal fun Note(text: String) {
 /** Shown while settings that could be used to escape the alarm are locked. */
 @Composable
 internal fun LockedBanner() {
+    val context = LocalContext.current
+    val reason = remember { lockReason(PlusPrefs(context)) }
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
         shape = RoundedCornerShape(20.dp)
@@ -288,12 +315,23 @@ internal fun LockedBanner() {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.Lock, contentDescription = null)
             Spacer(Modifier.width(12.dp))
-            Text(
-                "Horario protegido: lo que sirva para escaparse de la alarma no se puede cambiar ahora.",
-                style = MaterialTheme.typography.bodyMedium
-            )
+            Column {
+                Text("Ajustes bloqueados", style = MaterialTheme.typography.titleSmall)
+                Text(reason, style = MaterialTheme.typography.bodyMedium)
+            }
         }
     }
+}
+
+/** Why the settings are locked now, and until when. */
+internal fun lockReason(prefs: PlusPrefs, now: Long = System.currentTimeMillis()): String = when {
+    prefs.ringingSince > 0 && now - prefs.ringingSince < 3 * 3_600_000L ->
+        "La alarma está sonando o acaba de sonar. Se desbloquean al terminar."
+    prefs.isWakeCheckPending(now) -> "Falta responder a «¿Sigues despierto?»."
+    prefs.isRoutineLockActive(now) -> "Hay una rutina en marcha. Se desbloquean al acabarla."
+    prefs.isInBlockWindow(now) ->
+        "Son horas de bloqueo de apps. Se desbloquean a las ${AppBlocker.minuteLabel(prefs.blockEndMinute)}."
+    else -> "Se acerca la alarma: así no puedes desactivarla medio dormido. Se desbloquean cuando la apagues."
 }
 
 /** An icon in a soft circle, for module rows. */
@@ -352,8 +390,8 @@ internal fun TimeDialog(initialMinute: Int, onDismiss: () -> Unit, onSave: (Int)
     AlertDialog(
         onDismissRequest = onDismiss,
         text = { TimePicker(state = state) },
-        confirmButton = { TextButton(onClick = { onSave(state.hour * 60 + state.minute) }) { Text("Guardar") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
+        confirmButton = { TextButton(colors = dialogButtonColors(), onClick = { onSave(state.hour * 60 + state.minute) }) { Text("Guardar") } },
+        dismissButton = { TextButton(colors = dialogButtonColors(), onClick = onDismiss) { Text("Cancelar") } }
     )
 }
 

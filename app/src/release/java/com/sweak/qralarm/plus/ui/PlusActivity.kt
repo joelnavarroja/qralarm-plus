@@ -47,6 +47,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -56,6 +57,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -66,10 +68,10 @@ import com.sweak.qralarm.plus.guard.GuardService
 import com.sweak.qralarm.plus.sleep.Bedtime
 import com.sweak.qralarm.plus.stats.WakeLog
 import com.sweak.qralarm.plus.update.UpdateScheduler
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
-import java.util.Locale
 
 /**
  * Despertar's home: the launcher opens it. It shows the next alarm and the state of every module;
@@ -118,6 +120,22 @@ private fun PlusApp(refreshKey: Int) {
 
     BackHandler(enabled = current != null) { current = null }
 
+    // The protection service may switch on or off while this screen is open (and the lock may end):
+    LaunchedEffect(Unit) {
+        var lastGuard = GuardService.isRunning()
+        var lastLocked = prefs.isLocked()
+        while (true) {
+            delay(2_000)
+            val guard = GuardService.isRunning()
+            val isLocked = prefs.isLocked()
+            if (guard != lastGuard || isLocked != lastLocked) {
+                lastGuard = guard
+                lastLocked = isLocked
+                tick++
+            }
+        }
+    }
+
     AnimatedContent(
         targetState = current,
         transitionSpec = {
@@ -141,6 +159,10 @@ private fun HomeScreen(scope: ModuleScope) {
     val guardOn = remember(scope.version) { GuardService.isRunning() }
     val pending = remember(scope.version) { pendingSetup(context, prefs) }
     val mornings = remember(scope.version) { WakeLog.load(prefs) }
+    // Read here, not inside the list items, so every row refreshes when something changes:
+    val states = remember(scope.version) {
+        plusModules.associate { it.key to (it.summary(context, prefs) to it.isActive(context, prefs)) }
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -175,7 +197,7 @@ private fun HomeScreen(scope: ModuleScope) {
         if (pending > 0) {
             item {
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                    colors = CardDefaults.cardColors(containerColor = Warn, contentColor = Color.White),
                     shape = RoundedCornerShape(20.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -193,7 +215,7 @@ private fun HomeScreen(scope: ModuleScope) {
                                 if (pending == 1) "Falta 1 paso de configuración" else "Faltan $pending pasos de configuración",
                                 style = MaterialTheme.typography.titleMedium
                             )
-                            Text("Sin ellos la alarma puede fallar.", style = MaterialTheme.typography.bodySmall)
+                            Text(if (pending == 1) "Sin él la alarma puede fallar." else "Sin ellos la alarma puede fallar.", style = MaterialTheme.typography.bodySmall)
                         }
                         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null)
                     }
@@ -210,11 +232,12 @@ private fun HomeScreen(scope: ModuleScope) {
                     SettingsGroup(group.title) {
                         modules.forEachIndexed { index, module ->
                             if (index > 0) RowDivider()
+                            val (summary, active) = states.getValue(module.key)
                             ModuleRow(
                                 icon = module.icon,
                                 title = module.title,
-                                summary = remember(scope.version) { module.summary(context, prefs) },
-                                active = remember(scope.version) { module.isActive(context, prefs) },
+                                summary = summary,
+                                active = active,
                                 onClick = { scope.open(module.key) }
                             )
                         }
@@ -304,6 +327,6 @@ private fun dayLabel(millis: Long): String {
     return when {
         same(day, today) -> "hoy"
         same(day, tomorrow) -> "mañana"
-        else -> SimpleDateFormat("EEE d", Locale.getDefault()).format(Date(millis))
+        else -> SimpleDateFormat("EEE d", Spanish).format(Date(millis))
     }
 }

@@ -43,7 +43,6 @@ import com.sweak.qralarm.plus.stats.WakeLog
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
-import java.util.Locale
 
 /** The mornings log: streak, the last 7 days, why mornings went wrong, and each morning. */
 @Composable
@@ -192,7 +191,7 @@ private fun WeekDots(mornings: List<Morning>, modifier: Modifier = Modifier) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MorningRow(morning: Morning, onAskReason: () -> Unit) {
-    val dayFormat = remember { SimpleDateFormat("EEEE d · HH:mm", Locale.getDefault()) }
+    val dayFormat = remember { SimpleDateFormat("EEEE d · HH:mm", Spanish) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -228,7 +227,7 @@ private fun MorningRow(morning: Morning, onAskReason: () -> Unit) {
                 !morning.isClean -> Text(
                     "Toca para apuntar qué pasó",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error
+                    color = ErrorText
                 )
             }
         }
@@ -258,7 +257,7 @@ private fun ReasonDialog(morning: Morning, onDismiss: () -> Unit, onSave: (Strin
                 )
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(text) }) { Text("Guardar") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
+        confirmButton = { TextButton(colors = dialogButtonColors(), onClick = { onSave(text) }) { Text("Guardar") } },
+        dismissButton = { TextButton(colors = dialogButtonColors(), onClick = onDismiss) { Text("Cancelar") } }
     )
 }

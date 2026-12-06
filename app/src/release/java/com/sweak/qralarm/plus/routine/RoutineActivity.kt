@@ -40,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.sweak.qralarm.plus.ui.dialogButtonColors
 import com.sweak.qralarm.plus.ui.PlusTheme
 import com.sweak.qralarm.plus.scan.CodeScanActivity
 import kotlinx.coroutines.delay
@@ -191,7 +192,7 @@ private fun RoutineScreen(onClose: () -> Unit) {
             }
             Spacer(Modifier.height(8.dp))
             if (snapshot.canStop) {
-                TextButton(onClick = { confirmStop = true }) { Text("Parar rutina") }
+                TextButton(colors = dialogButtonColors(), onClick = { confirmStop = true }) { Text("Parar rutina") }
             } else {
                 Text("No se puede parar hasta escanear los códigos.", style = MaterialTheme.typography.bodySmall)
             }
@@ -204,13 +205,13 @@ private fun RoutineScreen(onClose: () -> Unit) {
             title = { Text("¿Parar la rutina?") },
             text = { Text("Se cancela lo que queda de la rutina de hoy.") },
             confirmButton = {
-                TextButton(onClick = {
+                TextButton(colors = dialogButtonColors(), onClick = {
                     confirmStop = false
                     RoutineEngine.stop(context)
                 }) { Text("Parar") }
             },
             dismissButton = {
-                TextButton(onClick = { confirmStop = false }) { Text("Seguir") }
+                TextButton(colors = dialogButtonColors(), onClick = { confirmStop = false }) { Text("Seguir") }
             }
         )
     }
