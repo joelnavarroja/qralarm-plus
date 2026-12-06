@@ -72,11 +72,16 @@ import com.sweak.qralarm.plus.routine.RoutineEngine
 import com.sweak.qralarm.plus.routine.RoutineStep
 import com.sweak.qralarm.plus.routine.RoutineStore
 import com.sweak.qralarm.plus.routine.StepMode
+import com.sweak.qralarm.plus.sleep.Bedtime
+import com.sweak.qralarm.plus.stats.Morning
+import com.sweak.qralarm.plus.stats.WakeLog
 import com.sweak.qralarm.plus.update.UpdateScheduler
 import com.sweak.qralarm.plus.update.Updater
 import kotlinx.coroutines.launch
 import java.text.DateFormat
+import java.text.SimpleDateFormat
 import java.util.Date
+import java.util.Locale
 
 /** Settings of Despertar Plus: setup checklist, guards, routine editor and updates. */
 class PlusActivity : ComponentActivity() {
@@ -115,6 +120,12 @@ private fun PlusScreen(refreshKey: Int) {
     var steps by remember { mutableStateOf(RoutineStore.load(prefs)) }
     var editing by remember { mutableStateOf<Pair<Int, RoutineStep>?>(null) }
     var updateStatus by remember(key) { mutableStateOf(prefs.lastUpdateStatus) }
+    val mornings = remember(key) { WakeLog.load(prefs) }
+
+    fun bedtimeChanged() {
+        Bedtime.reschedule(context, prefs.nextAlarmMillis)
+        changed()
+    }
 
     fun saveSteps(newSteps: List<RoutineStep>) {
         steps = newSteps
@@ -145,6 +156,13 @@ private fun PlusScreen(refreshKey: Int) {
                         } else "",
                     style = MaterialTheme.typography.bodySmall
                 )
+                if (prefs.bedtimeEnabled) {
+                    Text(
+                        "A la cama a las ${Bedtime.timeLabel(Bedtime.bedtimeFor(prefs, next))} " +
+                            "para dormir ${Bedtime.sleepLabel(prefs.sleepMinutes)}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
             }
             if (locked) {
                 Spacer(Modifier.height(8.dp))
@@ -158,6 +176,9 @@ private fun PlusScreen(refreshKey: Int) {
                 }
             }
         }
+
+        // --- Mornings ----------------------------------------------------------------------
+        item { MorningsCard(mornings) }
 
         // --- Setup -------------------------------------------------------------------------
         item { SectionTitle("Configuración inicial") }
@@ -269,6 +290,54 @@ private fun PlusScreen(refreshKey: Int) {
             }
         }
 
+        // --- After dismissing ---------------------------------------------------------------
+        item { SectionTitle("Después de apagarla") }
+        item {
+            Column {
+                ChoiceRow(
+                    title = "Comprobar que sigo despierto a los",
+                    options = listOf(0, 3, 5, 10, 15),
+                    label = { if (it == 0) "No" else "$it min" },
+                    selected = prefs.wakeCheckMinutes,
+                    enabled = !locked
+                ) { prefs.wakeCheckMinutes = it; changed() }
+                Text(
+                    "El móvil vibra y pregunta «¿Sigues despierto?». Si no pulsas en 90 s, la alarma " +
+                        "vuelve a sonar y hay que escanear el código otra vez. Si acabas de pulsar " +
+                        "«Hecho» en la rutina, cuenta como despierto.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
+
+        // --- Bedtime -----------------------------------------------------------------------
+        item { SectionTitle("Hora de dormir") }
+        item {
+            Column {
+                SwitchRow("Avisarme para ir a la cama", prefs.bedtimeEnabled, enabled = true) {
+                    prefs.bedtimeEnabled = it; bedtimeChanged()
+                }
+                ChoiceRow(
+                    title = "Horas de sueño",
+                    options = listOf(420, 450, 480, 510),
+                    label = { Bedtime.sleepLabel(it) },
+                    selected = prefs.sleepMinutes,
+                    enabled = prefs.bedtimeEnabled
+                ) { prefs.sleepMinutes = it; bedtimeChanged() }
+                ChoiceRow(
+                    title = "Primer aviso antes",
+                    options = listOf(0, 15, 30, 45, 60),
+                    label = { if (it == 0) "Solo a la hora" else "$it min" },
+                    selected = prefs.bedtimeLeadMinutes,
+                    enabled = prefs.bedtimeEnabled
+                ) { prefs.bedtimeLeadMinutes = it; bedtimeChanged() }
+                Text(
+                    "Se calcula desde la próxima alarma. Cuenta unos 15 min para dormirte.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
+
         // --- App protection ----------------------------------------------------------------
         item { SectionTitle("Proteger la app") }
         item {
@@ -362,6 +431,54 @@ private fun PlusScreen(refreshKey: Int) {
                 editing = null
             }
         )
+    }
+}
+
+@Composable
+private fun MorningsCard(mornings: List<Morning>) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Column(Modifier.padding(12.dp)) {
+            Text("Tus mañanas", style = MaterialTheme.typography.titleMedium)
+            if (mornings.isEmpty()) {
+                Text(
+                    "Aquí verás cada mañana: cuánto tardas en levantarte, si aplazas y si haces la rutina.",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+                return@Column
+            }
+            val streak = WakeLog.streak(mornings)
+            val (clean, total) = WakeLog.cleanShare(mornings, days = 7)
+            Text(
+                "Racha: $streak ${if (streak == 1) "mañana" else "mañanas"} a la primera · " +
+                    "últimos 7 días: $clean de $total",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(vertical = 4.dp)
+            )
+            val dayFormat = SimpleDateFormat("EEE d · HH:mm", Locale.getDefault())
+            mornings.takeLast(7).asReversed().forEach { morning ->
+                val parts = buildList {
+                    add(morning.minutesToGetUp?.let { "en pie en $it min" } ?: "sin escanear")
+                    add(if (morning.snoozes == 0) "sin aplazar" else "aplazada ${morning.snoozes}×")
+                    if (morning.wakeChecksFailed > 0) add("volvió a sonar ${morning.wakeChecksFailed}×")
+                    if (morning.routineDone) add("rutina ✓")
+                }
+                Row(Modifier.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        if (morning.isClean) Icons.Filled.CheckCircle else Icons.Filled.ErrorOutline,
+                        contentDescription = if (morning.isClean) "A la primera" else "Con fallos",
+                        tint = if (morning.isClean) Color(0xFF4CAF50) else MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        "${dayFormat.format(Date(morning.ringAt))}: ${parts.joinToString(" · ")}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+        }
     }
 }
 

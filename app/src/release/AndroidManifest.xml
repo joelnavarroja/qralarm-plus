@@ -37,6 +37,18 @@
             android:theme="@style/Theme.QRAlarm"
             android:turnScreenOn="true" />
 
+        <activity
+            android:name=".plus.wake.WakeCheckActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="Comprobación de despertar"
+            android:launchMode="singleTask"
+            android:screenOrientation="portrait"
+            android:showWhenLocked="true"
+            android:taskAffinity="com.sweak.qralarm.plus.wakecheck"
+            android:theme="@style/Theme.QRAlarm"
+            android:turnScreenOn="true" />
+
         <service
             android:name=".plus.guard.GuardService"
             android:exported="true"
@@ -68,6 +80,14 @@
 
         <receiver
             android:name=".plus.update.InstallResultReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".plus.wake.WakeCheckReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".plus.sleep.BedtimeReceiver"
             android:exported="false" />
 
     </application>

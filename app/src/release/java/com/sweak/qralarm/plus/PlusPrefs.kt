@@ -61,6 +61,44 @@ class PlusPrefs(context: Context) {
         get() = sp.getLong("routine_step_ends", 0)
         set(v) = sp.edit(commit = true) { putLong("routine_step_ends", v) }
 
+    /** Last time the user tapped a routine button: proof of being awake for the wake-up check. */
+    var lastUserActionAt: Long
+        get() = sp.getLong("last_user_action", 0)
+        set(v) = sp.edit { putLong("last_user_action", v) }
+
+    // Wake-up check: some minutes after the alarm is dismissed, a tap proves the user is up
+    var wakeCheckMinutes: Int
+        get() = sp.getInt("wake_check_min", 5)
+        set(v) = sp.edit { putInt("wake_check_min", v) }
+    var wakeCheckAlarmId: Long
+        get() = sp.getLong("wake_check_alarm", -1)
+        set(v) = sp.edit(commit = true) { putLong("wake_check_alarm", v) }
+    var wakeCheckDueAt: Long
+        get() = sp.getLong("wake_check_due", 0)
+        set(v) = sp.edit(commit = true) { putLong("wake_check_due", v) }
+    var wakeCheckDeadline: Long
+        get() = sp.getLong("wake_check_deadline", 0)
+        set(v) = sp.edit(commit = true) { putLong("wake_check_deadline", v) }
+
+    // Bedtime reminder
+    var bedtimeEnabled: Boolean
+        get() = sp.getBoolean("bedtime_enabled", true)
+        set(v) = sp.edit { putBoolean("bedtime_enabled", v) }
+    var sleepMinutes: Int
+        get() = sp.getInt("sleep_min", 450)
+        set(v) = sp.edit { putInt("sleep_min", v) }
+    var bedtimeLeadMinutes: Int
+        get() = sp.getInt("bedtime_lead_min", 30)
+        set(v) = sp.edit { putInt("bedtime_lead_min", v) }
+    var bedtimeScheduledFor: Long
+        get() = sp.getLong("bedtime_for", 0)
+        set(v) = sp.edit { putLong("bedtime_for", v) }
+
+    // Mornings log
+    var wakeLogJson: String?
+        get() = sp.getString("wake_log", null)
+        set(v) = sp.edit(commit = true) { putString("wake_log", v) }
+
     // Updates
     var autoUpdate: Boolean
         get() = sp.getBoolean("auto_update", true)
@@ -84,8 +122,16 @@ class PlusPrefs(context: Context) {
     fun isInProtectionWindow(now: Long = System.currentTimeMillis()): Boolean {
         if (!protectApp) return false
         if (ringingSince > 0 && now - ringingSince < 3 * 3_600_000L) return true
+        if (isWakeCheckPending(now)) return true
         val next = nextAlarmMillis
         if (next <= 0 || protectHoursBefore <= 0) return false
         return next - now in 0..protectHoursBefore * 3_600_000L
+    }
+
+    /** A wake-up check is waiting to fire or waiting for its tap (stale values are ignored). */
+    fun isWakeCheckPending(now: Long = System.currentTimeMillis()): Boolean {
+        val due = wakeCheckDueAt
+        val deadline = wakeCheckDeadline
+        return (due > 0 && now < due + 10 * 60_000L) || (deadline > 0 && now < deadline + 10 * 60_000L)
     }
 }

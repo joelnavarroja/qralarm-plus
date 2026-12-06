@@ -6,6 +6,7 @@ import android.content.Intent
 import com.sweak.qralarm.plus.PlusPrefs
 import com.sweak.qralarm.plus.Upstream
 import com.sweak.qralarm.plus.update.UpdateScheduler
+import com.sweak.qralarm.plus.wake.WakeCheck
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -31,6 +32,8 @@ class BootReceiver : BroadcastReceiver() {
                     }
                 }
                 if (intent.action != Intent.ACTION_LOCKED_BOOT_COMPLETED) {
+                    // Switching the phone off during a wake-up check counts as failing it:
+                    if (intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) WakeCheck.restoreAfterBoot(context)
                     UpdateScheduler.ensureScheduled(context)
                 }
             } finally {

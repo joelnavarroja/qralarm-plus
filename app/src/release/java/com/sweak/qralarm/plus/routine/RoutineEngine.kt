@@ -21,6 +21,7 @@ import androidx.core.app.NotificationCompat
 import com.sweak.qralarm.R
 import com.sweak.qralarm.plus.PlusPrefs
 import com.sweak.qralarm.plus.guard.GuardService
+import com.sweak.qralarm.plus.stats.WakeLog
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -74,9 +75,11 @@ object RoutineEngine {
         goTo(context, 0, previous = null)
     }
 
-    fun next(context: Context) {
+    /** [byUser] is false when a step timer ran out; a tap by the user also proves they are awake. */
+    fun next(context: Context, byUser: Boolean = true) {
         val prefs = PlusPrefs(context)
         if (!prefs.routineActive) return
+        if (byUser) prefs.lastUserActionAt = System.currentTimeMillis()
         val steps = RoutineStore.load(prefs)
         val index = prefs.routineStepIndex
         goTo(context, index + 1, previous = steps.getOrNull(index))
@@ -126,6 +129,7 @@ object RoutineEngine {
         val notificationManager = context.getSystemService(NotificationManager::class.java)
         notificationManager.cancel(NOTIFICATION_ID)
         if (completed) {
+            WakeLog.onRoutineDone(prefs)
             vibrate(context)
             ensureChannel(context)
             notificationManager.notify(
@@ -306,7 +310,9 @@ class RoutineReceiver : BroadcastReceiver() {
         when (intent.action) {
             RoutineEngine.ACTION_STEP_END -> {
                 val step = intent.getIntExtra(RoutineEngine.EXTRA_STEP, -1)
-                if (prefs.routineActive && prefs.routineStepIndex == step) RoutineEngine.next(context)
+                if (prefs.routineActive && prefs.routineStepIndex == step) {
+                    RoutineEngine.next(context, byUser = false)
+                }
             }
             RoutineEngine.ACTION_NEXT -> RoutineEngine.next(context)
             RoutineEngine.ACTION_STOP -> RoutineEngine.stop(context)

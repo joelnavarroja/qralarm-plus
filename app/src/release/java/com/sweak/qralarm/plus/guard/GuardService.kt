@@ -15,7 +15,10 @@ import com.sweak.qralarm.R
 import com.sweak.qralarm.plus.PlusPrefs
 import com.sweak.qralarm.plus.Upstream
 import com.sweak.qralarm.plus.routine.RoutineEngine
+import com.sweak.qralarm.plus.sleep.Bedtime
+import com.sweak.qralarm.plus.stats.WakeLog
 import com.sweak.qralarm.plus.update.UpdateScheduler
+import com.sweak.qralarm.plus.wake.WakeCheck
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -58,6 +61,7 @@ class GuardService : AccessibilityService() {
         audioManager = getSystemService(AudioManager::class.java)
         // A ringing state saved before the service (or the phone) stopped is stale:
         if (!Upstream.isAlarmRinging(this)) prefs.ringingSince = 0L
+        prefs.bedtimeScheduledFor = -1L // reminders do not survive a reboot or an update
         UpdateScheduler.ensureScheduled(this)
         handler.post(tick)
     }
@@ -88,11 +92,13 @@ class GuardService : AccessibilityService() {
         if (now - lastNextAlarmRefresh > 60_000L) {
             lastNextAlarmRefresh = now
             scope.launch {
-                prefs.nextAlarmMillis = try {
+                val next = try {
                     Upstream.nextAlarmTimeMillis(this@GuardService) ?: 0L
                 } catch (_: Throwable) {
                     0L
                 }
+                prefs.nextAlarmMillis = next
+                if (next != prefs.bedtimeScheduledFor) Bedtime.reschedule(this@GuardService, next)
             }
         }
     }
@@ -105,6 +111,8 @@ class GuardService : AccessibilityService() {
         prefs.ringingSince = now
         ringingAlarmId = Upstream.ringingAlarmId(this)
         alarmVolumeFloor = -1
+        WakeLog.onRing(prefs, now)
+        if (prefs.isWakeCheckPending()) WakeCheck.cancel(this)
         if (prefs.routineActive) RoutineEngine.stop(this)
     }
 
@@ -115,7 +123,6 @@ class GuardService : AccessibilityService() {
         val alarmId = ringingAlarmId
         ringingAlarmId = null
 
-        if (!prefs.routineEnabled) return
         scope.launch {
             // Give upstream a moment to save whether this was a snooze or a dismissal:
             delay(1_500)
@@ -127,7 +134,13 @@ class GuardService : AccessibilityService() {
                     null
                 }
             }
-            if (!Upstream.isAlarmSnoozed(alarm)) RoutineEngine.start(this@GuardService)
+            if (Upstream.isAlarmSnoozed(alarm)) {
+                WakeLog.onSnooze(prefs)
+                return@launch
+            }
+            WakeLog.onDismiss(prefs)
+            if (alarmId != null) WakeCheck.schedule(this@GuardService, alarmId)
+            if (prefs.routineEnabled) RoutineEngine.start(this@GuardService)
         }
     }
 

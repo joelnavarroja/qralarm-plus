@@ -1,0 +1,250 @@
+package com.sweak.qralarm.plus.wake
+
+import android.app.AlarmManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.media.AudioAttributes
+import android.media.RingtoneManager
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import androidx.core.app.NotificationCompat
+import com.sweak.qralarm.R
+import com.sweak.qralarm.plus.PlusPrefs
+import com.sweak.qralarm.plus.Upstream
+import com.sweak.qralarm.plus.stats.WakeLog
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/**
+ * Wake-up check: some minutes after the alarm is dismissed, the phone asks "still awake?".
+ * Without a tap in [RESPONSE_SECONDS] seconds, the alarm rings again and the code has to be
+ * scanned again. Tapping a routine button shortly before counts as being awake.
+ */
+object WakeCheck {
+
+    const val ACTION_DUE = "com.sweak.qralarm.plus.WAKE_CHECK_DUE"
+    const val ACTION_CONFIRM = "com.sweak.qralarm.plus.WAKE_CHECK_CONFIRM"
+    const val ACTION_TIMEOUT = "com.sweak.qralarm.plus.WAKE_CHECK_TIMEOUT"
+    const val RESPONSE_SECONDS = 90
+
+    private const val CHANNEL_ID = "despertar_wake_check"
+    private const val NOTIFICATION_ID = 7_800
+    private const val RC_DUE = 7_801
+    private const val RC_TIMEOUT = 7_802
+    private const val RC_CONFIRM = 7_803
+    private const val RC_OPEN = 7_804
+    private const val RECENT_ACTION_MS = 3 * 60_000L
+
+    private val _version = MutableStateFlow(0L)
+    /** Changes whenever a check starts or ends, so the check screen can react. */
+    val version: StateFlow<Long> = _version.asStateFlow()
+
+    private fun bump() {
+        _version.value = System.nanoTime()
+    }
+
+    /** Called when an alarm is dismissed (not snoozed). */
+    fun schedule(context: Context, alarmId: Long) {
+        val prefs = PlusPrefs(context)
+        val minutes = prefs.wakeCheckMinutes
+        if (minutes <= 0) return
+        val dueAt = System.currentTimeMillis() + minutes * 60_000L
+        prefs.wakeCheckAlarmId = alarmId
+        prefs.wakeCheckDeadline = 0
+        prefs.wakeCheckDueAt = dueAt
+        setAlarm(context, RC_DUE, ACTION_DUE, dueAt)
+        bump()
+    }
+
+    /** Drops any pending check without counting it, e.g. because an alarm rings again. */
+    fun cancel(context: Context) {
+        val prefs = PlusPrefs(context)
+        prefs.wakeCheckDueAt = 0
+        prefs.wakeCheckDeadline = 0
+        cancelAlarm(context, RC_DUE, ACTION_DUE)
+        cancelAlarm(context, RC_TIMEOUT, ACTION_TIMEOUT)
+        context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
+        bump()
+    }
+
+    fun onDue(context: Context) {
+        val prefs = PlusPrefs(context)
+        if (prefs.wakeCheckDueAt == 0L) return
+        prefs.wakeCheckDueAt = 0
+        val now = System.currentTimeMillis()
+        if (Upstream.isAlarmRinging(context)) return
+
+        if (now - prefs.lastUserActionAt < RECENT_ACTION_MS) {
+            WakeLog.onWakeCheck(prefs, passed = true)
+            bump()
+            return
+        }
+
+        val deadline = now + RESPONSE_SECONDS * 1_000L
+        prefs.wakeCheckDeadline = deadline
+        setAlarm(context, RC_TIMEOUT, ACTION_TIMEOUT, deadline)
+        vibrate(context)
+        showNotification(context, deadline)
+        openScreen(context)
+        bump()
+    }
+
+    fun confirm(context: Context) {
+        val prefs = PlusPrefs(context)
+        if (prefs.wakeCheckDeadline == 0L) return
+        prefs.wakeCheckDeadline = 0
+        cancelAlarm(context, RC_TIMEOUT, ACTION_TIMEOUT)
+        context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
+        stopVibration(context)
+        WakeLog.onWakeCheck(prefs, passed = true)
+        bump()
+    }
+
+    fun onTimeout(context: Context) {
+        val prefs = PlusPrefs(context)
+        if (prefs.wakeCheckDeadline == 0L) return
+        prefs.wakeCheckDeadline = 0
+        context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
+        WakeLog.onWakeCheck(prefs, passed = false)
+        val alarmId = prefs.wakeCheckAlarmId
+        if (alarmId >= 0 && !Upstream.isAlarmRinging(context)) {
+            Upstream.scheduleImmediateRing(context, alarmId)
+        }
+        bump()
+    }
+
+    /** After a reboot: a check that was running counts as failed; a scheduled one is set again. */
+    fun restoreAfterBoot(context: Context) {
+        val prefs = PlusPrefs(context)
+        val now = System.currentTimeMillis()
+        when {
+            prefs.wakeCheckDeadline > 0 -> {
+                prefs.wakeCheckDeadline = 1 // make onTimeout act even if the deadline is stale
+                onTimeout(context)
+            }
+            prefs.wakeCheckDueAt > 0 -> setAlarm(
+                context, RC_DUE, ACTION_DUE, maxOf(prefs.wakeCheckDueAt, now + 5_000L)
+            )
+        }
+    }
+
+    fun secondsLeft(context: Context): Int {
+        val deadline = PlusPrefs(context).wakeCheckDeadline
+        if (deadline == 0L) return 0
+        return ((deadline - System.currentTimeMillis()) / 1_000L).toInt().coerceAtLeast(0)
+    }
+
+    // --- Alarms, notification, screen, vibration -------------------------------------------
+
+    private fun receiverIntent(context: Context, requestCode: Int, action: String): PendingIntent =
+        PendingIntent.getBroadcast(
+            context,
+            requestCode,
+            Intent(context, WakeCheckReceiver::class.java).setAction(action),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+    private fun setAlarm(context: Context, requestCode: Int, action: String, at: Long) {
+        context.getSystemService(AlarmManager::class.java).setExactAndAllowWhileIdle(
+            AlarmManager.RTC_WAKEUP,
+            at,
+            receiverIntent(context, requestCode, action)
+        )
+    }
+
+    private fun cancelAlarm(context: Context, requestCode: Int, action: String) {
+        context.getSystemService(AlarmManager::class.java).cancel(receiverIntent(context, requestCode, action))
+    }
+
+    private fun screenIntent(context: Context) =
+        Intent(context, WakeCheckActivity::class.java).addFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+        )
+
+    private fun openScreen(context: Context) {
+        try {
+            context.startActivity(screenIntent(context))
+        } catch (_: Throwable) {
+            /* the full-screen notification is still there */
+        }
+    }
+
+    private fun ensureChannel(context: Context) {
+        val notificationManager = context.getSystemService(NotificationManager::class.java)
+        if (notificationManager.getNotificationChannel(CHANNEL_ID) != null) return
+        notificationManager.createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, "Comprobación de despertar", NotificationManager.IMPORTANCE_HIGH).apply {
+                setSound(
+                    RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
+                    AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build()
+                )
+                enableVibration(true)
+                setBypassDnd(true)
+            }
+        )
+    }
+
+    private fun showNotification(context: Context, deadline: Long) {
+        ensureChannel(context)
+        val open = PendingIntent.getActivity(
+            context,
+            RC_OPEN,
+            screenIntent(context),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_qralarm)
+            .setContentTitle("¿Sigues despierto?")
+            .setContentText("Pulsa «Estoy despierto» o la alarma volverá a sonar.")
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setOngoing(true)
+            .setUsesChronometer(true)
+            .setChronometerCountDown(true)
+            .setWhen(deadline)
+            .setShowWhen(true)
+            .setTimeoutAfter(RESPONSE_SECONDS * 1_000L + 5_000L)
+            .setContentIntent(open)
+            .setFullScreenIntent(open, true)
+            .addAction(0, "Estoy despierto", receiverIntent(context, RC_CONFIRM, ACTION_CONFIRM))
+            .build()
+        context.getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification)
+    }
+
+    private fun vibrator(context: Context): Vibrator? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            context.getSystemService(VibratorManager::class.java).defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            context.getSystemService(Vibrator::class.java)
+        }
+
+    private fun vibrate(context: Context) {
+        // Pulses for the whole response time, so a dozing user notices it.
+        val pattern = longArrayOf(0, 600, 900)
+        val repeats = (RESPONSE_SECONDS * 1_000L / pattern.sum()).toInt()
+        val timings = LongArray(1 + repeats * 2) { i -> if (i == 0) 0 else pattern[1 + (i - 1) % 2] }
+        vibrator(context)?.vibrate(VibrationEffect.createWaveform(timings, -1))
+    }
+
+    private fun stopVibration(context: Context) {
+        vibrator(context)?.cancel()
+    }
+}
+
+class WakeCheckReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        when (intent.action) {
+            WakeCheck.ACTION_DUE -> WakeCheck.onDue(context)
+            WakeCheck.ACTION_CONFIRM -> WakeCheck.confirm(context)
+            WakeCheck.ACTION_TIMEOUT -> WakeCheck.onTimeout(context)
+        }
+    }
+}
