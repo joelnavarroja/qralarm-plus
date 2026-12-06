@@ -8,9 +8,11 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.telecom.TelecomManager
+import android.view.accessibility.AccessibilityNodeInfo
 import com.sweak.qralarm.plus.PlusPrefs
 import com.sweak.qralarm.plus.guard.GuardService
 import com.sweak.qralarm.plus.routine.RoutineEngine
+import java.util.Calendar
 
 /**
  * During the blocking hours, chosen apps (or every app but the essentials) open a block screen
@@ -26,9 +28,10 @@ object AppBlocker {
     data class LaunchableApp(val packageName: String, val label: String)
 
     fun isBlocked(context: Context, prefs: PlusPrefs, pkg: String, now: Long = System.currentTimeMillis()): Boolean {
-        if (!prefs.isInBlockWindow(now) || now < prefs.unlockedUntil) return false
+        if (!prefs.isInBlockWindow(now) || now + prefs.clockOffset < prefs.unlockedUntil) return false
         if (pkg == context.packageName || isAlwaysAllowed(context, pkg)) return false
-        if (!prefs.blockAll && pkg !in prefs.blockedPackages) return false
+        val blocked = prefs.blockedPackages
+        if (!prefs.blockAll && pkg !in blocked && !BlockTargets.isFamilyBlocked(pkg, blocked)) return false
         return !isRoutineMediaApp(context, pkg)
     }
 
@@ -82,6 +85,33 @@ object AppBlocker {
             handler.postDelayed(recheck, 1_100)
             return
         }
+        showBlockScreen(context, pkg, now)
+    }
+
+    /**
+     * In a browser showing the website of a blocked app (tiktok.com for TikTok...): goes back
+     * from it and shows the block screen for that app. Returns true if it did.
+     */
+    fun enforceSite(context: Context, prefs: PlusPrefs, browser: String, root: AccessibilityNodeInfo, back: () -> Unit): Boolean {
+        val now = System.currentTimeMillis()
+        val blocked = prefs.blockedPackages
+        if (prefs.blockAll || blocked.isEmpty()) return false // with everything blocked, so is the browser
+        if (!prefs.isInBlockWindow(now) || now + prefs.clockOffset < prefs.unlockedUntil) return false
+        if (!BlockTargets.isBrowser(context, browser) || isBlocked(context, prefs, browser, now)) return false
+        val domains = BlockTargets.blockedDomains(blocked)
+        if (domains.isEmpty()) return false
+        val address = BlockTargets.currentAddress(root, browser) ?: return false
+        val app = BlockTargets.matchBlockedSite(address, domains) ?: return false
+        if (app == lastBlockedPackage && now - lastBlockAt < 1_500) return true // already on it
+        back() // leave the website (a tab opened just for it closes)
+        lastBlockedPackage = app
+        lastBlockAt = now
+        // After the "back" is done, or it would land on the block screen and close it:
+        handler.postDelayed({ showBlockScreen(context, app, System.currentTimeMillis()) }, 450)
+        return true
+    }
+
+    private fun showBlockScreen(context: Context, pkg: String, now: Long) {
         lastBlockedPackage = pkg
         lastBlockAt = now
         try {
@@ -95,9 +125,44 @@ object AppBlocker {
         }
     }
 
+    /** Opens the blocked apps for a while and counts it against tonight's unlocks. */
     fun unlock(context: Context) {
         val prefs = PlusPrefs(context)
-        prefs.unlockedUntil = System.currentTimeMillis() + prefs.unlockMinutes * 60_000L
+        syncNight(prefs)
+        prefs.unlocksUsed = prefs.unlocksUsed + 1
+        prefs.unlockedUntil = prefs.trustedNow() + prefs.unlockMinutes * 60_000L
+    }
+
+    /** Unlocks still allowed tonight, or null when there is no limit. */
+    fun unlocksLeft(prefs: PlusPrefs): Int? {
+        val limit = prefs.unlocksPerNight
+        if (limit <= 0) return null
+        syncNight(prefs)
+        return (limit - prefs.unlocksUsed).coerceAtLeast(0)
+    }
+
+    private fun syncNight(prefs: PlusPrefs) {
+        val night = nightStart(prefs)
+        if (prefs.unlocksNight != night) {
+            prefs.unlocksNight = night
+            prefs.unlocksUsed = 0
+        }
+    }
+
+    /** When the current (or last) blocking period started, by the trusted clock. */
+    private fun nightStart(prefs: PlusPrefs): Long {
+        val calendar = Calendar.getInstance().apply { timeInMillis = prefs.trustedNow() }
+        val minute = calendar.get(Calendar.HOUR_OF_DAY) * 60 + calendar.get(Calendar.MINUTE)
+        val start = prefs.blockStartMinute
+        val spansMidnight = start > prefs.blockEndMinute
+        if ((spansMidnight && minute < prefs.blockEndMinute) || (!spansMidnight && minute < start)) {
+            calendar.add(Calendar.DAY_OF_YEAR, -1)
+        }
+        calendar.set(Calendar.HOUR_OF_DAY, start / 60)
+        calendar.set(Calendar.MINUTE, start % 60)
+        calendar.set(Calendar.SECOND, 0)
+        calendar.set(Calendar.MILLISECOND, 0)
+        return calendar.timeInMillis
     }
 
     fun label(context: Context, pkg: String): String = try {

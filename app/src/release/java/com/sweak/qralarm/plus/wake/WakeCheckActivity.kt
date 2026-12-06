@@ -31,7 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.sweak.qralarm.core.designsystem.theme.QRAlarmTheme
+import com.sweak.qralarm.plus.ui.PlusTheme
 import kotlinx.coroutines.delay
 
 /** Full-screen "still awake?" question with one big button. */
@@ -46,8 +46,8 @@ class WakeCheckActivity : ComponentActivity() {
             )
         }
         setContent {
-            QRAlarmTheme {
-                Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
+            PlusTheme {
+                Surface(color = androidx.compose.ui.graphics.Color.Transparent, modifier = Modifier.fillMaxSize()) {
                     WakeCheckScreen(onClose = { finish() })
                 }
             }

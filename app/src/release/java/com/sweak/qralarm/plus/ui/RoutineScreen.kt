@@ -1,0 +1,432 @@
+package com.sweak.qralarm.plus.ui
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.sweak.qralarm.plus.routine.NightRoutine
+import com.sweak.qralarm.plus.routine.RoutineEngine
+import com.sweak.qralarm.plus.routine.RoutineKind
+import com.sweak.qralarm.plus.routine.RoutineStep
+import com.sweak.qralarm.plus.routine.RoutineStore
+import com.sweak.qralarm.plus.routine.StepMode
+import com.sweak.qralarm.plus.scan.CodeScanActivity
+import com.sweak.qralarm.plus.sleep.Bedtime
+
+/** Morning or night routine: when it starts, and its steps (add, edit, reorder, try it). */
+@Composable
+internal fun RoutineScreen(scope: ModuleScope, kind: RoutineKind) {
+    val prefs = scope.prefs
+    val context = scope.context
+    val steps = remember(scope.version, kind) { RoutineStore.load(prefs, kind) }
+    var editing by remember { mutableStateOf<Pair<Int, RoutineStep>?>(null) }
+    var picking by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+
+    fun save(newSteps: List<RoutineStep>) {
+        RoutineStore.save(prefs, newSteps, kind)
+        scope.refresh()
+    }
+
+    fun nightChanged() {
+        NightRoutine.reschedule(context, prefs.nextAlarmMillis)
+        scope.refresh()
+    }
+
+    PlusScreenScaffold(
+        title = kind.label,
+        onBack = scope.back,
+        actions = {
+            Box {
+                IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "Más") }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Restablecer la rutina de ejemplo") },
+                        onClick = { menu = false; save(RoutineStore.defaults(kind)) }
+                    )
+                }
+            }
+        }
+    ) {
+        item {
+            SettingsGroup {
+                if (kind == RoutineKind.MORNING) {
+                    SwitchSetting(
+                        "Empezar al apagar la alarma",
+                        prefs.routineEnabled,
+                        description = "Al escanear el código de la alarma empieza el primer paso."
+                    ) { prefs.routineEnabled = it; scope.refresh() }
+                } else {
+                    SwitchSetting(
+                        "Empezar cada noche",
+                        prefs.nightRoutineEnabled,
+                        description = if (prefs.nightRoutineEnabled && prefs.nightScheduledAt > 0) {
+                            "Próxima: ${Bedtime.timeLabel(prefs.nightScheduledAt)}"
+                        } else null
+                    ) { prefs.nightRoutineEnabled = it; nightChanged() }
+                    RowDivider()
+                    ChoiceSetting(
+                        "Cuándo",
+                        listOf(true, false),
+                        prefs.nightStartMinute < 0,
+                        { if (it) "Con el aviso de dormir" else "A una hora fija" },
+                        prefs.nightRoutineEnabled
+                    ) { auto ->
+                        prefs.nightStartMinute = if (auto) -1 else 22 * 60 + 30
+                        nightChanged()
+                    }
+                    if (prefs.nightStartMinute >= 0) {
+                        RowDivider()
+                        ValueSetting(
+                            "Hora",
+                            com.sweak.qralarm.plus.focus.AppBlocker.minuteLabel(prefs.nightStartMinute),
+                            prefs.nightRoutineEnabled
+                        ) { picking = true }
+                    }
+                }
+            }
+        }
+
+        item {
+            SettingsGroup("Pasos") {
+                if (steps.isEmpty()) {
+                    Text(
+                        "Sin pasos. Añade el primero.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = muted(),
+                        modifier = Modifier.padding(16.dp)
+                    )
+                }
+                steps.forEachIndexed { index, step ->
+                    if (index > 0) RowDivider()
+                    StepRow(
+                        index = index,
+                        step = step,
+                        kind = kind,
+                        canMoveUp = index > 0,
+                        canMoveDown = index < steps.lastIndex,
+                        onEdit = { editing = index to step },
+                        onMoveUp = { save(steps.toMutableList().apply { add(index - 1, removeAt(index)) }) },
+                        onMoveDown = { save(steps.toMutableList().apply { add(index + 1, removeAt(index)) }) },
+                        onDelete = { save(steps.toMutableList().apply { removeAt(index) }) }
+                    )
+                }
+            }
+        }
+
+        item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedButton(
+                    onClick = {
+                        editing = steps.size to RoutineStep(title = "Nuevo paso", mode = StepMode.MANUAL, minutes = 5)
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Añadir paso")
+                }
+                FilledTonalButton(
+                    onClick = { RoutineEngine.start(context, kind) },
+                    enabled = steps.isNotEmpty() && !prefs.routineActive,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Probar")
+                }
+            }
+        }
+
+        item {
+            Note(
+                if (kind == RoutineKind.MORNING) {
+                    "Para una cadena de códigos (baño → cocina → …) añade pasos «Escanear»: si no lo " +
+                        "escaneas a tiempo, la alarma vuelve a sonar. Toca un paso para editarlo."
+                } else {
+                    "Por ejemplo: deja el móvil cargando fuera del cuarto y escanea el código del cargador; " +
+                        "después, sin móvil, dientes, diario y a la cama. Toca un paso para editarlo."
+                }
+            )
+        }
+    }
+
+    editing?.let { (index, step) ->
+        StepEditor(
+            initial = step,
+            kind = kind,
+            onDismiss = { editing = null },
+            onSave = { edited ->
+                val list = steps.toMutableList()
+                if (index < list.size) list[index] = edited else list.add(edited)
+                save(list)
+                editing = null
+            }
+        )
+    }
+
+    if (picking) {
+        TimeDialog(
+            initialMinute = prefs.nightStartMinute.coerceAtLeast(0),
+            onDismiss = { picking = false },
+            onSave = { minute -> prefs.nightStartMinute = minute; picking = false; nightChanged() }
+        )
+    }
+}
+
+private fun stepIcon(step: RoutineStep): ImageVector = when (step.mode) {
+    StepMode.TIMER -> Icons.Rounded.Timer
+    StepMode.MANUAL -> Icons.Rounded.TouchApp
+    StepMode.SCAN -> Icons.Rounded.QrCodeScanner
+}
+
+private fun stepDetail(step: RoutineStep, kind: RoutineKind): String = buildList {
+    when (step.mode) {
+        StepMode.TIMER -> add("${step.minutes} min")
+        StepMode.MANUAL -> add("hasta pulsar «Hecho»")
+        StepMode.SCAN -> {
+            add(if (step.code.isBlank()) "escanear · falta registrar el código" else "escanear código")
+            if (kind == RoutineKind.MORNING && step.minutes > 0) add("${step.minutes} min o vuelve a sonar")
+        }
+    }
+    if (step.mediaLink.isNotBlank()) add("con música")
+}.joinToString(" · ")
+
+@Composable
+private fun StepRow(
+    index: Int,
+    step: RoutineStep,
+    kind: RoutineKind,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    onEdit: () -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    onDelete: () -> Unit
+) {
+    var menu by remember { mutableStateOf(false) }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onEdit)
+            .padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .background(LocalContentColor.current.copy(alpha = 0.16f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Text("${index + 1}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(step.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(stepIcon(step), contentDescription = null, tint = muted(), modifier = Modifier.size(14.dp))
+                if (step.mediaLink.isNotBlank()) {
+                    Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = muted(), modifier = Modifier.size(14.dp))
+                }
+                Spacer(Modifier.width(4.dp))
+                Text(stepDetail(step, kind), style = MaterialTheme.typography.bodySmall, color = muted())
+            }
+        }
+        Box {
+            IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "Opciones del paso") }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(text = { Text("Editar") }, onClick = { menu = false; onEdit() })
+                if (canMoveUp) DropdownMenuItem(text = { Text("Subir") }, onClick = { menu = false; onMoveUp() })
+                if (canMoveDown) DropdownMenuItem(text = { Text("Bajar") }, onClick = { menu = false; onMoveDown() })
+                DropdownMenuItem(text = { Text("Borrar") }, onClick = { menu = false; onDelete() })
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun StepEditor(
+    initial: RoutineStep,
+    kind: RoutineKind,
+    onDismiss: () -> Unit,
+    onSave: (RoutineStep) -> Unit
+) {
+    var title by remember { mutableStateOf(initial.title) }
+    var instructions by remember { mutableStateOf(initial.instructions) }
+    var mode by remember { mutableStateOf(initial.mode) }
+    var minutes by remember {
+        mutableStateOf(
+            (if (initial.mode == StepMode.SCAN) initial.minutes.coerceAtLeast(0) else initial.minutes.coerceAtLeast(1)).toString()
+        )
+    }
+    var code by remember { mutableStateOf(initial.code) }
+    val registerCode = rememberLauncherForActivityResult(CodeScanActivity.Contract()) { scanned ->
+        if (scanned != null) code = scanned
+    }
+    var link by remember { mutableStateOf(initial.mediaLink) }
+    var volume by remember { mutableStateOf(initial.volumePercent.toFloat()) }
+    val modes = listOf(StepMode.TIMER to "Tiempo", StepMode.MANUAL to "Hecho", StepMode.SCAN to "Escanear")
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (initial.title == "Nuevo paso") "Nuevo paso" else "Editar paso") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("Nombre") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text("Cómo se pasa al siguiente", style = MaterialTheme.typography.labelLarge)
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    modes.forEachIndexed { i, (value, label) ->
+                        SegmentedButton(
+                            selected = mode == value,
+                            onClick = { mode = value },
+                            shape = SegmentedButtonDefaults.itemShape(index = i, count = modes.size)
+                        ) { Text(label) }
+                    }
+                }
+                Text(
+                    when (mode) {
+                        StepMode.TIMER -> "Pasa solo cuando acaba el tiempo."
+                        StepMode.MANUAL -> "Pasa cuando pulsas «Hecho»."
+                        StepMode.SCAN -> "Pasa cuando escaneas el código de este sitio."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = muted()
+                )
+                if (mode == StepMode.SCAN) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            if (code.isBlank()) "Falta registrar el código" else "Código registrado ✓",
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        OutlinedButton(onClick = { registerCode.launch(null to "Escanea el código de este paso") }) {
+                            Text(if (code.isBlank()) "Registrar" else "Cambiar")
+                        }
+                    }
+                }
+                if (mode == StepMode.TIMER || (mode == StepMode.SCAN && kind == RoutineKind.MORNING)) {
+                    OutlinedTextField(
+                        value = minutes,
+                        onValueChange = { minutes = it.filter(Char::isDigit).take(3) },
+                        label = { Text(if (mode == StepMode.SCAN) "Minutos para escanearlo (0 = sin límite)" else "Minutos") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (mode == StepMode.SCAN) {
+                        Text(
+                            "Si no lo escaneas a tiempo, la alarma vuelve a sonar y luego la rutina sigue aquí.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = muted()
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = instructions,
+                    onValueChange = { instructions = it },
+                    label = { Text("Qué hacer (opcional)") },
+                    minLines = 2,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = link,
+                    onValueChange = { link = it },
+                    label = { Text("Música (enlace de Spotify, opcional)") },
+                    placeholder = { Text("https://open.spotify.com/playlist/…") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (link.isNotBlank()) {
+                    Text("Volumen: ${volume.toInt()} %", style = MaterialTheme.typography.bodyMedium)
+                    Slider(value = volume, onValueChange = { volume = it }, valueRange = 5f..100f)
+                    Text(
+                        "Empieza sola y se pausa al acabar el paso.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = muted()
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    onSave(
+                        initial.copy(
+                            title = title.ifBlank { "Paso" },
+                            instructions = instructions.trim(),
+                            mode = mode,
+                            minutes = if (mode == StepMode.SCAN) {
+                                minutes.toIntOrNull()?.coerceIn(0, 240) ?: 0
+                            } else {
+                                minutes.toIntOrNull()?.coerceIn(1, 240) ?: 5
+                            },
+                            code = code,
+                            mediaLink = link.trim(),
+                            volumePercent = volume.toInt()
+                        )
+                    )
+                }
+            ) { Text("Guardar") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
+    )
+}

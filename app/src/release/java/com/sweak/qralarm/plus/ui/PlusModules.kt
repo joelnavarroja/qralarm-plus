@@ -1,0 +1,343 @@
+package com.sweak.qralarm.plus.ui
+
+import android.app.NotificationManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
+import android.widget.Toast
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Alarm
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.Insights
+import androidx.compose.material.icons.rounded.NightsStay
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.core.app.NotificationManagerCompat
+import com.sweak.qralarm.plus.PlusPrefs
+import com.sweak.qralarm.plus.focus.AppBlocker
+import com.sweak.qralarm.plus.guard.GuardService
+import com.sweak.qralarm.plus.routine.RoutineKind
+import com.sweak.qralarm.plus.routine.RoutineStore
+import com.sweak.qralarm.plus.sleep.Bedtime
+import com.sweak.qralarm.plus.stats.WakeLog
+import com.sweak.qralarm.plus.update.Updater
+
+/*
+ * The app is a list of modules. Each one is a row on the home screen (icon, name, current state)
+ * and its own screen. A new feature = a screen file + one entry in [plusModules].
+ */
+
+internal enum class ModuleGroup(val title: String) {
+    WAKE("Al despertar"),
+    NIGHT("Por la noche"),
+    APP("La app")
+}
+
+/** What every module screen gets: the settings, whether they are locked, and navigation. */
+internal class ModuleScope(
+    val context: Context,
+    val prefs: PlusPrefs,
+    /** True in the hours around the alarm: anything that could help escape it is read-only. */
+    val locked: Boolean,
+    /** Changes after every edit; use it as a `remember` key for values read from settings. */
+    val version: Int,
+    val refresh: () -> Unit,
+    val back: () -> Unit,
+    val open: (String) -> Unit
+)
+
+internal class PlusModule(
+    val key: String,
+    /** Where it is listed on the home screen; null = reached from a home card only. */
+    val group: ModuleGroup?,
+    val title: String,
+    val icon: ImageVector,
+    val isActive: (Context, PlusPrefs) -> Boolean,
+    val summary: (Context, PlusPrefs) -> String,
+    val screen: @Composable (ModuleScope) -> Unit
+)
+
+internal val plusModules: List<PlusModule> = listOf(
+    PlusModule(
+        key = "ringing",
+        group = ModuleGroup.WAKE,
+        title = "Mientras suena",
+        icon = Icons.Rounded.Alarm,
+        isActive = { _, prefs -> GuardService.isRunning() && guardsOn(prefs) > 0 },
+        summary = { _, prefs ->
+            if (!GuardService.isRunning()) "Protección apagada: actívala en «Configuración inicial»"
+            else "${guardsOn(prefs)} de 4 bloqueos activos"
+        },
+        screen = { RingingScreen(it) }
+    ),
+    PlusModule(
+        key = "wake_check",
+        group = ModuleGroup.WAKE,
+        title = "¿Sigues despierto?",
+        icon = Icons.Rounded.Visibility,
+        isActive = { _, prefs -> prefs.wakeCheckMinutes > 0 },
+        summary = { _, prefs ->
+            if (prefs.wakeCheckMinutes > 0) "Te lo pregunta ${prefs.wakeCheckMinutes} min después de apagarla"
+            else "Desactivado"
+        },
+        screen = { WakeCheckScreen(it) }
+    ),
+    PlusModule(
+        key = "morning",
+        group = ModuleGroup.WAKE,
+        title = "Rutina de mañana",
+        icon = Icons.Rounded.WbSunny,
+        isActive = { _, prefs -> prefs.routineEnabled },
+        summary = { _, prefs ->
+            stepsLabel(prefs, RoutineKind.MORNING) +
+                if (prefs.routineEnabled) " · empieza al apagar la alarma" else " · desactivada"
+        },
+        screen = { RoutineScreen(it, RoutineKind.MORNING) }
+    ),
+    PlusModule(
+        key = "bedtime",
+        group = ModuleGroup.NIGHT,
+        title = "Hora de dormir",
+        icon = Icons.Rounded.Bedtime,
+        isActive = { _, prefs -> prefs.bedtimeEnabled },
+        summary = { _, prefs ->
+            val next = prefs.nextAlarmMillis
+            when {
+                !prefs.bedtimeEnabled -> "Desactivado"
+                next > 0 -> "A la cama a las ${Bedtime.timeLabel(Bedtime.bedtimeFor(prefs, next))} · " +
+                    "dormir ${Bedtime.sleepLabel(prefs.sleepMinutes)}"
+                else -> "Dormir ${Bedtime.sleepLabel(prefs.sleepMinutes)} · sin alarma próxima"
+            }
+        },
+        screen = { BedtimeScreen(it) }
+    ),
+    PlusModule(
+        key = "night",
+        group = ModuleGroup.NIGHT,
+        title = "Rutina de noche",
+        icon = Icons.Rounded.NightsStay,
+        isActive = { _, prefs -> prefs.nightRoutineEnabled },
+        summary = { _, prefs ->
+            if (!prefs.nightRoutineEnabled) "Desactivada"
+            else stepsLabel(prefs, RoutineKind.NIGHT) + " · " + nightWhenLabel(prefs)
+        },
+        screen = { RoutineScreen(it, RoutineKind.NIGHT) }
+    ),
+    PlusModule(
+        key = "block",
+        group = ModuleGroup.NIGHT,
+        title = "Bloquear apps",
+        icon = Icons.Rounded.Block,
+        isActive = { _, prefs -> prefs.blockEnabled },
+        summary = { _, prefs ->
+            val hours = "${AppBlocker.minuteLabel(prefs.blockStartMinute)}–${AppBlocker.minuteLabel(prefs.blockEndMinute)}"
+            val what = if (prefs.blockAll) "todo el móvil" else "${prefs.blockedPackages.size} apps"
+            when {
+                prefs.blockEnabled -> "$hours · $what"
+                prefs.unlockCode.isBlank() -> "Desactivado · falta el código de desbloqueo"
+                else -> "Desactivado"
+            }
+        },
+        screen = { BlockAppsScreen(it) }
+    ),
+    PlusModule(
+        key = "setup",
+        group = ModuleGroup.APP,
+        title = "Configuración inicial",
+        icon = Icons.Rounded.Checklist,
+        isActive = { context, prefs -> pendingSetup(context, prefs) == 0 },
+        summary = { context, prefs ->
+            when (val pending = pendingSetup(context, prefs)) {
+                0 -> "Todo listo"
+                1 -> "Falta 1 paso"
+                else -> "Faltan $pending pasos"
+            }
+        },
+        screen = { SetupScreen(it) }
+    ),
+    PlusModule(
+        key = "protect",
+        group = ModuleGroup.APP,
+        title = "Proteger la app",
+        icon = Icons.Rounded.Shield,
+        isActive = { _, prefs -> prefs.protectApp },
+        summary = { _, prefs ->
+            when {
+                !prefs.protectApp -> "Desactivado"
+                prefs.protectHoursBefore == 0 -> "Mientras suena la alarma"
+                else -> "Desde ${prefs.protectHoursBefore} h antes de la alarma"
+            }
+        },
+        screen = { ProtectScreen(it) }
+    ),
+    PlusModule(
+        key = "updates",
+        group = ModuleGroup.APP,
+        title = "Actualizaciones",
+        icon = Icons.Rounded.SystemUpdate,
+        isActive = { _, prefs -> prefs.autoUpdate },
+        summary = { context, prefs ->
+            "Versión ${Updater.installedVersionName(context)} · " +
+                if (prefs.autoUpdate) "automáticas" else "manuales"
+        },
+        screen = { UpdatesScreen(it) }
+    ),
+    PlusModule(
+        key = "mornings",
+        group = null,
+        title = "Tus mañanas",
+        icon = Icons.Rounded.Insights,
+        isActive = { _, _ -> true },
+        summary = { _, prefs -> "Racha: ${WakeLog.streak(WakeLog.load(prefs))}" },
+        screen = { MorningsScreen(it) }
+    )
+)
+
+internal fun guardsOn(prefs: PlusPrefs) =
+    listOf(prefs.blockLeaveAlarm, prefs.blockPowerMenu, prefs.blockVolumeDown, prefs.resumeAfterReboot).count { it }
+
+private fun stepsLabel(prefs: PlusPrefs, kind: RoutineKind): String {
+    val count = RoutineStore.load(prefs, kind).size
+    return if (count == 1) "1 paso" else "$count pasos"
+}
+
+internal fun nightWhenLabel(prefs: PlusPrefs) =
+    if (prefs.nightStartMinute < 0) "con el aviso de dormir" else "a las ${AppBlocker.minuteLabel(prefs.nightStartMinute)}"
+
+// --- Setup checklist ---------------------------------------------------------------------------
+
+internal class SetupItem(
+    val title: String,
+    val description: String,
+    val action: String,
+    /** Counts as pending on the home screen when not done. */
+    val required: Boolean,
+    val visible: (Context) -> Boolean = { true },
+    /** Done, pending, or null when there is nothing to check. */
+    val ok: (Context, PlusPrefs) -> Boolean?,
+    val onAction: (Context, PlusPrefs) -> Unit
+)
+
+private fun appUri(context: Context) = Uri.parse("package:${context.packageName}")
+
+internal val setupItems: List<SetupItem> = listOf(
+    SetupItem(
+        title = "Tus alarmas",
+        description = "Crea la alarma con el código del baño y sin aplazamientos. La primera vez, " +
+            "QRAlarm te pedirá sus propios permisos.",
+        action = "Abrir",
+        required = false,
+        ok = { _, _ -> null },
+        onAction = { context, _ -> openAlarms(context) }
+    ),
+    SetupItem(
+        title = "Bloqueo de cancelación",
+        description = "En cada alarma: usa el código y activa «Bloqueo de cancelación» (opciones avanzadas). " +
+            "Así no puedes apagarla ni editarla la noche antes sin escanear.",
+        action = "Alarmas",
+        required = true,
+        ok = { _, prefs -> prefs.alarmsWithoutCancelLock == 0 },
+        onAction = { context, _ -> openAlarms(context) }
+    ),
+    SetupItem(
+        title = "Servicio de protección",
+        description = "Accesibilidad → Despertar · Protección → activar.",
+        action = "Activar",
+        required = true,
+        ok = { _, _ -> GuardService.isRunning() },
+        onAction = { context, _ -> context.startActivity(GuardService.settingsIntent()) }
+    ),
+    SetupItem(
+        title = "¿Sale en gris?",
+        description = "Info de la app → menú ⋮ → «Permitir ajustes restringidos», y vuelve a activarlo.",
+        action = "Info",
+        required = false,
+        visible = { !GuardService.isRunning() },
+        ok = { _, _ -> null },
+        onAction = { context, _ ->
+            context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, appUri(context)))
+        }
+    ),
+    SetupItem(
+        title = "Batería sin restricciones",
+        description = "Para que Android no cierre la alarma ni la protección.",
+        action = "Permitir",
+        required = true,
+        ok = { context, _ ->
+            context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
+        },
+        onAction = { context, _ ->
+            runCatching {
+                context.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, appUri(context)))
+            }
+        }
+    ),
+    SetupItem(
+        title = "Notificaciones",
+        description = "Para la alarma, la rutina y los avisos de ir a dormir.",
+        action = "Permitir",
+        required = true,
+        ok = { context, _ -> NotificationManagerCompat.from(context).areNotificationsEnabled() },
+        onAction = { context, _ ->
+            context.startActivity(
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            )
+        }
+    ),
+    SetupItem(
+        title = "Alarma a pantalla completa",
+        description = "Para que la alarma se vea aunque el móvil esté bloqueado.",
+        action = "Permitir",
+        required = true,
+        visible = { Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE },
+        ok = { context, _ ->
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
+                context.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
+        },
+        onAction = { context, _ ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                runCatching {
+                    context.startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, appUri(context)))
+                }
+            }
+        }
+    ),
+    SetupItem(
+        title = "Instalar actualizaciones",
+        description = "Para que la app se actualice sola desde GitHub.",
+        action = "Permitir",
+        required = true,
+        ok = { context, _ -> context.packageManager.canRequestPackageInstalls() },
+        onAction = { context, _ ->
+            context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, appUri(context)))
+        }
+    ),
+    SetupItem(
+        title = "Menú de apagado (opcional)",
+        description = "Pulsa «Calibrar» y abre el menú de apagado en los 30 s siguientes: así sabrá cerrarlo mientras suena.",
+        action = "Calibrar",
+        required = false,
+        ok = { _, prefs -> prefs.powerMenuSignatures.isNotEmpty() },
+        onAction = { context, prefs ->
+            if (!GuardService.isRunning()) {
+                Toast.makeText(context, "Activa primero el servicio de protección", Toast.LENGTH_LONG).show()
+            } else {
+                prefs.calibrateUntil = System.currentTimeMillis() + 30_000
+                Toast.makeText(context, "Abre ahora el menú de apagado", Toast.LENGTH_LONG).show()
+            }
+        }
+    )
+)
+
+internal fun pendingSetup(context: Context, prefs: PlusPrefs): Int =
+    setupItems.count { it.required && it.visible(context) && it.ok(context, prefs) == false }

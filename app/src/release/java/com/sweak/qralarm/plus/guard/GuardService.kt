@@ -1,7 +1,10 @@
 package com.sweak.qralarm.plus.guard
 
 import android.accessibilityservice.AccessibilityService
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
@@ -10,6 +13,8 @@ import android.telecom.TelecomManager
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
+import androidx.core.content.ContextCompat
 import android.widget.Toast
 import com.sweak.qralarm.R
 import com.sweak.qralarm.plus.PlusPrefs
@@ -51,6 +56,18 @@ class GuardService : AccessibilityService() {
     /** Alarm snoozed this morning: scanning its code before the snooze ends is a dismissal too. */
     private var snoozedAlarmId: Long? = null
     private var lastSnoozeCheck = 0L
+    private var lastWindowsCheck = 0L
+    private var lastSiteCheck = 0L
+
+    /** The clock changed: a time set by hand does not move the blocking or protection hours. */
+    private val timeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (!::prefs.isInitialized) return
+            if (ClockGuard.onTimeChanged(this@GuardService, prefs) && prefs.isLocked()) {
+                toast("Hora cambiada a mano: Despertar sigue la hora real")
+            }
+        }
+    }
 
     private val tick = object : Runnable {
         override fun run() {
@@ -68,10 +85,33 @@ class GuardService : AccessibilityService() {
         if (!Upstream.isAlarmRinging(this)) prefs.ringingSince = 0L
         prefs.bedtimeScheduledFor = -1L // reminders do not survive a reboot or an update
         UpdateScheduler.ensureScheduled(this)
+        ClockGuard.onTick(this, prefs)
+        ContextCompat.registerReceiver(
+            this,
+            timeReceiver,
+            IntentFilter(Intent.ACTION_TIME_CHANGED),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        GuardAlert.clear(this)
         handler.post(tick)
     }
 
+    /** The guard is being switched off: if that happens while it should protect, say so loudly. */
+    override fun onUnbind(intent: Intent?): Boolean {
+        if (::prefs.isInitialized && System.currentTimeMillis() >= prefs.updateExemptUntil &&
+            (ringing || prefs.isLocked())
+        ) {
+            GuardAlert.guardStopped(this)
+        }
+        return super.onUnbind(intent)
+    }
+
     override fun onDestroy() {
+        try {
+            unregisterReceiver(timeReceiver)
+        } catch (_: Throwable) {
+            /* never registered */
+        }
         instance = null
         handler.removeCallbacksAndMessages(null)
         scope.cancel()
@@ -93,7 +133,10 @@ class GuardService : AccessibilityService() {
         else if (!ringingNow && ringing) onRingingStopped()
 
         if (ringing && guardsActive(now)) enforceWhileRinging(now)
+        ClockGuard.onTick(this, prefs)
         enforceBlockOnForeground()
+        // Safety net for a protected page that loaded too slowly to be caught when it opened:
+        rootInActiveWindow?.packageName?.toString()?.let { protectAppIfNeeded(it, now, force = true, retries = 0) }
         if (!ringing && snoozedAlarmId != null && now - lastSnoozeCheck > 10_000L) {
             lastSnoozeCheck = now
             checkSnoozedAlarm()
@@ -109,6 +152,13 @@ class GuardService : AccessibilityService() {
                     0L
                 }
                 prefs.nextAlarmMillis = next
+                try {
+                    prefs.alarmsWithoutCancelLock = Upstream.allAlarms(this@GuardService).count {
+                        it.isAlarmEnabled && (!it.isUsingCode || it.cancelLockDurationInMinutes == 0)
+                    }
+                } catch (_: Throwable) {
+                    /* upstream changed: the setup screen just shows the last value */
+                }
                 if (next != prefs.bedtimeScheduledFor) {
                     Bedtime.reschedule(this@GuardService, next)
                     NightRoutine.reschedule(this@GuardService, next)
@@ -240,10 +290,30 @@ class GuardService : AccessibilityService() {
                 if (ringing && guardsActive(now)) handleWindowWhileRinging(pkg, cls, now)
                 if (!ringing && !cls.contains("Toast")) AppBlocker.enforce(this, prefs, pkg)
                 protectAppIfNeeded(pkg, now, force = true)
+                checkSite(pkg, now, force = true)
             }
 
-            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> protectAppIfNeeded(pkg, now, force = false)
+            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {
+                protectAppIfNeeded(pkg, now, force = false)
+                checkSite(pkg, now, force = false)
+            }
+
+            // Split screen, pop-up windows and picture-in-picture:
+            AccessibilityEvent.TYPE_WINDOWS_CHANGED -> if (now - lastWindowsCheck > 500) {
+                lastWindowsCheck = now
+                enforceBlockOnForeground()
+            }
         }
+    }
+
+    /** The website of a blocked app in a browser (TikTok on tiktok.com) is blocked like the app. */
+    private fun checkSite(pkg: String, now: Long, force: Boolean) {
+        if (ringing || pkg == packageName || !prefs.blockEnabled) return
+        if (!force && now - lastSiteCheck < 700) return
+        lastSiteCheck = now
+        val root = rootInActiveWindow ?: return
+        if (root.packageName?.toString() != pkg) return
+        AppBlocker.enforceSite(this, prefs, pkg, root) { performGlobalAction(GLOBAL_ACTION_BACK) }
     }
 
     private fun handleWindowWhileRinging(pkg: String, cls: String, now: Long) {
@@ -280,11 +350,11 @@ class GuardService : AccessibilityService() {
      * this app's info page (force stop, uninstall), the uninstall dialog and this guard's own
      * accessibility page.
      */
-    private fun protectAppIfNeeded(pkg: String, now: Long, force: Boolean) {
-        if (pkg == packageName || !prefs.protectApp) return
+    private fun protectAppIfNeeded(pkg: String, now: Long, force: Boolean, retries: Int = 2) {
+        if (pkg == packageName) return
         if (!PROTECTED_UI_HINTS.any { pkg.contains(it) }) return
         if (now < prefs.updateExemptUntil) return
-        if (!ringing && !prefs.isInProtectionWindow(now)) return
+        if (!(ringing && guardsActive(now)) && !prefs.isLocked(now)) return
         if (!force && now - lastSettingsCheck < 350) return
         lastSettingsCheck = now
 
@@ -292,19 +362,56 @@ class GuardService : AccessibilityService() {
         val guardLabel = getString(R.string.plus_guard_label)
         val appLabel = getString(R.string.plus_app_name)
 
-        val onGuardPage = root.hasText(guardLabel)
-        val onAppPage = root.hasText(appLabel) &&
-            (pkg.contains("packageinstaller") || DANGER_WORDS.any { root.hasText(it) })
+        val page = root.allText()
+        fun has(text: String) = page.contains(text.lowercase())
+        val onGuardPage = has(guardLabel)
+        val onAppPage = has(appLabel) && (pkg.contains("packageinstaller") || DANGER_WORDS.any { has(it) })
 
-        if (onGuardPage || onAppPage) {
-            performGlobalAction(GLOBAL_ACTION_BACK)
-            toast(getString(R.string.plus_toast_protected))
-            if (ringing) handler.postDelayed({ bringAlarmBack() }, 300)
+        // Setting the clock back would end the blocking hours early or delay the alarm; with
+        // USB or wireless debugging a computer could switch the guard off.
+        val inSettings = pkg.contains("settings")
+        val onClockPage = inSettings && CLOCK_WORDS.any { has(it) }
+        val onDebugPage = inSettings && DEBUG_WORDS.any { has(it) }
+
+        if (!(onGuardPage || onAppPage || onClockPage || onDebugPage)) {
+            // A page that just opened may still be loading its texts: look once more.
+            if (force && retries > 0) {
+                handler.postDelayed({
+                    if (rootInActiveWindow?.packageName?.toString() == pkg) {
+                        protectAppIfNeeded(pkg, System.currentTimeMillis(), force = true, retries = retries - 1)
+                    }
+                }, if (retries == 2) 700L else 1_500L)
+            }
+            return
         }
+        performGlobalAction(GLOBAL_ACTION_BACK)
+        toast(
+            when {
+                onClockPage -> "La hora no se puede cambiar ahora"
+                onDebugPage -> "Opciones de desarrollador bloqueadas ahora"
+                else -> getString(R.string.plus_toast_protected)
+            }
+        )
+        if (ringing) handler.postDelayed({ bringAlarmBack() }, 300)
     }
 
-    private fun AccessibilityNodeInfo.hasText(text: String): Boolean =
-        findAccessibilityNodeInfosByText(text).isNotEmpty()
+    /**
+     * Every text and description on screen, lower-cased. Walks the tree instead of asking the
+     * system to search it, because pages made with Compose (app info on Android 14+) do not
+     * answer text searches.
+     */
+    private fun AccessibilityNodeInfo.allText(): String {
+        val texts = StringBuilder()
+        val pending = ArrayDeque<AccessibilityNodeInfo>().apply { add(this@allText) }
+        var budget = 1_500
+        while (pending.isNotEmpty() && budget-- > 0) {
+            val node = pending.removeLast()
+            node.text?.let { texts.append(it).append('\n') }
+            node.contentDescription?.let { texts.append(it).append('\n') }
+            for (i in 0 until node.childCount) node.getChild(i)?.let(pending::add)
+        }
+        return texts.toString().lowercase()
+    }
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
         if (!::prefs.isInitialized) return false
@@ -317,7 +424,34 @@ class GuardService : AccessibilityService() {
     /** Used by the routine when sending a play key is not enough to start the music. */
     /** Blocks the app in front if it is blocked now (also re-checked shortly after a block). */
     fun enforceBlockOnForeground() {
-        if (!ringing) rootInActiveWindow?.packageName?.toString()?.let { AppBlocker.enforce(this, prefs, it) }
+        if (ringing || !::prefs.isInitialized) return
+        val front = rootInActiveWindow?.packageName?.toString()
+        front?.let { AppBlocker.enforce(this, prefs, it) }
+        if (!prefs.blockEnabled) return
+        // A blocked app may be on screen without being in front: split screen, pop-up or picture-in-picture.
+        val visible = try {
+            windows
+        } catch (_: Throwable) {
+            emptyList()
+        }
+        for (window in visible) {
+            if (window.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
+            val pkg = window.root?.packageName?.toString() ?: continue
+            if (pkg == front || pkg == packageName || !AppBlocker.isBlocked(this, prefs, pkg)) continue
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && window.isInPictureInPictureMode) {
+                pauseMedia() // the floating video stops; the block screen covers the rest
+            } else {
+                performGlobalAction(GLOBAL_ACTION_HOME) // leaves split screen
+            }
+            handler.postDelayed({ AppBlocker.enforce(this, prefs, pkg) }, 250)
+            break
+        }
+    }
+
+    private fun pauseMedia() {
+        val audio = getSystemService(AudioManager::class.java) ?: return
+        audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PAUSE))
+        audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PAUSE))
     }
 
     fun clickPlayButton(): Boolean {
@@ -361,7 +495,17 @@ class GuardService : AccessibilityService() {
         )
         private val DANGER_WORDS = listOf(
             "Forzar detención", "Forzar cierre", "Force stop", "Desinstalar", "Uninstall",
-            "Desactivar", "Disable"
+            "Desactivar", "Disable", "Borrar almacenamiento", "Borrar datos", "Clear storage", "Clear data",
+            "Alarmas y recordatorios", "Alarms & reminders", "Restringida", "Restricted",
+            "Mostrar sobre otras", "Display over other"
+        )
+        /** Only on the Date & time page (the System page lists "Date & time" but none of these). */
+        private val CLOCK_WORDS = listOf(
+            "Zona horaria", "Time zone", "Fecha y hora automáticas", "Automatic date", "Establecer hora automáticamente",
+            "Set time automatically", "Usar hora proporcionada por la red", "Use network-provided time"
+        )
+        private val DEBUG_WORDS = listOf(
+            "Depuración por USB", "USB debugging", "Depuración inalámbrica", "Wireless debugging"
         )
         private val PLAY_LABELS = listOf(
             "Reproducir", "Play", "Reproducción aleatoria", "Reproducir aleatoriamente",

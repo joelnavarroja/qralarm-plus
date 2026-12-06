@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Despertar's own screens: dark from the first frame (QRAlarm's window theme is light). -->
+    <color name="plus_window">#FF0C1445</color>
+    <color name="plus_status">#FF38285C</color>
+
+    <style name="Theme.Despertar" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/plus_window</item>
+        <item name="android:colorBackground">@color/plus_window</item>
+        <item name="android:statusBarColor">@color/plus_status</item>
+        <item name="android:navigationBarColor">@color/plus_window</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

@@ -1,0 +1,66 @@
+package com.sweak.qralarm.plus.ui
+
+import android.content.Context
+import android.content.Intent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import com.sweak.qralarm.app.activity.MainActivity
+import com.sweak.qralarm.core.designsystem.theme.BlueZodiac
+import com.sweak.qralarm.core.designsystem.theme.Jacarta
+import com.sweak.qralarm.core.designsystem.theme.QRAlarmTheme
+import com.sweak.qralarm.core.designsystem.theme.isQRAlarmTheme
+
+/*
+ * The only place where Plus screens use upstream UI code: its theme and colours (so every screen
+ * looks like the rest of QRAlarm) and its alarms screen. If an upstream update moves any of these,
+ * this file is the one to fix.
+ */
+
+/** QRAlarm's theme over its purple gradient. Screens inside draw on a transparent background. */
+@Composable
+internal fun PlusTheme(content: @Composable () -> Unit) {
+    QRAlarmTheme {
+        val colors = if (MaterialTheme.isQRAlarmTheme) {
+            listOf(Jacarta, BlueZodiac)
+        } else {
+            listOf(MaterialTheme.colorScheme.background, MaterialTheme.colorScheme.background)
+        }
+        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Brush.verticalGradient(colors))
+            ) { content() }
+        }
+    }
+}
+
+/** Top bars: the colour at the top of the gradient, so content scrolls under it unseen. */
+@Composable
+internal fun plusTopBarColor(): Color =
+    if (MaterialTheme.isQRAlarmTheme) Jacarta else MaterialTheme.colorScheme.background
+
+/** Cards: a soft glass over the gradient, or the theme's own container colour. */
+@Composable
+internal fun plusCardColor(): Color =
+    if (MaterialTheme.isQRAlarmTheme) Color.White.copy(alpha = 0.08f)
+    else MaterialTheme.colorScheme.surfaceContainerHigh
+
+/** The main call to action: white on the purple theme, so it stands out from the cards. */
+@Composable
+internal fun plusAccent(): Pair<Color, Color> =
+    if (MaterialTheme.isQRAlarmTheme) Color.White to BlueZodiac
+    else MaterialTheme.colorScheme.primary to MaterialTheme.colorScheme.onPrimary
+
+/** Opens QRAlarm's own alarm list (in the same task, so "back" returns to Despertar). */
+internal fun openAlarms(context: Context) {
+    context.startActivity(Intent(context, MainActivity::class.java))
+}

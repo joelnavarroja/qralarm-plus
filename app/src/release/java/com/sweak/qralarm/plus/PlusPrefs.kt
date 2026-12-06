@@ -125,11 +125,45 @@ class PlusPrefs(context: Context) {
     var unlockedUntil: Long
         get() = sp.getLong("unlocked_until", 0)
         set(v) = sp.edit(commit = true) { putLong("unlocked_until", v) }
+    /** Seconds the block screen makes you wait before you can scan the unlock code. */
+    var unlockWaitSeconds: Int
+        get() = sp.getInt("unlock_wait_s", 30)
+        set(v) = sp.edit { putInt("unlock_wait_s", v) }
+    /** Unlocks allowed per blocking night; 0 means no limit. */
+    var unlocksPerNight: Int
+        get() = sp.getInt("unlocks_per_night", 2)
+        set(v) = sp.edit { putInt("unlocks_per_night", v) }
+    var unlocksUsed: Int
+        get() = sp.getInt("unlocks_used", 0)
+        set(v) = sp.edit(commit = true) { putInt("unlocks_used", v) }
+    /** Start (trusted millis, rounded to the minute) of the blocking night [unlocksUsed] belongs to. */
+    var unlocksNight: Long
+        get() = sp.getLong("unlocks_night", 0)
+        set(v) = sp.edit(commit = true) { putLong("unlocks_night", v) }
+
+    // Trusted clock: a time set by hand does not move the blocking or protection hours.
+    /** Real time minus the phone's clock, measured when the clock was changed by hand. */
+    var clockOffset: Long
+        get() = sp.getLong("clock_offset", 0)
+        set(v) = sp.edit(commit = true) { putLong("clock_offset", v) }
+    var clockAnchorWall: Long
+        get() = sp.getLong("clock_anchor_wall", 0)
+        set(v) = sp.edit { putLong("clock_anchor_wall", v) }
+    var clockAnchorElapsed: Long
+        get() = sp.getLong("clock_anchor_elapsed", 0)
+        set(v) = sp.edit { putLong("clock_anchor_elapsed", v) }
+    /** Alarms (enabled, with a code) whose QRAlarm "cancel lock" is off; written by the guard. */
+    var alarmsWithoutCancelLock: Int
+        get() = sp.getInt("alarms_no_lock", 0)
+        set(v) = sp.edit { putInt("alarms_no_lock", v) }
+
+    /** The phone's clock corrected by [clockOffset]. */
+    fun trustedNow(): Long = System.currentTimeMillis() + clockOffset
 
     /** True while [blockEnabled] and the clock is inside the blocking hours (which may span midnight). */
     fun isInBlockWindow(now: Long = System.currentTimeMillis()): Boolean {
         if (!blockEnabled) return false
-        val calendar = java.util.Calendar.getInstance().apply { timeInMillis = now }
+        val calendar = java.util.Calendar.getInstance().apply { timeInMillis = now + clockOffset }
         val minute = calendar.get(java.util.Calendar.HOUR_OF_DAY) * 60 + calendar.get(java.util.Calendar.MINUTE)
         val start = blockStartMinute
         val end = blockEndMinute
@@ -206,8 +240,18 @@ class PlusPrefs(context: Context) {
         if (isInBlockWindow(now)) return true
         val next = nextAlarmMillis
         if (next <= 0 || protectHoursBefore <= 0) return false
-        return next - now in 0..protectHoursBefore * 3_600_000L
+        // The alarm is due at a real moment, so compare with the real time, not a clock set back:
+        return next - (now + clockOffset) in 0..protectHoursBefore * 3_600_000L ||
+            next - now in 0..protectHoursBefore * 3_600_000L
     }
+
+    /**
+     * True while anything that could switch Despertar off stays out of reach: the protection
+     * window before and around the alarm, and the app-blocking hours (even if "protect the app"
+     * is off, or the block would be one tap away from being disabled).
+     */
+    fun isLocked(now: Long = System.currentTimeMillis()): Boolean =
+        isInProtectionWindow(now) || isInBlockWindow(now)
 
     /** A wake-up check is waiting to fire or waiting for its tap (stale values are ignored). */
     fun isWakeCheckPending(now: Long = System.currentTimeMillis()): Boolean {

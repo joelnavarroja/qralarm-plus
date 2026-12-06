@@ -21,19 +21,38 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.HOME" />
         </intent>
+        <!-- Browsers, to keep the websites of blocked apps closed during the blocking hours. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+        </intent>
     </queries>
 
     <application
         android:label="@string/plus_app_name"
         tools:replace="android:label">
 
+        <!--
+            One launcher icon: Despertar's home. QRAlarm's own screen opens from its "Alarmas"
+            button, in the same task, so "back" returns here. If upstream renames its main
+            activity, its icon simply comes back next to ours; nothing breaks.
+        -->
+        <activity
+            android:name="com.sweak.qralarm.app.activity.MainActivity"
+            tools:node="merge">
+            <intent-filter tools:node="remove">
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
         <activity
             android:name=".plus.ui.PlusActivity"
             android:exported="true"
-            android:label="@string/plus_settings_label"
+            android:label="@string/plus_app_name"
             android:screenOrientation="portrait"
-            android:taskAffinity="com.sweak.qralarm.plus.settings"
-            android:theme="@style/Theme.QRAlarm">
+            android:theme="@style/Theme.Despertar">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -48,7 +67,7 @@
             android:screenOrientation="portrait"
             android:showWhenLocked="true"
             android:taskAffinity="com.sweak.qralarm.plus.routine"
-            android:theme="@style/Theme.QRAlarm"
+            android:theme="@style/Theme.Despertar"
             android:turnScreenOn="true" />
 
         <activity
@@ -60,7 +79,7 @@
             android:screenOrientation="portrait"
             android:showWhenLocked="true"
             android:taskAffinity="com.sweak.qralarm.plus.wakecheck"
-            android:theme="@style/Theme.QRAlarm"
+            android:theme="@style/Theme.Despertar"
             android:turnScreenOn="true" />
 
         <activity
@@ -70,7 +89,7 @@
             android:label="Escanear código"
             android:screenOrientation="portrait"
             android:showWhenLocked="true"
-            android:theme="@style/Theme.QRAlarm" />
+            android:theme="@style/Theme.Despertar" />
 
         <activity
             android:name=".plus.focus.BlockActivity"
@@ -80,7 +99,7 @@
             android:launchMode="singleTask"
             android:screenOrientation="portrait"
             android:taskAffinity="com.sweak.qralarm.plus.block"
-            android:theme="@style/Theme.QRAlarm" />
+            android:theme="@style/Theme.Despertar" />
 
         <service
             android:name=".plus.guard.GuardService"

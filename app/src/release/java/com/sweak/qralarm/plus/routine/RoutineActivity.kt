@@ -40,7 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.sweak.qralarm.core.designsystem.theme.QRAlarmTheme
+import com.sweak.qralarm.plus.ui.PlusTheme
 import com.sweak.qralarm.plus.scan.CodeScanActivity
 import kotlinx.coroutines.delay
 
@@ -56,8 +56,8 @@ class RoutineActivity : ComponentActivity() {
             )
         }
         setContent {
-            QRAlarmTheme {
-                Surface(color = MaterialTheme.colorScheme.background) {
+            PlusTheme {
+                Surface(color = androidx.compose.ui.graphics.Color.Transparent) {
                     RoutineScreen(onClose = { finish() })
                 }
             }

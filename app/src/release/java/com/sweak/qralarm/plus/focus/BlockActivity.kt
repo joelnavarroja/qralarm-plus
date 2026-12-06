@@ -19,6 +19,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -26,7 +31,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.sweak.qralarm.core.designsystem.theme.QRAlarmTheme
+import com.sweak.qralarm.plus.ui.PlusTheme
+import kotlinx.coroutines.delay
 import com.sweak.qralarm.plus.PlusPrefs
 import com.sweak.qralarm.plus.scan.CodeScanActivity
 
@@ -39,8 +45,8 @@ class BlockActivity : ComponentActivity() {
             override fun handleOnBackPressed() = goHome()
         })
         setContent {
-            QRAlarmTheme {
-                Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
+            PlusTheme {
+                Surface(color = androidx.compose.ui.graphics.Color.Transparent, modifier = Modifier.fillMaxSize()) {
                     BlockScreen(
                         blockedPackage = intent.getStringExtra(EXTRA_PACKAGE),
                         onLeave = { goHome() },
@@ -107,10 +113,41 @@ private fun BlockScreen(blockedPackage: String?, onLeave: () -> Unit, onUnlocked
         }
         Spacer(Modifier.height(12.dp))
         if (prefs.unlockCode.isNotBlank()) {
-            OutlinedButton(
-                onClick = { scan.launch(prefs.unlockCode to "Escanea tu código para usarlo ${prefs.unlockMinutes} min") },
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("Escanear el código para usarlo ${prefs.unlockMinutes} min") }
+            val left = remember { AppBlocker.unlocksLeft(prefs) }
+            // A short wait: the craving often passes before the code can be scanned.
+            var wait by remember { mutableIntStateOf(prefs.unlockWaitSeconds) }
+            LaunchedEffect(Unit) {
+                while (wait > 0) {
+                    delay(1_000)
+                    wait--
+                }
+            }
+            if (left == 0) {
+                Text(
+                    "Ya has usado los ${prefs.unlocksPerNight} desbloqueos de esta noche.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    textAlign = TextAlign.Center
+                )
+            } else {
+                OutlinedButton(
+                    onClick = { scan.launch(prefs.unlockCode to "Escanea tu código para usarlo ${prefs.unlockMinutes} min") },
+                    enabled = wait == 0,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        if (wait > 0) "Podrás escanear el código en $wait s"
+                        else "Escanear el código para usarlo ${prefs.unlockMinutes} min"
+                    )
+                }
+                if (left != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        if (left == 1) "Te queda 1 desbloqueo esta noche" else "Te quedan $left desbloqueos esta noche",
+                        style = MaterialTheme.typography.bodySmall,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
         }
     }
 }
