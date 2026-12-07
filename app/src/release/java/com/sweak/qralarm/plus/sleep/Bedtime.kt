@@ -1,5 +1,7 @@
 package com.sweak.qralarm.plus.sleep
 
+import com.sweak.qralarm.plus.alert.AlarmLike
+import com.sweak.qralarm.plus.alert.ReminderActivity
 import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -33,6 +35,8 @@ object Bedtime {
     private const val NOTIFICATION_ID = 7_900
     private const val RC_HEADS_UP = 7_901
     private const val RC_BEDTIME = 7_902
+    private const val RC_ALERT = 7_903
+    private const val ALERT_CHANNEL_ID = "plus_bedtime_alert"
 
     const val MODE_ALARM = "alarm"
     const val MODE_FIXED = "fixed"
@@ -173,31 +177,39 @@ object Bedtime {
         }
 
         val notificationManager = context.getSystemService(NotificationManager::class.java)
-        if (notificationManager.getNotificationChannel(CHANNEL_ID) == null) {
+        if (notificationManager.getNotificationChannel(ALERT_CHANNEL_ID) == null) {
             notificationManager.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "Aviso para dormir", NotificationManager.IMPORTANCE_DEFAULT)
+                NotificationChannel(ALERT_CHANNEL_ID, "Aviso para dormir", NotificationManager.IMPORTANCE_HIGH)
             )
+            notificationManager.deleteNotificationChannel(CHANNEL_ID) // the old, quieter one
         }
-        notificationManager.notify(
-            NOTIFICATION_ID,
-            NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_qralarm)
-                .setContentTitle(title)
-                .setContentText(text)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-                .setCategory(NotificationCompat.CATEGORY_REMINDER)
-                .setAutoCancel(true)
-                .setTimeoutAfter(2 * 3_600_000L)
-                .setContentIntent(
-                    PendingIntent.getActivity(
-                        context,
-                        RC_BEDTIME,
-                        Intent(context, PlusActivity::class.java),
-                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                    )
+        val builder = NotificationCompat.Builder(context, ALERT_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_qralarm)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setAutoCancel(true)
+            .setTimeoutAfter(2 * 3_600_000L)
+            .setContentIntent(
+                PendingIntent.getActivity(
+                    context,
+                    RC_BEDTIME,
+                    Intent(context, PlusActivity::class.java),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
-                .build()
+            )
+        val screen = ReminderActivity.intent(
+            context,
+            ReminderActivity.KIND_BEDTIME,
+            ALERT_CHANNEL_ID,
+            NOTIFICATION_ID,
+            title,
+            text,
+            primary = if (!atBedtime && DayPlans.get(prefs, FocusLog.dayKey(bedtime + prefs.clockOffset + 8 * 3_600_000L)).written.isEmpty())
+                ReminderActivity.Answer("Apuntar los objetivos de mañana", ReminderActivity.open(DayPlans.PLAN_TOMORROW)) else null,
+            close = if (atBedtime) "A dormir" else "Entendido"
         )
+        AlarmLike.show(context, NOTIFICATION_ID, builder, screen, RC_ALERT)
     }
 }
 

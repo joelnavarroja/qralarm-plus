@@ -4,6 +4,7 @@ import androidx.compose.ui.text.font.FontStyle
 import com.sweak.qralarm.plus.mind.CelebrateActivity
 import com.sweak.qralarm.plus.mind.Quotes
 import com.sweak.qralarm.plus.mind.Quote
+import com.sweak.qralarm.plus.alert.AlarmLike
 import android.app.NotificationManager
 import android.content.Context
 import android.media.AudioAttributes
@@ -62,39 +63,40 @@ import com.sweak.qralarm.plus.ui.plusAccent
  */
 class GoalAlertActivity : ComponentActivity() {
 
+    private val ringer by lazy { AlarmLike.Ringer(this) }
+
+    /** Left or answered: a recreated screen (rotation, theme…) does not ring again. */
+    private var silenced = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null && intent.getBooleanExtra(EXTRA_SOUND, false)) chime()
+        silenced = savedInstanceState?.getBoolean(KEY_SILENCED) ?: false
+        if (!silenced) ringer.start(DayPlans.CHANNEL)
         render()
     }
 
-    /**
-     * Opened directly (not by the notification, which stays silent so it does not cover this
-     * screen): sounds and vibrates once, with the sound chosen for these notifications.
-     */
-    private fun chime() {
-        val channel = getSystemService(NotificationManager::class.java).getNotificationChannel(DayPlans.CHANNEL)
-        if (channel?.importance == NotificationManager.IMPORTANCE_NONE) return
-        val uri = if (channel != null) channel.sound else RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-        if (uri != null) {
-            runCatching {
-                RingtoneManager.getRingtone(this, uri)?.apply {
-                    audioAttributes = channel?.audioAttributes ?: AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_NOTIFICATION)
-                        .build()
-                }?.play()
-            }
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(KEY_SILENCED, silenced)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) {
+            ringer.stop()
+            silenced = true
         }
-        if (channel?.shouldVibrate() != false) {
-            runCatching {
-                getSystemService(Vibrator::class.java)?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 350, 200, 350), -1))
-            }
-        }
+    }
+
+    override fun onDestroy() {
+        ringer.stop()
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        ringer.start(DayPlans.CHANNEL)
         render()
     }
 
@@ -103,6 +105,7 @@ class GoalAlertActivity : ComponentActivity() {
         val day = intent.getStringExtra(EXTRA_DAY).orEmpty()
         val goalId = intent.getStringExtra(EXTRA_GOAL).orEmpty()
         val test = intent.getBooleanExtra(EXTRA_TEST, false)
+        val early = intent.getBooleanExtra(EXTRA_EARLY, false)
         val plan = DayPlans.get(prefs, day).written
         // A test shows the goal at the time it is tested, not at its own time.
         val goal = if (test) Goal(id = goalId, text = intent.getStringExtra(EXTRA_TEXT) ?: "Tu objetivo", minute = intent.getIntExtra(EXTRA_MINUTE, -1))
@@ -117,6 +120,7 @@ class GoalAlertActivity : ComponentActivity() {
                 BackHandler { close() }
                 GoalAlert(
                     goal = goal,
+                    early = early,
                     position = when {
                         test -> "Prueba: así te avisará a la hora de cada objetivo, con botones para empezar un pomodoro, marcarlo hecho o posponerlo."
                         position >= 0 -> "Objetivo ${position + 1} de ${plan.size} de hoy"
@@ -161,21 +165,23 @@ class GoalAlertActivity : ComponentActivity() {
     }
 
     private fun close() {
+        ringer.stop()
         DayPlans.dismissReminder(this)
         finish()
     }
 
     companion object {
+        private const val KEY_SILENCED = "silenced"
         private const val EXTRA_DAY = "day"
         private const val EXTRA_GOAL = "goal"
         private const val EXTRA_TEST = "test"
         private const val EXTRA_TEXT = "text"
         private const val EXTRA_MINUTE = "minute"
-        private const val EXTRA_SOUND = "sound"
+        private const val EXTRA_EARLY = "early"
 
-        fun intent(context: Context, day: String, goal: Goal, test: Boolean = false, sound: Boolean = false): Intent =
+        fun intent(context: Context, day: String, goal: Goal, test: Boolean = false, early: Boolean = false): Intent =
             Intent(context, GoalAlertActivity::class.java)
-                .putExtra(EXTRA_SOUND, sound)
+                .putExtra(EXTRA_EARLY, early)
                 .putExtra(EXTRA_DAY, day)
                 .putExtra(EXTRA_GOAL, goal.id)
                 .putExtra(EXTRA_TEST, test)
@@ -188,6 +194,7 @@ class GoalAlertActivity : ComponentActivity() {
 @Composable
 private fun GoalAlert(
     goal: Goal,
+    early: Boolean,
     position: String,
     quote: Quote?,
     focusMinutes: Int,
@@ -216,7 +223,7 @@ private fun GoalAlert(
             Icon(Icons.Rounded.Flag, contentDescription = null, modifier = Modifier.size(42.dp))
         }
         Spacer(Modifier.height(20.dp))
-        Text("Es la hora", style = MaterialTheme.typography.titleMedium, color = muted())
+        Text(if (early) "En ${minutesUntil(goal)} min" else "Es la hora", style = MaterialTheme.typography.titleMedium, color = muted())
         DayPlans.timeLabel(goal)?.let {
             Text(it, style = MaterialTheme.typography.displayLarge, fontWeight = FontWeight.Bold)
         }
@@ -255,7 +262,7 @@ private fun GoalAlert(
             ) {
                 Icon(Icons.Rounded.PlayArrow, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text("Empezar pomodoro · $focusMinutes min", style = MaterialTheme.typography.titleMedium)
+                Text(if (early) "Empezar ya · $focusMinutes min" else "Empezar pomodoro · $focusMinutes min", style = MaterialTheme.typography.titleMedium)
             }
             Spacer(Modifier.height(12.dp))
         }
@@ -272,8 +279,15 @@ private fun GoalAlert(
             Spacer(Modifier.height(8.dp))
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            if (!test) TextButton(colors = dialogButtonColors(), onClick = onLater) { Text("En ${DayPlans.SNOOZE_MINUTES} min") }
-            TextButton(colors = dialogButtonColors(), onClick = onClose) { Text(if (test) "Cerrar" else "Ahora no") }
+            if (!test && !early) TextButton(colors = dialogButtonColors(), onClick = onLater) { Text("En ${DayPlans.SNOOZE_MINUTES} min") }
+            TextButton(colors = dialogButtonColors(), onClick = onClose) { Text(if (test) "Cerrar" else if (early) "Vale, me preparo" else "Ahora no") }
         }
     }
+}
+
+/** Minutes from now to [goal]'s time today (at least 1). */
+private fun minutesUntil(goal: Goal): Int {
+    val now = java.util.Calendar.getInstance()
+    val nowMinute = now.get(java.util.Calendar.HOUR_OF_DAY) * 60 + now.get(java.util.Calendar.MINUTE)
+    return (goal.minute - nowMinute).coerceAtLeast(1)
 }

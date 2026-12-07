@@ -1,5 +1,7 @@
 package com.sweak.qralarm.plus.focus
 
+import com.sweak.qralarm.plus.alert.AlarmLike
+import com.sweak.qralarm.plus.alert.ReminderActivity
 import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -45,6 +47,7 @@ object Pomodoro {
     private const val RC_END = 7_962
     private const val RC_OPEN = 7_963
     private const val RC_START = 7_964
+    private const val RC_ALERT = 7_965
 
     /** A pomodoro started this soon after the last one (or its break) ended continues the cycle. */
     private const val CYCLE_GAP_MS = 45 * 60_000L
@@ -299,11 +302,19 @@ object Pomodoro {
         if (startAgain) {
             builder.addAction(0, "Empezar otro", startIntent(context, prefs.focusTask, prefs.focusGoalId))
         }
-        try {
-            channels(context).notify(NOTIFICATION_DONE, builder.build())
-        } catch (_: SecurityException) {
-            /* notifications not allowed */
-        }
+        channels(context)
+        val screen = ReminderActivity.intent(
+            context,
+            ReminderActivity.KIND_FOCUS,
+            CHANNEL_DONE,
+            NOTIFICATION_DONE,
+            title,
+            text,
+            primary = if (startAgain) ReminderActivity.Answer("Empezar otro pomodoro", ReminderActivity.ACTION_FOCUS) else null,
+            secondary = if (startAgain) null else ReminderActivity.Answer("Ver el pomodoro", ReminderActivity.open("focus")),
+            close = if (startAgain) "Ahora no" else "Vale"
+        )
+        AlarmLike.show(context, NOTIFICATION_DONE, builder, screen, RC_ALERT)
     }
 }
 

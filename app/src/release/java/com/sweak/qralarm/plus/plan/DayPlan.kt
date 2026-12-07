@@ -1,6 +1,8 @@
 package com.sweak.qralarm.plus.plan
 
 import com.sweak.qralarm.plus.mind.Quotes
+import com.sweak.qralarm.plus.alert.AlarmLike
+import com.sweak.qralarm.plus.alert.ReminderActivity
 import com.sweak.qralarm.plus.mind.Quote
 import android.app.AlarmManager
 import android.app.NotificationChannel
@@ -126,6 +128,7 @@ object DayPlans {
     private const val EXTRA_SNOOZED = "snoozed"
     private const val RC_SNOOZE = 7_979
     private const val RC_ALERT = 7_980
+    private const val RC_REVIEW_ALERT = 7_981
     const val SNOOZE_MINUTES = 10
     private const val REVIEW_NOTIFICATION_ID = 7_975
     private const val RC_REVIEW = 7_976
@@ -339,31 +342,13 @@ object DayPlans {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
         )
-        val fullScreen = prefs.planFullScreen && !early
-        // Opened directly (the protection service allows it): this screen sounds, and the notification
-        // stays silent in the shade instead of dropping down over it.
-        val direct = fullScreen && GuardService.isRunning()
-        if (direct) builder.setSilent(true)
-        if (fullScreen) {
-            val alert = GoalAlertActivity.intent(context, day, goal, test)
-            builder.setFullScreenIntent(
-                PendingIntent.getActivity(context, RC_ALERT, alert, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
-                true
-            )
-            builder.setCategory(NotificationCompat.CATEGORY_ALARM)
-        }
-        try {
-            manager.notify(NOTIFICATION_ID, builder.build())
-        } catch (_: SecurityException) {
-            /* notifications not allowed */
-        }
-        // With the phone in use, Android shows a full-screen notification as a small one: open it directly.
-        if (direct) {
+        if (prefs.planFullScreen) {
+            AlarmLike.show(context, NOTIFICATION_ID, builder, GoalAlertActivity.intent(context, day, goal, test, early = early && minutesLeft > 0), RC_ALERT)
+        } else {
             try {
-                context.startActivity(GoalAlertActivity.intent(context, day, goal, test, sound = true))
-            } catch (_: Throwable) {
-                // Not allowed after all: the notification, with its sound, does it.
-                runCatching { manager.notify(NOTIFICATION_ID, builder.setSilent(false).build()) }
+                manager.notify(NOTIFICATION_ID, builder.build())
+            } catch (_: SecurityException) {
+                /* notifications not allowed */
             }
         }
     }
@@ -418,13 +403,13 @@ object DayPlans {
                 if (tomorrow.isEmpty()) "Apunta los 3 objetivos de mañana, con su hora, y duerme sin darle vueltas."
                 else "Mañana ya tienes ${tomorrow.size} objetivo${if (tomorrow.size == 1) "" else "s"}."
             )
-            Quotes.pickIfOn(prefs, Quote.Tag.NIGHT, Quote.Tag.GROWTH, salt = 2)?.let { append("\n\n«${it.text}» — ${it.author}") }
         }
+        val quote = Quotes.pickIfOn(prefs, Quote.Tag.NIGHT, Quote.Tag.GROWTH, salt = 2)?.let { "\n\n«${it.text}» — ${it.author}" }.orEmpty()
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_qralarm)
             .setContentTitle(title)
             .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text + quote))
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
@@ -443,11 +428,20 @@ object DayPlans {
                 )
             )
         }
-        try {
-            channel(context).notify(REVIEW_NOTIFICATION_ID, builder.build())
-        } catch (_: SecurityException) {
-            /* notifications not allowed */
-        }
+        channel(context)
+        val canCarry = pending.isNotEmpty() && tomorrow.size < MAX_GOALS
+        val screen = ReminderActivity.intent(
+            context,
+            ReminderActivity.KIND_REVIEW,
+            CHANNEL_ID,
+            REVIEW_NOTIFICATION_ID,
+            title,
+            text,
+            primary = ReminderActivity.Answer(if (tomorrow.isEmpty()) "Planificar mañana" else "Ver mañana", ReminderActivity.open(PLAN_TOMORROW)),
+            secondary = if (canCarry) ReminderActivity.Answer("Pasar lo pendiente a mañana", ReminderActivity.ACTION_CARRY) else null,
+            close = "Ahora no"
+        )
+        AlarmLike.show(context, REVIEW_NOTIFICATION_ID, builder, screen, RC_REVIEW_ALERT)
     }
 
     /** Today's undone goals go to tomorrow (same time), up to three; returns how many moved. */

@@ -389,7 +389,7 @@ internal fun PlanScreen(scope: ModuleScope) {
                     title = "En pantalla completa",
                     checked = prefs.planFullScreen,
                     enabled = prefs.planRemind,
-                    description = "A la hora sale como una alarma, también con el móvil bloqueado. El aviso previo es una notificación normal."
+                    description = "Sale como una alarma, encima de lo que estés usando y sonando hasta que respondas. También el aviso previo."
                 ) { prefs.planFullScreen = it; scope.refresh() }
                 RowDivider()
                 val lead = prefs.planLeadMinutes
