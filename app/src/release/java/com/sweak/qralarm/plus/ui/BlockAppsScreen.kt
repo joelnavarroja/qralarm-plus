@@ -104,6 +104,8 @@ internal fun BlockAppsScreen(scope: ModuleScope) {
         val window = prefs.blockLockBeforeMinutes * 60_000L
         val soon = if (enabled) list.mapNotNull { BlockSchedules.startWithin(it, prefs, now, window) }.minOrNull() else null
         when {
+            // Already locked: only adding apps gets here, nothing new starts.
+            prefs.isLocked(now) -> apply()
             starting.isNotEmpty() -> {
                 val until = starting.filter { it.end != null }.maxByOrNull { it.end!! }
                     ?.let { "Hasta las ${AppBlocker.minuteLabel(it.schedule.endMinute)}" }
@@ -146,6 +148,7 @@ internal fun BlockAppsScreen(scope: ModuleScope) {
 
     PlusScreenScaffold("Bloquear apps", scope.back) {
         if (scope.locked) item { LockedBanner() }
+        if (BlockSchedules.activeApps(prefs) != null) item { SettingsGroup { AddToBlockSetting(scope) } }
         item {
             SettingsGroup {
                 SwitchSetting(
@@ -385,6 +388,10 @@ private fun ScheduleEditor(
     var schedule by remember(original.id) { mutableStateOf(original) }
     val onChange: (BlockSchedule) -> Unit = { schedule = it }
     val changed = isNew || schedule != original
+    // While locked, the only change allowed is blocking more apps.
+    val onlyAdds = !isNew && schedule == original.copy(packages = schedule.packages) &&
+        schedule.packages.containsAll(original.packages)
+    val canAdd = scope.locked && !schedule.blockAll && !isNew
     val problem = when {
         schedule.isRoutine -> null
         schedule.days == 0 -> "Elige al menos un día."
@@ -396,7 +403,7 @@ private fun ScheduleEditor(
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     var discarding by remember { mutableStateOf(false) }
-    val close = { if (changed && editable) { discarding = true } else { onClose() } }
+    val close = { if (changed && (editable || canAdd)) { discarding = true } else { onClose() } }
     BackHandler(onBack = close)
 
     PlusScreenScaffold(
@@ -405,7 +412,7 @@ private fun ScheduleEditor(
         actions = {
             TextButton(
                 colors = dialogButtonColors(),
-                enabled = editable && changed && problem == null,
+                enabled = changed && problem == null && (editable || (canAdd && onlyAdds)),
                 onClick = { onSave(schedule) }
             ) { Text("Guardar") }
         }
@@ -470,9 +477,10 @@ private fun ScheduleEditor(
                     ValueSetting(
                         "Apps elegidas",
                         "${schedule.packages.size}",
-                        editable,
+                        editable || canAdd,
                         schedule.packages.take(3).joinToString(", ") { AppBlocker.cachedLabel(context, it) }
-                            .ifBlank { "Ninguna todavía" }
+                            .ifBlank { "Ninguna todavía" } +
+                            if (canAdd) ". Ahora solo puedes añadir más." else ""
                     ) { pickingApps = true }
                 }
             }
@@ -505,6 +513,7 @@ private fun ScheduleEditor(
     if (pickingApps) {
         AppPicker(
             selected = schedule.packages,
+            fixed = if (editable) emptySet() else original.packages,
             onDismiss = { pickingApps = false },
             onSave = { onChange(schedule.copy(packages = it)); pickingApps = false }
         )
@@ -604,7 +613,13 @@ private fun NameDialog(initial: String, onDismiss: () -> Unit, onSave: (String) 
 }
 
 @Composable
-internal fun AppPicker(selected: Set<String>, onDismiss: () -> Unit, onSave: (Set<String>) -> Unit) {
+internal fun AppPicker(
+    selected: Set<String>,
+    onDismiss: () -> Unit,
+    /** Apps that stay ticked: during a block, apps can be added but not taken out. */
+    fixed: Set<String> = emptySet(),
+    onSave: (Set<String>) -> Unit
+) {
     val context = LocalContext.current
     // Shown at once from the last read; read again in the background (apps come and go).
     val apps by produceState(AppBlocker.cachedApps(), context) {
@@ -631,6 +646,14 @@ internal fun AppPicker(selected: Set<String>, onDismiss: () -> Unit, onSave: (Se
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                if (fixed.isNotEmpty()) {
+                    Text(
+                        "Durante el bloqueo puedes añadir apps, no quitarlas.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = muted(),
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
+                }
                 if (apps == null) {
                     Box(Modifier.fillMaxWidth().height(380.dp), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator()
@@ -638,17 +661,19 @@ internal fun AppPicker(selected: Set<String>, onDismiss: () -> Unit, onSave: (Se
                 } else LazyColumn(Modifier.height(380.dp).padding(top = 8.dp)) {
                     items(shown, key = { it.packageName }) { app ->
                         val isChosen = app.packageName in chosen
+                        val isFixed = app.packageName in fixed
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable {
+                                .clickable(enabled = !isFixed) {
                                     chosen = if (isChosen) chosen - app.packageName else chosen + app.packageName
                                 }
                                 .padding(vertical = 2.dp)
                         ) {
                             Checkbox(
                                 checked = isChosen,
+                                enabled = !isFixed,
                                 onCheckedChange = { on ->
                                     chosen = if (on) chosen + app.packageName else chosen - app.packageName
                                 }
@@ -664,7 +689,7 @@ internal fun AppPicker(selected: Set<String>, onDismiss: () -> Unit, onSave: (Se
                 }
             }
         },
-        confirmButton = { TextButton(colors = dialogButtonColors(), onClick = { onSave(chosen) }) { Text("Guardar") } },
+        confirmButton = { TextButton(colors = dialogButtonColors(), onClick = { onSave(chosen + fixed) }) { Text("Guardar") } },
         dismissButton = { TextButton(colors = dialogButtonColors(), onClick = onDismiss) { Text("Cancelar") } }
     )
 }
@@ -688,4 +713,45 @@ internal fun AppIcon(packageName: String, size: Int = 32) {
     val current = icon
     if (current != null) Image(current, contentDescription = null, modifier = Modifier.size(size.dp))
     else Spacer(Modifier.size(size.dp))
+}
+
+/**
+ * During a block, "Bloquear otra app ya": the app you have just caught yourself running to
+ * (LinkedIn while Instagram is blocked) joins the blocks in force at once. Only adding: an app
+ * cannot leave a block until it ends.
+ */
+@Composable
+internal fun AddToBlockSetting(scope: ModuleScope) {
+    val prefs = scope.prefs
+    val context = scope.context
+    val current = remember(scope.version) { BlockSchedules.activeApps(prefs) } ?: return
+    var picking by remember { mutableStateOf(false) }
+    ActionSetting(
+        title = "Bloquear otra app ya",
+        description = "¿Te has ido a otra app para distraerte? Añádela a este bloqueo. " +
+            "Quitar apps no se puede hasta que acabe.",
+        action = "Añadir",
+        ok = null
+    ) { picking = true }
+    if (picking) {
+        AppPicker(
+            selected = current,
+            fixed = current,
+            onDismiss = { picking = false },
+            onSave = { chosen ->
+                picking = false
+                val added = chosen - current
+                if (BlockSchedules.addToActive(prefs, added)) {
+                    GuardService.poke()
+                    Toast.makeText(
+                        context,
+                        if (added.size == 1) "${AppBlocker.cachedLabel(context, added.first())} bloqueada ya"
+                        else "${added.size} apps más bloqueadas",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    scope.refresh()
+                }
+            }
+        )
+    }
 }

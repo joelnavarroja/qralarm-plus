@@ -122,6 +122,26 @@ object BlockSchedules {
         return null
     }
 
+    /** The apps blocked right now by the blocks in force that block only some apps. */
+    fun activeApps(prefs: PlusPrefs, now: Long = System.currentTimeMillis()): Set<String>? {
+        val active = prefs.activeBlocks(now).filter { !it.schedule.blockAll }
+        return if (active.isEmpty()) null else active.flatMap { it.schedule.packages }.toSet()
+    }
+
+    /**
+     * Adds [packages] to every block in force now (a pomodoro too): a distraction found in the
+     * middle of a block can be shut out at once. Blocks only grow here, they never lose an app.
+     */
+    fun addToActive(prefs: PlusPrefs, packages: Set<String>, now: Long = System.currentTimeMillis()): Boolean {
+        if (packages.isEmpty()) return false
+        val active = prefs.activeBlocks(now).filter { !it.schedule.blockAll }
+        if (active.isEmpty()) return false
+        if (active.any { it.schedule.trigger == Pomodoro.TRIGGER }) prefs.focusPackages = prefs.focusPackages + packages
+        val ids = active.map { it.schedule.id }.toSet()
+        prefs.blockSchedules = prefs.blockSchedules.map { if (it.id in ids) it.copy(packages = it.packages + packages) else it }
+        return true
+    }
+
     private fun at(base: Calendar, dayShift: Int, minuteOfDay: Int): Long =
         (base.clone() as Calendar).apply {
             add(Calendar.DAY_OF_YEAR, dayShift)

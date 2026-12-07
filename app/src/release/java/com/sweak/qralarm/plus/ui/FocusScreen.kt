@@ -57,6 +57,8 @@ import androidx.compose.ui.unit.sp
 import com.sweak.qralarm.plus.PlusPrefs
 import com.sweak.qralarm.plus.focus.Pomodoro
 import com.sweak.qralarm.plus.focus.BlockSchedule
+import com.sweak.qralarm.plus.focus.BlockSchedules
+import com.sweak.qralarm.plus.guard.GuardService
 import com.sweak.qralarm.plus.plan.DayPlans
 import com.sweak.qralarm.plus.scan.CodeScanActivity
 import com.sweak.qralarm.plus.stats.FocusLog
@@ -177,6 +179,7 @@ internal fun FocusScreen(scope: ModuleScope) {
     var goalId by remember { mutableStateOf("") }
     var confirmAbandon by remember { mutableStateOf(false) }
     var pickingApps by remember { mutableStateOf(false) }
+    var addingApps by remember { mutableStateOf(false) }
     val scanToAbandon = rememberLauncherForActivityResult(CodeScanActivity.Contract()) { code ->
         if (code != null) {
             Pomodoro.abandon(context)
@@ -227,6 +230,11 @@ internal fun FocusScreen(scope: ModuleScope) {
                             }
                             if (blocked != null) {
                                 Text(blocked, style = MaterialTheme.typography.bodySmall, color = muted(), textAlign = TextAlign.Center)
+                            }
+                            if (prefs.focusBlockMode == Pomodoro.BLOCK_APPS) {
+                                TextButton(colors = dialogButtonColors(), onClick = { addingApps = true }) {
+                                    Text("+ Bloquear otra app")
+                                }
                             }
                             Spacer(Modifier.height(16.dp))
                             OutlinedButton(
@@ -441,11 +449,26 @@ internal fun FocusScreen(scope: ModuleScope) {
         )
     }
 
-    if (pickingApps) {
+    if (pickingApps || addingApps) {
+        val running = Pomodoro.isFocus(prefs)
+        val before = prefs.focusPackages
         AppPicker(
-            selected = prefs.focusPackages,
-            onDismiss = { pickingApps = false },
-            onSave = { prefs.focusPackages = it; pickingApps = false; scope.refresh() }
+            selected = before,
+            fixed = if (running) before else emptySet(),
+            onDismiss = { pickingApps = false; addingApps = false },
+            onSave = {
+                pickingApps = false
+                addingApps = false
+                if (running) {
+                    // Also into any schedule block running now; the pomodoro's own list grows too.
+                    BlockSchedules.addToActive(prefs, it - before)
+                    prefs.focusPackages = before + it
+                } else {
+                    prefs.focusPackages = it
+                }
+                GuardService.poke()
+                scope.refresh()
+            }
         )
     }
 }

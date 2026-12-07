@@ -347,6 +347,15 @@ internal fun PlanScreen(scope: ModuleScope) {
             }
         }
 
+        item(key = "timeline") {
+            SettingsGroup("Tu día") {
+                DayTimelineView(scope, if (tomorrow) 1 else 0, current) {
+                    editorKey++
+                    scope.refresh()
+                }
+            }
+        }
+
         item {
             val problem = remember(scope.version) { DayPlans.problem(context) }
             SettingsGroup("Avisos") {
@@ -553,6 +562,7 @@ internal fun TodayCard(scope: ModuleScope) {
                     Text("O planifica ya mañana")
                 }
             }
+            NextUpLine(scope)
             RowDivider()
             FocusLine(scope)
         }
