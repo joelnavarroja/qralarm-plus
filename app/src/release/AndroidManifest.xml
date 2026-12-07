@@ -7,6 +7,10 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Granted once with adb: puts the guard back on if Android switches it off. -->
+    <uses-permission
+        android:name="android.permission.WRITE_SECURE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Android 12+: lets the app update itself without the "Do you want to update?" dialog. -->
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
@@ -148,6 +152,11 @@
             android:taskAffinity="com.sweak.qralarm.plus.celebrate"
             android:theme="@style/Theme.Despertar"
             android:windowSoftInputMode="adjustResize" />
+
+        <provider
+            android:name=".plus.night.PlusInit"
+            android:authorities="${applicationId}.plusinit"
+            android:exported="false" />
 
         <provider
             android:name=".plus.mind.MomentsFileProvider"

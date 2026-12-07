@@ -89,6 +89,7 @@ internal fun PauseScreen(scope: ModuleScope) {
         AppPicker(
             selected = apps,
             fixed = if (locked) apps else emptySet(),
+            title = "Apps con pausa",
             onDismiss = { picking = false },
             onSave = {
                 prefs.pausePkgs = it

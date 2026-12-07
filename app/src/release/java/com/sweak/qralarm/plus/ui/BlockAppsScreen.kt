@@ -618,6 +618,7 @@ internal fun AppPicker(
     onDismiss: () -> Unit,
     /** Apps that stay ticked: during a block, apps can be added but not taken out. */
     fixed: Set<String> = emptySet(),
+    title: String = "Apps que bloquear",
     onSave: (Set<String>) -> Unit
 ) {
     val context = LocalContext.current
@@ -635,7 +636,7 @@ internal fun AppPicker(
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Apps que bloquear (${chosen.size})") },
+        title = { Text("$title (${chosen.size})") },
         text = {
             Column {
                 OutlinedTextField(
@@ -653,6 +654,23 @@ internal fun AppPicker(
                         color = muted(),
                         modifier = Modifier.padding(top = 8.dp)
                     )
+                }
+                if (shown.isNotEmpty()) {
+                    val names = shown.map { it.packageName }
+                    val all = chosen.containsAll(names)
+                    TextButton(
+                        colors = dialogButtonColors(),
+                        onClick = { chosen = if (all) chosen - (names.toSet() - fixed) else chosen + names }
+                    ) {
+                        Text(
+                            when {
+                                all && query.isBlank() -> "Quitar todas"
+                                all -> "Quitar estas"
+                                query.isBlank() -> "Seleccionar todas"
+                                else -> "Seleccionar estas (${names.size})"
+                            }
+                        )
+                    }
                 }
                 if (apps == null) {
                     Box(Modifier.fillMaxWidth().height(380.dp), contentAlignment = Alignment.Center) {

@@ -24,6 +24,7 @@ import android.view.accessibility.AccessibilityWindowInfo
 import androidx.core.content.ContextCompat
 import android.widget.Toast
 import com.sweak.qralarm.R
+import com.sweak.qralarm.plus.alert.AlarmLike
 import com.sweak.qralarm.plus.PlusPrefs
 import com.sweak.qralarm.plus.Upstream
 import com.sweak.qralarm.plus.focus.AppBlocker
@@ -77,6 +78,13 @@ class GuardService : AccessibilityService() {
             if (ClockGuard.onTimeChanged(this@GuardService, prefs) && prefs.isLocked()) {
                 toast("Hora cambiada a mano: Despertar sigue la hora real")
             }
+        }
+    }
+
+    /** Unlocked: an unanswered reminder (its screen went dark) shows again. */
+    private val unlockReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            AlarmLike.reopenPending(this@GuardService)
         }
     }
 
@@ -192,6 +200,12 @@ class GuardService : AccessibilityService() {
             IntentFilter(Intent.ACTION_TIME_CHANGED),
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
+        ContextCompat.registerReceiver(
+            this,
+            unlockReceiver,
+            IntentFilter(Intent.ACTION_USER_PRESENT),
+            ContextCompat.RECEIVER_EXPORTED // a system broadcast
+        )
         GuardAlert.clear(this)
         handler.post(tick)
     }
@@ -199,7 +213,7 @@ class GuardService : AccessibilityService() {
     /** The guard is being switched off: if that happens while it should protect, say so loudly. */
     override fun onUnbind(intent: Intent?): Boolean {
         if (::prefs.isInitialized && System.currentTimeMillis() >= prefs.updateExemptUntil &&
-            (ringing || prefs.isLocked())
+            (ringing || prefs.isLocked() || prefs.protectAlways)
         ) {
             GuardAlert.guardStopped(this)
         }
@@ -211,6 +225,7 @@ class GuardService : AccessibilityService() {
         cover = null
         try {
             unregisterReceiver(timeReceiver)
+            unregisterReceiver(unlockReceiver)
         } catch (_: Throwable) {
             /* never registered */
         }
@@ -470,7 +485,8 @@ class GuardService : AccessibilityService() {
         if (pkg == packageName) return
         if (!PROTECTED_UI_HINTS.any { pkg.contains(it) }) return
         if (now < prefs.updateExemptUntil) return
-        if (!(ringing && guardsActive(now)) && !prefs.isLocked(now)) return
+        val strict = (ringing && guardsActive(now)) || prefs.isLocked(now)
+        if (!strict && !prefs.protectAlways) return
         if (!force && now - lastSettingsCheck < 350) return
         lastSettingsCheck = now
 
@@ -481,13 +497,15 @@ class GuardService : AccessibilityService() {
         val page = root.allText()
         fun has(text: String) = page.contains(text.lowercase())
         val onGuardPage = has(guardLabel)
-        val onAppPage = has(appLabel) && (pkg.contains("packageinstaller") || DANGER_WORDS.any { has(it) })
+        // Outside the strict hours only what removes the app: permission pages stay open.
+        val danger = if (strict) DANGER_WORDS else REMOVE_WORDS
+        val onAppPage = has(appLabel) && (pkg.contains("packageinstaller") || danger.any { has(it) })
 
         // Setting the clock back would end the blocking hours early or delay the alarm; with
         // USB or wireless debugging a computer could switch the guard off.
         val inSettings = pkg.contains("settings")
-        val onClockPage = inSettings && CLOCK_WORDS.any { has(it) }
-        val onDebugPage = inSettings && DEBUG_WORDS.any { has(it) }
+        val onClockPage = strict && inSettings && CLOCK_WORDS.any { has(it) }
+        val onDebugPage = strict && inSettings && DEBUG_WORDS.any { has(it) }
 
         if (!(onGuardPage || onAppPage || onClockPage || onDebugPage)) {
             // A page that just opened may still be loading its texts: look once more.
@@ -623,6 +641,10 @@ class GuardService : AccessibilityService() {
             "Desactivar", "Disable", "Borrar almacenamiento", "Borrar datos", "Clear storage", "Clear data",
             "Alarmas y recordatorios", "Alarms & reminders", "Restringida", "Restricted",
             "Mostrar sobre otras", "Display over other"
+        )
+        private val REMOVE_WORDS = listOf(
+            "Forzar detención", "Forzar cierre", "Force stop", "Desinstalar", "Uninstall",
+            "Borrar almacenamiento", "Borrar datos", "Clear storage", "Clear data"
         )
         /** Only on the Date & time page (the System page lists "Date & time" but none of these). */
         private val CLOCK_WORDS = listOf(

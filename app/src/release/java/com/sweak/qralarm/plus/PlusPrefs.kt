@@ -36,8 +36,9 @@ class PlusPrefs(context: Context) {
     var protectApp: Boolean
         get() = sp.getBoolean("protect_app", true)
         set(v) = sp.edit { putBoolean("protect_app", v) }
+    /** Hours before the alarm the app is protected; -1 = always (uninstall, force stop, the guard). */
     var protectHoursBefore: Int
-        get() = sp.getInt("protect_hours", 8)
+        get() = sp.getInt("protect_hours", -1)
         set(v) = sp.edit { putInt("protect_hours", v) }
 
     // Power menu calibration
@@ -464,6 +465,17 @@ class PlusPrefs(context: Context) {
         get() = sp.getInt("week_summary_min", 19 * 60)
         set(v) = sp.edit { putInt("week_summary_min", v) }
 
+    /** Warm colours, without blue, at night: the whole app, QRAlarm's own screens too. */
+    var nightColors: Boolean
+        get() = sp.getBoolean("night_colors", true)
+        set(v) = sp.edit { putBoolean("night_colors", v) }
+    var nightColorsFrom: Int
+        get() = sp.getInt("night_colors_from", 21 * 60 + 30)
+        set(v) = sp.edit { putInt("night_colors_from", v) }
+    var nightColorsTo: Int
+        get() = sp.getInt("night_colors_to", 7 * 60)
+        set(v) = sp.edit { putInt("night_colors_to", v) }
+
     /** Everything stored, for the backup. */
     internal fun snapshot(): Map<String, *> = sp.all
 
@@ -493,6 +505,9 @@ class PlusPrefs(context: Context) {
      * window before and around the alarm, and the app-blocking hours and the minutes before them
      * (even if "protect the app" is off, or the block would be one tap away from being disabled).
      */
+    /** Uninstalling, force-stopping or switching off the guard is stopped at any hour. */
+    val protectAlways: Boolean get() = protectApp && protectHoursBefore < 0
+
     fun isLocked(now: Long = System.currentTimeMillis()): Boolean =
         isInProtectionWindow(now) || isInBlockWindow(now) || upcomingBlock(now) != null
 

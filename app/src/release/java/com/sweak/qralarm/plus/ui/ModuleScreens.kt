@@ -314,9 +314,9 @@ internal fun ProtectScreen(scope: ModuleScope) {
                 RowDivider()
                 ChoiceSetting(
                     "Desde cuándo",
-                    listOf(0, 2, 4, 8, 12),
+                    listOf(-1, 0, 2, 4, 8, 12),
                     prefs.protectHoursBefore,
-                    { if (it == 0) "Al sonar" else "$it h antes" },
+                    { when (it) { -1 -> "Siempre"; 0 -> "Al sonar"; else -> "$it h antes" } },
                     editable && prefs.protectApp
                 ) { prefs.protectHoursBefore = it; scope.refresh() }
             }
@@ -326,7 +326,8 @@ internal fun ProtectScreen(scope: ModuleScope) {
                 "Así no puedes desactivarla de noche medio dormido. También se protege durante " +
                     "«¿Sigues despierto?» y los códigos de la rutina. Mientras está protegida no se puede " +
                     "cambiar la hora ni abrir las opciones de desarrollador, y si alguien apaga la " +
-                    "protección, salta un aviso. Las horas de bloqueo de apps siempre están protegidas."
+                    "protección, salta un aviso. Las horas de bloqueo de apps siempre están protegidas.\n\n" +
+                    "Con «Siempre», para desinstalarla de verdad, apaga antes aquí «Proteger la app»."
             )
         }
     }

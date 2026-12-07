@@ -43,7 +43,23 @@ object AlarmLike {
     private val handler = Handler(Looper.getMainLooper())
     private val timeout = Runnable {
         stopRinging()
+        // The screen may go dark now; the reminder waits for the next unlock.
+        current?.let { pending = it to System.currentTimeMillis() + PENDING_MILLIS }
         unanswered.toList().forEach { it() }
+    }
+
+    /** How long an unanswered reminder waits to be shown again on unlock. */
+    private const val PENDING_MILLIS = 3 * 3_600_000L
+    /** The screen of the reminder ringing now. */
+    private var current: Intent? = null
+    /** An unanswered reminder, to show (silently) the next time the phone is unlocked. */
+    private var pending: Pair<Intent, Long>? = null
+
+    /** The phone was unlocked: the unanswered reminder, if any, is there to answer. */
+    fun reopenPending(context: Context) {
+        val (screen, until) = pending ?: return
+        pending = null
+        if (System.currentTimeMillis() < until) runCatching { context.startActivity(screen) }
     }
     /** Screens showing a reminder: they close when it stops ringing unanswered (the screen must not stay on). */
     private val unanswered = mutableListOf<() -> Unit>()
@@ -112,6 +128,8 @@ object AlarmLike {
         } catch (_: SecurityException) {
             /* notifications not allowed: the screen and the ringing still come */
         }
+        current = screen
+        pending = null
         ring(context.applicationContext, soundChannel)
         if (canRepeat) scheduleRepeat(context, Repeat(id, screen, title, text, soundChannel, requestCode, attempt + 1))
         if (GuardService.isRunning()) runCatching { context.startActivity(screen) }
@@ -192,6 +210,8 @@ object AlarmLike {
     /** The reminder was answered (or swiped away): stops ringing, and it will not come back. */
     fun silence(context: Context) {
         stopRinging()
+        current = null
+        pending = null
         context.getSystemService(AlarmManager::class.java).cancel(repeatIntent(context))
     }
 

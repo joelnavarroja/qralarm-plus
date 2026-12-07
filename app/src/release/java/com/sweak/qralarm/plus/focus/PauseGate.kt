@@ -22,6 +22,7 @@ object PauseGate {
     /** Called by the guard for the app in front. */
     fun check(context: Context, prefs: PlusPrefs, pkg: String) {
         if (!prefs.pauseEnabled || pkg !in prefs.pausePkgs) return
+        if (AppBlocker.isAlwaysAllowed(context, pkg)) return // phone, keyboard, home: never a pause
         val now = System.currentTimeMillis()
         if (AppBlocker.isBlocked(context, prefs, pkg, now)) return // the block screen takes it
         val until = passedUntil[pkg] ?: 0L

@@ -16,6 +16,7 @@ import androidx.compose.material.icons.rounded.SelfImprovement
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.Brightness4
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Timer
@@ -30,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.core.app.NotificationManagerCompat
 import com.sweak.qralarm.plus.PlusPrefs
+import com.sweak.qralarm.plus.guard.GuardHeal
 import com.sweak.qralarm.plus.focus.AppBlocker
 import com.sweak.qralarm.plus.focus.BlockSchedules
 import com.sweak.qralarm.plus.focus.Pomodoro
@@ -211,6 +213,15 @@ internal val plusModules: List<PlusModule> = listOf(
         screen = { RoutineScreen(it, RoutineKind.NIGHT) }
     ),
     PlusModule(
+        key = "night_colors",
+        group = ModuleGroup.NIGHT,
+        title = "Colores de noche",
+        icon = Icons.Rounded.Brightness4,
+        isActive = { _, prefs -> prefs.nightColors },
+        summary = { _, prefs -> nightColorsSummary(prefs) },
+        screen = { NightColorsScreen(it) }
+    ),
+    PlusModule(
         key = "block",
         group = ModuleGroup.DAY,
         title = "Bloquear apps",
@@ -255,6 +266,7 @@ internal val plusModules: List<PlusModule> = listOf(
         summary = { _, prefs ->
             when {
                 !prefs.protectApp -> "Desactivado"
+                prefs.protectHoursBefore < 0 -> "Siempre"
                 prefs.protectHoursBefore == 0 -> "Mientras suena la alarma"
                 else -> "Desde ${prefs.protectHoursBefore} h antes de la alarma"
             }
@@ -379,6 +391,19 @@ internal val setupItems: List<SetupItem> = listOf(
         required = true,
         ok = { _, _ -> GuardService.isRunning() },
         onAction = { context, _ -> context.startActivity(GuardService.settingsIntent()) }
+    ),
+    SetupItem(
+        title = "Que Android no la apague (opcional)",
+        description = "Algunos móviles quitan la protección de Accesibilidad al cerrar la app. Con el móvil " +
+            "conectado a un ordenador, ejecuta una vez el comando que se copia y se volverá a activar sola.",
+        action = "Copiar",
+        required = false,
+        ok = { context, _ -> GuardHeal.canHeal(context) },
+        onAction = { context, _ ->
+            val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
+            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("adb", GuardHeal.command(context)))
+            Toast.makeText(context, "Comando copiado", Toast.LENGTH_SHORT).show()
+        }
     ),
     SetupItem(
         title = "¿Sale en gris?",
