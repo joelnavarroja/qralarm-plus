@@ -19,4 +19,5 @@
     <string name="plus_routine_stop" translatable="false">Parar rutina</string>
     <string name="plus_routine_done_title" translatable="false">Rutina completada</string>
     <string name="plus_routine_done_text" translatable="false">Buen día.</string>
+    <string name="plus_widget_description" translatable="false">Tus 3 objetivos de hoy y lo siguiente que toca. Toca uno para marcarlo hecho.</string>
 </resources>

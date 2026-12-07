@@ -414,6 +414,80 @@ class PlusPrefs(context: Context) {
             next - now in 0..protectHoursBefore * 3_600_000L
     }
 
+    // Backup (backup/Backup.kt)
+    var lastBackupAt: Long
+        get() = sp.getLong("backup_at", 0)
+        set(v) = sp.edit { putLong("backup_at", v) }
+    /** A backup was just restored: the next start re-arms every alarm. */
+    var restorePending: Boolean
+        get() = sp.getBoolean("restore_pending", false)
+        set(v) = sp.edit(commit = true) { putBoolean("restore_pending", v) }
+
+    // Reminders that ring like an alarm (alert/AlarmLike.kt)
+    /** Times an unanswered reminder rings again (0 = never). */
+    var reminderRepeats: Int
+        get() = sp.getInt("remind_repeats", 3)
+        set(v) = sp.edit { putInt("remind_repeats", v) }
+    var reminderRepeatMinutes: Int
+        get() = sp.getInt("remind_repeat_min", 5)
+        set(v) = sp.edit { putInt("remind_repeat_min", v) }
+    /** Starts soft and rises to full volume. */
+    var reminderCrescendo: Boolean
+        get() = sp.getBoolean("remind_crescendo", true)
+        set(v) = sp.edit { putBoolean("remind_crescendo", v) }
+
+    // Pause before distracting apps (focus/PauseGate.kt)
+    var pauseEnabled: Boolean
+        get() = sp.getBoolean("pause_enabled", false)
+        set(v) = sp.edit { putBoolean("pause_enabled", v) }
+    var pausePkgs: Set<String>
+        get() = sp.getStringSet("pause_pkgs", emptySet()) ?: emptySet()
+        set(v) = sp.edit { putStringSet("pause_pkgs", v) }
+    var pauseSeconds: Int
+        get() = sp.getInt("pause_s", 10)
+        set(v) = sp.edit { putInt("pause_s", v) }
+    /** After going through the pause, the app opens freely for this long. */
+    var pauseGraceMinutes: Int
+        get() = sp.getInt("pause_grace_min", 10)
+        set(v) = sp.edit { putInt("pause_grace_min", v) }
+    /** JSON log of pauses: kept apps closed vs opened anyway (stats). */
+    var pauseLog: String?
+        get() = sp.getString("pause_log", null)
+        set(v) = sp.edit { putString("pause_log", v) }
+
+    // Weekly summary (stats/WeekSummary.kt)
+    var weekSummary: Boolean
+        get() = sp.getBoolean("week_summary", true)
+        set(v) = sp.edit { putBoolean("week_summary", v) }
+    /** Minute of Sunday it comes. */
+    var weekSummaryMinute: Int
+        get() = sp.getInt("week_summary_min", 19 * 60)
+        set(v) = sp.edit { putInt("week_summary_min", v) }
+
+    /** Everything stored, for the backup. */
+    internal fun snapshot(): Map<String, *> = sp.all
+
+    /**
+     * Replaces the stored settings with [values], except the keys [keepLocal] says belong to this
+     * phone (clock anchors, what is running right now): those stay as they are.
+     */
+    internal fun replaceAll(values: Map<String, Any?>, keepLocal: (String) -> Boolean) {
+        sp.edit(commit = true) {
+            sp.all.keys.filterNot(keepLocal).forEach { remove(it) }
+            values.filterKeys { !keepLocal(it) }.forEach { (k, v) ->
+                @Suppress("UNCHECKED_CAST")
+                when (v) {
+                    is Boolean -> putBoolean(k, v)
+                    is Int -> putInt(k, v)
+                    is Long -> putLong(k, v)
+                    is Float -> putFloat(k, v)
+                    is String -> putString(k, v)
+                    is Set<*> -> putStringSet(k, v as Set<String>)
+                }
+            }
+        }
+    }
+
     /**
      * True while anything that could switch Despertar off stays out of reach: the protection
      * window before and around the alarm, and the app-blocking hours and the minutes before them

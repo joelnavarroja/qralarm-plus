@@ -112,7 +112,7 @@ private fun photoOf(m: Moment, sample: Int): androidx.compose.runtime.State<Imag
 }
 
 @Composable
-private fun MomentCard(m: Moment, onClick: () -> Unit) {
+internal fun MomentCard(m: Moment, onClick: () -> Unit) {
     val photo by photoOf(m, sample = 8)
     Column(
         Modifier

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Button
@@ -55,7 +56,20 @@ class ReminderActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // On while it rings; left unanswered, the screen closes (the notification stays) so it can turn off.
+        if (AlarmLike.isRinging()) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        AlarmLike.onUnanswered(closeUnanswered)
         render()
+    }
+
+    private val closeUnanswered: () -> Unit = {
+        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (!isFinishing) finish()
+    }
+
+    override fun onDestroy() {
+        AlarmLike.removeOnUnanswered(closeUnanswered)
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -115,7 +129,7 @@ class ReminderActivity : ComponentActivity() {
     }
 
     private fun close() {
-        AlarmLike.silence()
+        AlarmLike.silence(this)
         val id = intent.getIntExtra(EXTRA_NOTIFICATION, 0)
         if (id != 0) getSystemService(NotificationManager::class.java).cancel(id)
         finish()
@@ -128,6 +142,7 @@ class ReminderActivity : ComponentActivity() {
         const val KIND_FOCUS = "focus"
         const val KIND_REVIEW = "review"
         const val KIND_BEDTIME = "bedtime"
+        const val KIND_WEEK = "week"
 
         const val ACTION_FOCUS = "focus"
         const val ACTION_CARRY = "carry"
@@ -203,6 +218,7 @@ private fun Reminder(
                 when (kind) {
                     ReminderActivity.KIND_FOCUS -> Icons.Rounded.Timer
                     ReminderActivity.KIND_BEDTIME -> Icons.Rounded.Bedtime
+                    ReminderActivity.KIND_WEEK -> Icons.Rounded.DateRange
                     else -> Icons.Rounded.NightsStay
                 },
                 contentDescription = null,

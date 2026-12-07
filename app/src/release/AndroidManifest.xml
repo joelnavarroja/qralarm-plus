@@ -107,6 +107,26 @@
             android:name=".plus.alert.SilenceReceiver"
             android:exported="false" />
 
+        <receiver
+            android:name=".plus.alert.RepeatReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".plus.stats.WeekReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".plus.plan.PlanWidget"
+            android:exported="false"
+            android:label="Hoy · Despertar">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/plus_widget_info" />
+        </receiver>
+
         <activity
             android:name=".plus.alert.ReminderActivity"
             android:excludeFromRecents="true"
@@ -147,6 +167,16 @@
             android:launchMode="singleTask"
             android:screenOrientation="portrait"
             android:taskAffinity="com.sweak.qralarm.plus.block"
+            android:theme="@style/Theme.Despertar" />
+
+        <activity
+            android:name=".plus.focus.PauseActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="Pausa"
+            android:launchMode="singleTask"
+            android:screenOrientation="portrait"
+            android:taskAffinity="com.sweak.qralarm.plus.pause"
             android:theme="@style/Theme.Despertar" />
 
         <service

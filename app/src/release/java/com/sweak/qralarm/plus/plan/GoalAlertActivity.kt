@@ -65,7 +65,20 @@ class GoalAlertActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // On while it rings; left unanswered, the screen closes (the notification stays) so it can turn off.
+        if (AlarmLike.isRinging()) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        AlarmLike.onUnanswered(closeUnanswered)
         render()
+    }
+
+    private val closeUnanswered: () -> Unit = {
+        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (!isFinishing) finish()
+    }
+
+    override fun onDestroy() {
+        AlarmLike.removeOnUnanswered(closeUnanswered)
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -85,6 +98,7 @@ class GoalAlertActivity : ComponentActivity() {
         val goal = if (test) Goal(id = goalId, text = intent.getStringExtra(EXTRA_TEXT) ?: "Tu objetivo", minute = intent.getIntExtra(EXTRA_MINUTE, -1))
         else plan.firstOrNull { it.id == goalId }
         if (goal == null || (goal.done && !test)) {
+            AlarmLike.silence(this) // already done meanwhile: nothing to remind
             finish()
             return
         }
@@ -139,7 +153,7 @@ class GoalAlertActivity : ComponentActivity() {
     }
 
     private fun close() {
-        AlarmLike.silence()
+        AlarmLike.silence(this)
         DayPlans.dismissReminder(this)
         finish()
     }

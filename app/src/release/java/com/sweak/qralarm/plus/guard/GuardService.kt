@@ -394,6 +394,7 @@ class GuardService : AccessibilityService() {
                 if (ringing && guardsActive(now)) handleWindowWhileRinging(pkg, cls, now)
                 if (cover != null) onWindowWhileCovered(pkg, cls)
                 if (!ringing && !cls.contains("Toast")) AppBlocker.enforce(this, prefs, pkg)
+                if (!ringing && !cls.contains("Toast")) com.sweak.qralarm.plus.focus.PauseGate.check(this, prefs, pkg)
                 protectAppIfNeeded(pkg, now, force = true)
                 checkSite(pkg, now, force = true)
             }

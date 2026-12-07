@@ -221,6 +221,7 @@ object DayPlans {
         val review = nextReview(prefs)
         prefs.planReviewAt = review ?: 0L
         if (review != null) setAlarm(alarmManager, review, reviewIntent(context))
+        PlanWidget.update(context)
     }
 
     /** Called now and then by the guard: sets the reminders again if missing or outdated. */
@@ -343,7 +344,7 @@ object DayPlans {
             )
         )
         if (prefs.planFullScreen) {
-            AlarmLike.show(context, NOTIFICATION_ID, builder, GoalAlertActivity.intent(context, day, goal, test, early = early && minutesLeft > 0), RC_ALERT)
+            AlarmLike.show(context, NOTIFICATION_ID, builder, GoalAlertActivity.intent(context, day, goal, test, early = early && minutesLeft > 0), RC_ALERT, canRepeat = !test)
         } else {
             try {
                 manager.notify(NOTIFICATION_ID, builder.build())
@@ -488,7 +489,7 @@ object DayPlans {
 
 class PlanReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        AlarmLike.silence() // answered from the notification (or a new reminder, which rings anew)
+        AlarmLike.silence(context) // answered from the notification (or a new reminder, which rings anew)
         when (intent.action) {
             DayPlans.REMIND -> DayPlans.remind(context, intent)
             DayPlans.DONE -> DayPlans.markDone(context, intent)

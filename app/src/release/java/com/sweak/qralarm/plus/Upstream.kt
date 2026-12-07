@@ -14,6 +14,8 @@ import com.sweak.qralarm.app.activity.MainActivity
 import com.sweak.qralarm.core.domain.alarm.Alarm
 import com.sweak.qralarm.core.domain.alarm.AlarmsRepository
 import com.sweak.qralarm.core.domain.alarm.AddOrEditAlarm
+import com.sweak.qralarm.core.domain.alarm.RescheduleAlarms
+import java.io.File
 import com.sweak.qralarm.core.domain.alarm.AVAILABLE_GENTLE_WAKE_UP_DURATIONS_IN_SECONDS
 import com.sweak.qralarm.core.domain.alarm.AVAILABLE_TEMPORARY_MUTE_DURATIONS_IN_SECONDS
 import com.sweak.qralarm.R
@@ -37,11 +39,48 @@ interface UpstreamEntryPoint {
     fun ringingState(): AlarmServiceRingingState
     fun alarmsRepository(): AlarmsRepository
     fun addOrEditAlarm(): AddOrEditAlarm
+    fun rescheduleAlarms(): RescheduleAlarms
 }
 
 object Upstream {
 
     val alarmActivityClassName: String = AlarmActivity::class.java.name
+
+    /** QRAlarm's database file name (Room, in device-protected storage). */
+    private const val DATABASE = "QRAlarmDatabase"
+
+    /**
+     * QRAlarm's own storage (alarms and settings), as backup entry name to file: the backup copies
+     * these files as they are, so it keeps working whatever upstream stores in them.
+     */
+    fun storageFiles(context: Context): List<Pair<String, File>> {
+        val protectedContext = context.createDeviceProtectedStorageContext()
+        val database = protectedContext.getDatabasePath(DATABASE).path
+        val databaseFiles = listOf("", "-wal", "-shm").map { "db/$DATABASE$it" to File(database + it) }
+        val dataStoreDir = File(protectedContext.filesDir, "datastore")
+        val dataStores = dataStoreDir.listFiles().orEmpty().filter { it.isFile }.map { "datastore/${it.name}" to it }
+        return databaseFiles + dataStores
+    }
+
+    /** Where a backup entry of [storageFiles] goes back to, or null if it is not one of them. */
+    fun storageFile(context: Context, entry: String): File? {
+        val protectedContext = context.createDeviceProtectedStorageContext()
+        val name = entry.substringAfter('/')
+        if (name.isBlank() || name.contains('/') || name.contains("..")) return null
+        return when {
+            entry.startsWith("db/") && name.startsWith(DATABASE) -> File(protectedContext.getDatabasePath(DATABASE).parentFile, name)
+            entry.startsWith("datastore/") -> File(File(protectedContext.filesDir, "datastore").apply { mkdirs() }, name)
+            else -> null
+        }
+    }
+
+    /** Sets every alarm again in Android, as QRAlarm does after a reboot (e.g. after restoring a backup). */
+    suspend fun rescheduleAlarms(context: Context) {
+        val alarmManager = context.getSystemService(AlarmManager::class.java)
+        // Without the exact-alarm permission QRAlarm would switch every alarm off instead.
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) return
+        entryPoint(context).rescheduleAlarms().invoke()
+    }
 
     private const val RESUME_REQUEST_CODE_BASE = 500_000
 

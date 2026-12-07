@@ -418,6 +418,24 @@ internal fun PlanScreen(scope: ModuleScope) {
                     runCatching { context.startActivity(DayPlans.channelSettingsIntent(context)) }
                 }
                 RowDivider()
+                SwitchSetting(
+                    title = "Empezar bajito",
+                    checked = prefs.reminderCrescendo,
+                    description = "Los avisos empiezan suaves y suben hasta el volumen de alarma en unos 15 segundos."
+                ) { prefs.reminderCrescendo = it; scope.refresh() }
+                RowDivider()
+                val repeats = prefs.reminderRepeats
+                StepperSetting(
+                    title = "Si no respondes",
+                    value = if (repeats == 0) "No repetir" else "$repeats veces más",
+                    description = if (repeats == 0) "Suena 1 minuto y ya está."
+                    else "Vuelve a sonar cada ${prefs.reminderRepeatMinutes} min, hasta $repeats veces, mientras no respondas.",
+                    canDecrease = repeats > 0,
+                    canIncrease = repeats < 5,
+                    onDecrease = { prefs.reminderRepeats = repeats - 1; scope.refresh() },
+                    onIncrease = { prefs.reminderRepeats = repeats + 1; scope.refresh() }
+                )
+                RowDivider()
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         "¿No te llegan? Prueba cómo se ven y suenan.",
@@ -430,6 +448,20 @@ internal fun PlanScreen(scope: ModuleScope) {
                         onClick = { DayPlans.test(context) },
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = LocalContentColor.current)
                     ) { Text("Probar aviso") }
+                }
+            }
+        }
+
+        item {
+            SettingsGroup {
+                ValueSetting(
+                    "Widget en la pantalla de inicio",
+                    "Añadir",
+                    description = "Tus objetivos de hoy siempre a la vista. Toca uno para marcarlo hecho."
+                ) {
+                    if (!com.sweak.qralarm.plus.plan.PlanWidget.pin(context)) {
+                        android.widget.Toast.makeText(context, "Mantén pulsado el fondo de la pantalla de inicio → Widgets → Despertar", android.widget.Toast.LENGTH_LONG).show()
+                    }
                 }
             }
         }

@@ -10,6 +10,9 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Alarm
+import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.DateRange
+import androidx.compose.material.icons.rounded.SelfImprovement
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Block
@@ -269,6 +272,39 @@ internal val plusModules: List<PlusModule> = listOf(
                 if (prefs.autoUpdate) "automáticas" else "manuales"
         },
         screen = { UpdatesScreen(it) }
+    ),
+    PlusModule(
+        key = "backup",
+        group = ModuleGroup.APP,
+        title = "Copia de seguridad",
+        icon = Icons.Rounded.Backup,
+        isActive = { _, prefs -> prefs.lastBackupAt > 0 },
+        summary = { _, prefs -> backupSummary(prefs.lastBackupAt) },
+        screen = { BackupScreen(it) }
+    ),
+    PlusModule(
+        key = "pause",
+        group = ModuleGroup.DAY,
+        title = "Pausa antes de abrir",
+        icon = Icons.Rounded.SelfImprovement,
+        isActive = { _, prefs -> prefs.pauseEnabled && prefs.pausePkgs.isNotEmpty() },
+        summary = { _, prefs ->
+            when {
+                !prefs.pauseEnabled -> "10 segundos para pensarlo antes de abrir una app que te distrae"
+                prefs.pausePkgs.isEmpty() -> "Elige las apps"
+                else -> "${prefs.pausePkgs.size} ${if (prefs.pausePkgs.size == 1) "app" else "apps"} · " + com.sweak.qralarm.plus.focus.PauseGate.todayLabel(prefs)
+            }
+        },
+        screen = { PauseScreen(it) }
+    ),
+    PlusModule(
+        key = "week",
+        group = ModuleGroup.DAY,
+        title = "Tu semana",
+        icon = Icons.Rounded.DateRange,
+        isActive = { _, prefs -> prefs.weekSummary },
+        summary = { _, prefs -> com.sweak.qralarm.plus.stats.WeekSummary.headline(prefs) },
+        screen = { WeekScreen(it) }
     ),
     PlusModule(
         key = "wins",

@@ -65,6 +65,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.sweak.qralarm.plus.PlusPrefs
+import kotlinx.coroutines.launch
 import com.sweak.qralarm.plus.plan.DayPlans
 import com.sweak.qralarm.plus.focus.Pomodoro
 import com.sweak.qralarm.plus.guard.GuardService
@@ -93,6 +94,12 @@ class PlusActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         UpdateScheduler.ensureScheduled(this)
+        com.sweak.qralarm.plus.stats.WeekSummary.schedule(this)
+        if (PlusPrefs(this).restorePending) {
+            val app = applicationContext
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { com.sweak.qralarm.plus.backup.Backup.afterRestore(app) }
+            android.widget.Toast.makeText(this, "Copia recuperada", android.widget.Toast.LENGTH_LONG).show()
+        }
         openRequest.value = intent?.getStringExtra(EXTRA_OPEN)
         setContent {
             PlusTheme {
