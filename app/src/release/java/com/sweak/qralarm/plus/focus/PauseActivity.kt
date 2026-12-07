@@ -65,6 +65,7 @@ class PauseActivity : ComponentActivity() {
     private fun render() {
         val pkg = intent.getStringExtra(EXTRA_PACKAGE) ?: return finish()
         val again = intent.getBooleanExtra(EXTRA_AGAIN, false)
+        val soft = intent.getBooleanExtra(EXTRA_SOFT_BLOCK, false)
         val prefs = PlusPrefs(this)
         val label = AppBlocker.cachedLabel(this, pkg)
         val (closedToday, _) = PauseGate.count(prefs, PauseGate.startOfToday())
@@ -75,6 +76,7 @@ class PauseActivity : ComponentActivity() {
                 Pause(
                     label = label,
                     again = again,
+                    soft = soft,
                     seconds = prefs.pauseSeconds,
                     graceMinutes = prefs.pauseGraceMinutes,
                     closedToday = closedToday,
@@ -99,6 +101,7 @@ class PauseActivity : ComponentActivity() {
     companion object {
         const val EXTRA_PACKAGE = "package"
         const val EXTRA_AGAIN = "again"
+        const val EXTRA_SOFT_BLOCK = "soft_block"
     }
 }
 
@@ -109,6 +112,7 @@ private val OnCalm = Color(0xFF10232A)
 private fun Pause(
     label: String,
     again: Boolean,
+    soft: Boolean,
     seconds: Int,
     graceMinutes: Int,
     closedToday: Int,
@@ -136,14 +140,23 @@ private fun Pause(
     ) {
         Spacer(Modifier.weight(0.8f))
         Text(
-            if (again) "Llevas un rato en $label" else "Vas a abrir $label",
+            when {
+                again -> "Llevas un rato en $label"
+                soft -> "Es hora de desconectar"
+                else -> "Vas a abrir $label"
+            },
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.SemiBold,
             color = Color.White,
             textAlign = TextAlign.Center
         )
         Text(
-            if (again) "¿Sigues porque quieres, o por inercia?" else "¿Para qué? ¿Es lo que quieres hacer ahora?",
+            when {
+                again && soft -> "Es tarde. ¿Lo dejas por hoy?"
+                again -> "¿Sigues porque quieres, o por inercia?"
+                soft -> "¿De verdad necesitas $label ahora, o mejor descansar?"
+                else -> "¿Para qué? ¿Es lo que quieres hacer ahora?"
+            },
             style = MaterialTheme.typography.bodyLarge,
             color = Color.White.copy(alpha = 0.7f),
             textAlign = TextAlign.Center,

@@ -34,7 +34,9 @@ data class RoutineStep(
     val mediaLink: String = "",
     val volumePercent: Int = 50,
     /** SCAN: the QR or bar code to scan. Empty until registered. */
-    val code: String = ""
+    val code: String = "",
+    /** Night routine: minute of the day the step starts (it waits until then), or -1 right after the previous one. */
+    val atMinute: Int = -1
 ) {
     val isScan: Boolean get() = mode == StepMode.SCAN && code.isNotBlank()
 }

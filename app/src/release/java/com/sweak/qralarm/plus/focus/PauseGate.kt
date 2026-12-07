@@ -21,9 +21,12 @@ object PauseGate {
 
     /** Called by the guard for the app in front. */
     fun check(context: Context, prefs: PlusPrefs, pkg: String) {
-        if (!prefs.pauseEnabled || pkg !in prefs.pausePkgs) return
-        if (AppBlocker.isAlwaysAllowed(context, pkg)) return // phone, keyboard, home: never a pause
         val now = System.currentTimeMillis()
+        val listed = prefs.pauseEnabled && pkg in prefs.pausePkgs
+        val soft = !listed && softBlockOn(prefs, now) && pkg != context.packageName &&
+            context.packageManager.getLaunchIntentForPackage(pkg) != null
+        if (!listed && !soft) return
+        if (AppBlocker.isAlwaysAllowed(context, pkg)) return // phone, keyboard, home: never a pause
         if (AppBlocker.isBlocked(context, prefs, pkg, now)) return // the block screen takes it
         val until = passedUntil[pkg] ?: 0L
         if (until > now) return
@@ -37,10 +40,15 @@ object PauseGate {
                 Intent(context, PauseActivity::class.java)
                     .putExtra(PauseActivity.EXTRA_PACKAGE, pkg)
                     .putExtra(PauseActivity.EXTRA_AGAIN, again)
+                    .putExtra(PauseActivity.EXTRA_SOFT_BLOCK, soft)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             )
         }
     }
+
+    /** A block whose other apps get a pause is on (and not unlocked with the code). */
+    fun softBlockOn(prefs: PlusPrefs, now: Long = System.currentTimeMillis()): Boolean =
+        now + prefs.clockOffset >= prefs.unlockedUntil && prefs.activeBlocks(now).any { it.schedule.pauseRest && !it.schedule.blockAll }
 
     /** Went through: the app opens freely for the grace minutes. */
     fun pass(prefs: PlusPrefs, pkg: String) {

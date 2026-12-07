@@ -22,7 +22,9 @@ data class BlockSchedule(
     val startMinute: Int = 23 * 60,
     val endMinute: Int = 7 * 60,
     val blockAll: Boolean = false,
-    val packages: Set<String> = emptySet()
+    val packages: Set<String> = emptySet(),
+    /** The apps not blocked are not free either: a pause before opening them (a soft block). */
+    val pauseRest: Boolean = false
 ) {
     val isRoutine: Boolean get() = trigger != HOURS
 

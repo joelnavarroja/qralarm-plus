@@ -1,5 +1,6 @@
 package com.sweak.qralarm.plus.routine
 
+import java.util.Calendar
 import com.sweak.qralarm.plus.mind.CelebrateActivity
 import android.app.AlarmManager
 import android.app.NotificationChannel
@@ -61,7 +62,9 @@ object RoutineEngine {
         val total: Int,
         val step: RoutineStep?,
         val endsAt: Long,
-        val canStop: Boolean
+        val canStop: Boolean,
+        /** The step waits for its time (night routine) until then; 0 = it is on now. */
+        val waitUntil: Long = 0
     )
 
     private const val RESUME_WINDOW_MS = 3 * 3_600_000L
@@ -73,8 +76,27 @@ object RoutineEngine {
         RoutineStore.decode(prefs.routineRunningJson) ?: RoutineStore.load(prefs, kind(prefs))
 
     /** A routine left running for hours (e.g. a manual step never tapped) no longer counts. */
-    fun isStale(prefs: PlusPrefs, now: Long = System.currentTimeMillis()) =
-        prefs.routineActive && now - prefs.routineStartedAt !in 0 until RESUME_WINDOW_MS
+    fun isStale(prefs: PlusPrefs, now: Long = System.currentTimeMillis()): Boolean {
+        if (!prefs.routineActive) return false
+        val wait = prefs.routineWaitUntil
+        if (wait > 0) return now - wait !in -12 * 3_600_000L until RESUME_WINDOW_MS
+        val since = maxOf(prefs.routineStartedAt, prefs.routineTouchedAt)
+        return now - since !in 0 until RESUME_WINDOW_MS
+    }
+
+    /** When a step with its own time is due: tonight (after midnight counts as tonight), or 0 if due now. */
+    private fun dueAt(step: RoutineStep, kind: RoutineKind, now: Long): Long {
+        if (kind != RoutineKind.NIGHT || step.atMinute < 0) return 0
+        val at = Calendar.getInstance().apply {
+            timeInMillis = now
+            set(Calendar.HOUR_OF_DAY, step.atMinute / 60)
+            set(Calendar.MINUTE, step.atMinute % 60)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+            if (timeInMillis < now - 12 * 3_600_000L) add(Calendar.DAY_OF_YEAR, 1)
+        }.timeInMillis
+        return if (at > now + 30_000L) at else 0
+    }
 
     fun snapshot(context: Context): Snapshot {
         val prefs = PlusPrefs(context)
@@ -88,7 +110,8 @@ object RoutineEngine {
             total = steps.size,
             step = steps.getOrNull(index),
             endsAt = prefs.routineStepEndsAt,
-            canStop = !prefs.isRoutineLockActive()
+            canStop = !prefs.isRoutineLockActive(),
+            waitUntil = prefs.routineWaitUntil
         )
     }
 
@@ -144,6 +167,12 @@ object RoutineEngine {
         val prefs = PlusPrefs(context)
         if (!prefs.routineActive) return
         val index = prefs.routineStepIndex
+        if (prefs.routineWaitUntil > 0) {
+            // A step waiting for its time: "Empezar ya".
+            if (byUser) prefs.lastUserActionAt = System.currentTimeMillis()
+            goTo(context, index, previous = null, now = true)
+            return
+        }
         val current = steps(prefs).getOrNull(index)
         if (current?.isScan == true && !scanned) {
             openScreen(context)
@@ -157,6 +186,11 @@ object RoutineEngine {
     fun onStepEnd(context: Context) {
         val prefs = PlusPrefs(context)
         if (!prefs.routineActive) return
+        if (prefs.routineWaitUntil > 0) {
+            // Its time has come.
+            goTo(context, prefs.routineStepIndex, previous = null, now = true)
+            return
+        }
         val current = steps(prefs).getOrNull(prefs.routineStepIndex)
         if (current?.isScan != true) {
             next(context, byUser = false)
@@ -197,7 +231,7 @@ object RoutineEngine {
         return true
     }
 
-    private fun goTo(context: Context, index: Int, previous: RoutineStep?) {
+    private fun goTo(context: Context, index: Int, previous: RoutineStep?, now: Boolean = false) {
         val prefs = PlusPrefs(context)
         val kind = kind(prefs)
         val steps = steps(prefs)
@@ -210,6 +244,19 @@ object RoutineEngine {
         if (previous?.mediaLink?.isNotBlank() == true) sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PAUSE)
 
         val step = steps[index]
+        prefs.routineTouchedAt = System.currentTimeMillis()
+        val due = if (now) 0L else dueAt(step, kind, System.currentTimeMillis())
+        if (due > 0) {
+            // Not yet: the step waits for its time, quietly, and comes then (screen + vibration).
+            prefs.routineStepIndex = index
+            prefs.routineStepEndsAt = due
+            prefs.routineWaitUntil = due
+            scheduleStepEnd(context, index, due)
+            showWaiting(context, step, due)
+            _version.value = System.nanoTime()
+            return
+        }
+        prefs.routineWaitUntil = 0
         val hasDeadline = step.isScan && kind == RoutineKind.MORNING && step.minutes > 0
         val endsAt = if ((step.mode == StepMode.TIMER || hasDeadline) && step.minutes > 0) {
             System.currentTimeMillis() + step.minutes * 60_000L
@@ -238,6 +285,7 @@ object RoutineEngine {
         prefs.routineActive = false
         prefs.routineLocked = false
         prefs.routineStepEndsAt = 0
+        prefs.routineWaitUntil = 0
         prefs.routineRunningJson = null
         val notificationManager = context.getSystemService(NotificationManager::class.java)
         notificationManager.cancel(NOTIFICATION_ID)
@@ -392,6 +440,27 @@ object RoutineEngine {
                 .setWhen(endsAt)
                 .setShowWhen(true)
         }
+        context.getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, builder.build())
+    }
+
+    private fun showWaiting(context: Context, step: RoutineStep, at: Long) {
+        ensureChannel(context)
+        val time = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(at))
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_qralarm)
+            .setContentTitle("A las $time: ${step.title}")
+            .setContentText("Hasta entonces, tranquilo. Te aviso a su hora.")
+            .setOngoing(true)
+            .setSilent(true)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setContentIntent(
+                PendingIntent.getActivity(
+                    context, 0, Intent(context, RoutineActivity::class.java),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            )
+            .addAction(0, "Empezar ya", receiverIntent(context, ACTION_NEXT, 1))
+            .addAction(0, context.getString(R.string.plus_routine_stop), receiverIntent(context, ACTION_STOP, 2))
         context.getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, builder.build())
     }
 

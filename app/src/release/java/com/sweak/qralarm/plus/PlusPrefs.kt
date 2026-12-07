@@ -62,6 +62,14 @@ class PlusPrefs(context: Context) {
     var routineStepIndex: Int
         get() = sp.getInt("routine_step", 0)
         set(v) = sp.edit(commit = true) { putInt("routine_step", v) }
+    /** The current step waits for its own time (night routine) until this moment; 0 = it is on. */
+    var routineWaitUntil: Long
+        get() = sp.getLong("routine_wait_until", 0)
+        set(v) = sp.edit { putLong("routine_wait_until", v) }
+    /** When the current step started (or its wait began): a routine is stale hours after this. */
+    var routineTouchedAt: Long
+        get() = sp.getLong("routine_touched_at", 0)
+        set(v) = sp.edit { putLong("routine_touched_at", v) }
     var routineStepEndsAt: Long
         get() = sp.getLong("routine_step_ends", 0)
         set(v) = sp.edit(commit = true) { putLong("routine_step_ends", v) }

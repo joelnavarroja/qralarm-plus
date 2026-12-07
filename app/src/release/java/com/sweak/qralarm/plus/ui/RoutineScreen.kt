@@ -55,6 +55,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.sweak.qralarm.plus.focus.AppBlocker
 import com.sweak.qralarm.plus.routine.NightRoutine
 import com.sweak.qralarm.plus.routine.RoutineEngine
 import com.sweak.qralarm.plus.routine.RoutineKind
@@ -252,7 +253,9 @@ private fun stepDetail(step: RoutineStep, kind: RoutineKind): String = buildList
         }
     }
     if (step.mediaLink.isNotBlank()) add("con música")
-}.joinToString(" · ")
+}.joinToString(" · ").let { detail ->
+    if (kind == RoutineKind.NIGHT && step.atMinute >= 0) "a las ${AppBlocker.minuteLabel(step.atMinute)} · $detail" else detail
+}
 
 @Composable
 private fun StepRow(
@@ -329,6 +332,8 @@ private fun StepEditor(
     }
     var link by remember { mutableStateOf(initial.mediaLink) }
     var volume by remember { mutableStateOf(initial.volumePercent.toFloat()) }
+    var atMinute by remember { mutableStateOf(initial.atMinute) }
+    var pickingTime by remember { mutableStateOf(false) }
     val modes = listOf(StepMode.TIMER to "Tiempo", StepMode.MANUAL to "Hecho", StepMode.SCAN to "Código", StepMode.PLAN to "Plan")
 
     AlertDialog(
@@ -401,6 +406,29 @@ private fun StepEditor(
                         )
                     }
                 }
+                if (kind == RoutineKind.NIGHT) {
+                    Text("Cuándo empieza", style = MaterialTheme.typography.labelLarge)
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        SegmentedButton(
+                            selected = atMinute < 0,
+                            onClick = { atMinute = -1 },
+                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                            icon = {}
+                        ) { Text("Seguido", maxLines = 1) }
+                        SegmentedButton(
+                            selected = atMinute >= 0,
+                            onClick = { pickingTime = true },
+                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                            icon = {}
+                        ) { Text(if (atMinute >= 0) "A las ${AppBlocker.minuteLabel(atMinute)}" else "A su hora", maxLines = 1) }
+                    }
+                    Text(
+                        if (atMinute >= 0) "Espera tranquilo hasta esa hora y entonces te avisa con la pantalla y vibración."
+                        else "Empieza en cuanto acabas el paso anterior.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = muted()
+                    )
+                }
                 OutlinedTextField(
                     value = instructions,
                     onValueChange = { instructions = it },
@@ -446,7 +474,8 @@ private fun StepEditor(
                             },
                             code = code,
                             mediaLink = link.trim(),
-                            volumePercent = volume.toInt()
+                            volumePercent = volume.toInt(),
+                            atMinute = if (kind == RoutineKind.NIGHT) atMinute else -1
                         )
                     )
                 }
@@ -454,4 +483,11 @@ private fun StepEditor(
         },
         dismissButton = { TextButton(colors = dialogButtonColors(), onClick = onDismiss) { Text("Cancelar") } }
     )
+    if (pickingTime) {
+        TimeDialog(
+            initialMinute = if (atMinute >= 0) atMinute else 22 * 60,
+            onDismiss = { pickingTime = false },
+            onSave = { atMinute = it; pickingTime = false }
+        )
+    }
 }

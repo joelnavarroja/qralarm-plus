@@ -102,7 +102,9 @@ private fun RoutineScreen(onClose: () -> Unit) {
     }
     val isLast = snapshot.index == snapshot.total - 1
 
-    if (step.mode == StepMode.PLAN) {
+    if (snapshot.waitUntil > 0) {
+        WaitingStep(snapshot, step, onClose = onClose, onStop = { confirmStop = true })
+    } else if (step.mode == StepMode.PLAN) {
         PlanStep(snapshot, step, isLast, onStop = { confirmStop = true })
     } else if (step.mode == StepMode.CREED) {
         CreedStep(snapshot, step, isLast, onStop = { confirmStop = true })
@@ -322,6 +324,46 @@ private fun CreedStep(snapshot: RoutineEngine.Snapshot, step: RoutineStep, isLas
             TextButton(colors = dialogButtonColors(), onClick = onStop) { Text("Parar rutina") }
         } else {
             Text("No se puede parar hasta escanear los códigos.", style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+/** A night step waiting for its time: nothing to do until then. */
+@Composable
+private fun WaitingStep(snapshot: RoutineEngine.Snapshot, step: RoutineStep, onClose: () -> Unit, onStop: () -> Unit) {
+    val context = LocalContext.current
+    val time = remember(snapshot.waitUntil) {
+        java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(snapshot.waitUntil))
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .safeDrawingPadding()
+            .padding(24.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("Paso ${snapshot.index + 1} de ${snapshot.total}", style = MaterialTheme.typography.labelLarge)
+            Spacer(Modifier.height(8.dp))
+            LinearProgressIndicator(progress = { snapshot.index.toFloat() / snapshot.total }, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(56.dp))
+            Text("A las $time", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f))
+            Spacer(Modifier.height(8.dp))
+            Text(step.title, fontSize = 40.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(16.dp))
+            Text(
+                "Hasta entonces, a tu aire. Te aviso a su hora.",
+                style = MaterialTheme.typography.titleMedium,
+                textAlign = TextAlign.Center
+            )
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Button(onClick = onClose, modifier = Modifier.fillMaxWidth().height(64.dp)) { Text("Vale", fontSize = 24.sp) }
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(onClick = { RoutineEngine.next(context) }, modifier = Modifier.fillMaxWidth()) { Text("Empezar ya") }
+            Spacer(Modifier.height(8.dp))
+            if (snapshot.canStop) TextButton(colors = dialogButtonColors(), onClick = onStop) { Text("Parar rutina") }
         }
     }
 }

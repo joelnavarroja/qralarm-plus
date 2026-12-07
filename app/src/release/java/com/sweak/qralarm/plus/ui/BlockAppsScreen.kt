@@ -388,9 +388,9 @@ private fun ScheduleEditor(
     var schedule by remember(original.id) { mutableStateOf(original) }
     val onChange: (BlockSchedule) -> Unit = { schedule = it }
     val changed = isNew || schedule != original
-    // While locked, the only change allowed is blocking more apps.
-    val onlyAdds = !isNew && schedule == original.copy(packages = schedule.packages) &&
-        schedule.packages.containsAll(original.packages)
+    // While locked, the only change allowed is blocking more apps (or pausing the rest).
+    val onlyAdds = !isNew && schedule == original.copy(packages = schedule.packages, pauseRest = schedule.pauseRest) &&
+        schedule.packages.containsAll(original.packages) && (schedule.pauseRest || !original.pauseRest)
     val canAdd = scope.locked && !schedule.blockAll && !isNew
     val problem = when {
         schedule.isRoutine -> null
@@ -482,6 +482,13 @@ private fun ScheduleEditor(
                             .ifBlank { "Ninguna todavía" } +
                             if (canAdd) ". Ahora solo puedes añadir más." else ""
                     ) { pickingApps = true }
+                    RowDivider()
+                    SwitchSetting(
+                        "El resto, con pausa",
+                        schedule.pauseRest,
+                        editable || (canAdd && !schedule.pauseRest),
+                        "Las demás apps no se bloquean, pero antes de abrirlas sale una pausa para pensarlo."
+                    ) { onChange(schedule.copy(pauseRest = it)) }
                 }
             }
         }
