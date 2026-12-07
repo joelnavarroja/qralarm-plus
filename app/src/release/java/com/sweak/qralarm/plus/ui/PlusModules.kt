@@ -10,6 +10,7 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Alarm
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Checklist
@@ -119,6 +120,26 @@ internal val plusModules: List<PlusModule> = listOf(
                 if (prefs.routineEnabled) " · empieza al apagar la alarma" else " · desactivada"
         },
         screen = { RoutineScreen(it, RoutineKind.MORNING) }
+    ),
+    PlusModule(
+        key = "creed",
+        group = ModuleGroup.DAY,
+        title = "Mi código",
+        icon = Icons.Rounded.Explore,
+        isActive = { _, prefs -> !com.sweak.qralarm.plus.mind.Creed.isEmpty(prefs) },
+        summary = { _, prefs ->
+            val creed = com.sweak.qralarm.plus.mind.Creed
+            when {
+                creed.isEmpty(prefs) -> "Principios, palabra dada y testamento anual"
+                else -> {
+                    val (m, n) = creed.readToday(prefs)
+                    val streak = creed.streak(prefs)
+                    (if (m && n) "Leído mañana y noche" else if (m) "Leído esta mañana" else if (n) "Leído esta noche" else "Sin leer hoy") +
+                        if (streak > 1) " · $streak días seguidos" else ""
+                }
+            }
+        },
+        screen = { CreedScreen(it) }
     ),
     PlusModule(
         key = "plan",

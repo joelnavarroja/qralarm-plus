@@ -1,5 +1,7 @@
 package com.sweak.qralarm.plus.plan
 
+import com.sweak.qralarm.plus.mind.Quotes
+import com.sweak.qralarm.plus.mind.Quote
 import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -416,6 +418,7 @@ object DayPlans {
                 if (tomorrow.isEmpty()) "Apunta los 3 objetivos de mañana, con su hora, y duerme sin darle vueltas."
                 else "Mañana ya tienes ${tomorrow.size} objetivo${if (tomorrow.size == 1) "" else "s"}."
             )
+            Quotes.pickIfOn(prefs, Quote.Tag.NIGHT, Quote.Tag.GROWTH, salt = 2)?.let { append("\n\n«${it.text}» — ${it.author}") }
         }
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_qralarm)

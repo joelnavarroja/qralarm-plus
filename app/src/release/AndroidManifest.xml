@@ -104,6 +104,26 @@
             android:turnScreenOn="true" />
 
         <activity
+            android:name=".plus.mind.CelebrateActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="¡Hecho!"
+            android:screenOrientation="portrait"
+            android:taskAffinity="com.sweak.qralarm.plus.celebrate"
+            android:theme="@style/Theme.Despertar"
+            android:windowSoftInputMode="adjustResize" />
+
+        <provider
+            android:name=".plus.mind.MomentsFileProvider"
+            android:authorities="${applicationId}.moments"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/plus_moments_paths" />
+        </provider>
+
+        <activity
             android:name=".plus.focus.BlockActivity"
             android:excludeFromRecents="true"
             android:exported="false"

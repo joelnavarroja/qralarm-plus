@@ -228,6 +228,25 @@ class PlusPrefs(context: Context) {
     var nightDoneDays: Set<String>
         get() = sp.getStringSet("night_done_days", null) ?: emptySet()
         set(v) = sp.edit { putStringSet("night_done_days", v) }
+
+    // Mind: quotes, "Mi código", celebrations and their moments.
+    var quotesEnabled: Boolean
+        get() = sp.getBoolean("quotes_enabled", true)
+        set(v) = sp.edit { putBoolean("quotes_enabled", v) }
+    /** Every version of "Mi código" ever saved, as JSON: nothing is overwritten. */
+    var creedJson: String?
+        get() = sp.getString("creed_json", null)
+        set(v) = sp.edit { putString("creed_json", v) }
+    /** Times "Mi código" was read or written: "yyyy-MM-dd/m" (morning) or "/n" (night). */
+    var creedDays: Set<String>
+        get() = sp.getStringSet("creed_days", null) ?: emptySet()
+        set(v) = sp.edit { putStringSet("creed_days", v) }
+    var celebrate: Boolean
+        get() = sp.getBoolean("celebrate", true)
+        set(v) = sp.edit { putBoolean("celebrate", v) }
+    var momentsJson: String?
+        get() = sp.getString("moments_json", null)
+        set(v) = sp.edit { putString("moments_json", v) }
     /** "Kalimba · 80 % · vibración", for the home screen (read from the next alarm). */
     var alarmSoundSummary: String
         get() = sp.getString("alarm_sound_summary", "") ?: ""

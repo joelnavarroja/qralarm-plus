@@ -1,5 +1,8 @@
 package com.sweak.qralarm.plus.routine
 
+import com.sweak.qralarm.plus.ui.CreedEditor
+import com.sweak.qralarm.plus.mind.CreedPart
+import com.sweak.qralarm.plus.mind.Creed
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -101,6 +104,8 @@ private fun RoutineScreen(onClose: () -> Unit) {
 
     if (step.mode == StepMode.PLAN) {
         PlanStep(snapshot, step, isLast, onStop = { confirmStop = true })
+    } else if (step.mode == StepMode.CREED) {
+        CreedStep(snapshot, step, isLast, onStop = { confirmStop = true })
     } else Column(
         modifier = Modifier
             .fillMaxSize()
@@ -263,6 +268,55 @@ private fun PlanStep(snapshot: RoutineEngine.Snapshot, step: RoutineStep, isLast
             Spacer(Modifier.height(8.dp))
             Text("Escribe al menos uno para seguir.", style = MaterialTheme.typography.bodySmall)
         }
+        Spacer(Modifier.height(8.dp))
+        if (snapshot.canStop) {
+            TextButton(colors = dialogButtonColors(), onClick = onStop) { Text("Parar rutina") }
+        } else {
+            Text("No se puede parar hasta escanear los códigos.", style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+/** "Mi código": principles, given word and this year's testament, to read and retouch. */
+@Composable
+private fun CreedStep(snapshot: RoutineEngine.Snapshot, step: RoutineStep, isLast: Boolean, onStop: () -> Unit) {
+    val context = LocalContext.current
+    val prefs = remember { PlusPrefs(context) }
+    val empty = remember { Creed.isEmpty(prefs) }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .safeDrawingPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text("Paso ${snapshot.index + 1} de ${snapshot.total}", style = MaterialTheme.typography.labelLarge)
+        Spacer(Modifier.height(8.dp))
+        LinearProgressIndicator(progress = { (snapshot.index + 1f) / snapshot.total }, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(28.dp))
+        Text(step.title, fontSize = 34.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(12.dp))
+        Text(
+            if (empty) "Escríbelo por primera vez: queda guardado para siempre, con cada versión." else step.instructions,
+            style = MaterialTheme.typography.titleMedium,
+            textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(20.dp))
+        CreedPart.entries.forEach { part ->
+            SettingsGroup(if (part == CreedPart.TESTAMENT) "${part.title} · ${Creed.year()}" else part.title) {
+                CreedEditor(part)
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+        Spacer(Modifier.height(16.dp))
+        Button(
+            onClick = {
+                Creed.markRead(prefs)
+                RoutineEngine.next(context)
+            },
+            modifier = Modifier.fillMaxWidth().height(72.dp)
+        ) { Text(if (isLast) "Terminar" else "Hecho", fontSize = 24.sp) }
         Spacer(Modifier.height(8.dp))
         if (snapshot.canStop) {
             TextButton(colors = dialogButtonColors(), onClick = onStop) { Text("Parar rutina") }

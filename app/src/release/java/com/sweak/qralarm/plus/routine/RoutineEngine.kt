@@ -1,5 +1,6 @@
 package com.sweak.qralarm.plus.routine
 
+import com.sweak.qralarm.plus.mind.CelebrateActivity
 import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -243,6 +244,11 @@ object RoutineEngine {
         if (completed) {
             if (kind == RoutineKind.MORNING) WakeLog.onRoutineDone(prefs)
             if (kind == RoutineKind.NIGHT) Wins.onNightRoutineDone(prefs)
+            CelebrateActivity.launch(
+                context,
+                if (kind == RoutineKind.NIGHT) CelebrateActivity.KIND_NIGHT else CelebrateActivity.KIND_MORNING,
+                kind.label
+            )
             vibrate(context)
             ensureChannel(context)
             notificationManager.notify(

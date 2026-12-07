@@ -18,6 +18,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
@@ -236,6 +237,7 @@ private fun stepIcon(step: RoutineStep): ImageVector = when (step.mode) {
     StepMode.MANUAL -> Icons.Rounded.TouchApp
     StepMode.SCAN -> Icons.Rounded.QrCodeScanner
     StepMode.PLAN -> Icons.Rounded.Flag
+    StepMode.CREED -> Icons.Rounded.Explore
 }
 
 private fun stepDetail(step: RoutineStep, kind: RoutineKind): String = buildList {
@@ -243,6 +245,7 @@ private fun stepDetail(step: RoutineStep, kind: RoutineKind): String = buildList
         StepMode.TIMER -> add("${step.minutes} min")
         StepMode.MANUAL -> add("hasta pulsar «Hecho»")
         StepMode.PLAN -> add(if (kind == RoutineKind.NIGHT) "objetivos de mañana" else "objetivos de hoy")
+        StepMode.CREED -> add("leer mi código")
         StepMode.SCAN -> {
             add(if (step.code.isBlank()) "escanear · falta registrar el código" else "escanear código")
             if (kind == RoutineKind.MORNING && step.minutes > 0) add("${step.minutes} min o vuelve a sonar")
@@ -364,6 +367,7 @@ private fun StepEditor(
                         } else {
                             "Escribes o repasas los 3 objetivos de hoy, cada uno con su hora si quieres."
                         }
+                        StepMode.CREED -> "Lees tus principios, tu palabra dada y tu testamento; puedes retocarlos ahí mismo."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = muted()

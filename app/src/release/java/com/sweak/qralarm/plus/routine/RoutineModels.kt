@@ -10,7 +10,7 @@ import java.util.UUID
  * writing the goals of the day plan (today's in the morning, tomorrow's at night).
  */
 @Serializable
-enum class StepMode { TIMER, MANUAL, SCAN, PLAN }
+enum class StepMode { TIMER, MANUAL, SCAN, PLAN, CREED }
 
 /** The morning routine starts when the alarm is dismissed; the night one at a set time. */
 enum class RoutineKind(val key: String, val label: String) {
@@ -91,6 +91,18 @@ object RoutineStore {
             "Repasa los 3 objetivos de hoy (o escríbelos ahora) y ponles hora."
         },
         mode = StepMode.PLAN,
+        minutes = 0
+    )
+
+    /** The step that reads (and, if wanted, rewrites) "Mi código". */
+    fun creedStep(kind: RoutineKind) = RoutineStep(
+        title = "Mi código",
+        instructions = if (kind == RoutineKind.NIGHT) {
+            "Léelo antes de dormir. ¿Has sido fiel a tu palabra hoy?"
+        } else {
+            "Léelo despacio antes de empezar: así quieres vivir hoy."
+        },
+        mode = StepMode.CREED,
         minutes = 0
     )
 

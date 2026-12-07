@@ -1,5 +1,6 @@
 package com.sweak.qralarm.plus.ui
 
+import com.sweak.qralarm.plus.mind.CelebrateActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -123,7 +124,17 @@ internal fun GoalsEditor(day: String, showDone: Boolean, onFocus: ((Goal) -> Uni
                         Checkbox(
                             checked = goal.done,
                             enabled = goal.text.isNotBlank(),
-                            onCheckedChange = { update(index, goal.copy(done = it)) }
+                            onCheckedChange = { done ->
+                                update(index, goal.copy(done = done))
+                                if (done) {
+                                    val all = goals.filter { it.text.isNotBlank() }.all { it.done }
+                                    CelebrateActivity.launch(
+                                        context,
+                                        if (all) CelebrateActivity.KIND_ALL_GOALS else CelebrateActivity.KIND_GOAL,
+                                        goal.text
+                                    )
+                                }
+                            }
                         )
                     } else {
                         Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
@@ -514,10 +525,18 @@ internal fun TodayCard(scope: ModuleScope) {
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .clickable { DayPlans.setDone(context, plan.day, goal.id, !goal.done); scope.refresh() },
+                            .clickable {
+                                DayPlans.setDone(context, plan.day, goal.id, !goal.done)
+                                if (!goal.done) CelebrateActivity.goalDone(context, plan.day, goal.text)
+                                scope.refresh()
+                            },
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Checkbox(checked = goal.done, onCheckedChange = { DayPlans.setDone(context, plan.day, goal.id, it); scope.refresh() })
+                        Checkbox(checked = goal.done, onCheckedChange = {
+                            DayPlans.setDone(context, plan.day, goal.id, it)
+                            if (it) CelebrateActivity.goalDone(context, plan.day, goal.text)
+                            scope.refresh()
+                        })
                         Text(
                             goal.text,
                             style = MaterialTheme.typography.bodyLarge.copy(

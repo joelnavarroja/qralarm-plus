@@ -1,5 +1,9 @@
 package com.sweak.qralarm.plus.focus
 
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.text.font.FontStyle
+import com.sweak.qralarm.plus.mind.Quotes
+import com.sweak.qralarm.plus.mind.Quote
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -129,6 +133,23 @@ private fun BlockScreen(blockedPackage: String?, onLeave: () -> Unit, onUnlocked
             style = MaterialTheme.typography.bodyLarge,
             textAlign = TextAlign.Center
         )
+        val quote = remember { Quotes.pickIfOn(prefs, Quote.Tag.FOCUS, Quote.Tag.MIND, Quote.Tag.GROWTH) }
+        if (quote != null) {
+            Spacer(Modifier.height(28.dp))
+            Text(
+                "«${quote.text}»",
+                style = MaterialTheme.typography.bodyMedium,
+                fontStyle = FontStyle.Italic,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.alpha(0.85f)
+            )
+            Text(
+                "— ${quote.author}",
+                style = MaterialTheme.typography.bodySmall,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.alpha(0.65f).padding(top = 4.dp)
+            )
+        }
         Spacer(Modifier.height(40.dp))
         Button(onClick = onLeave, modifier = Modifier.fillMaxWidth().height(64.dp)) {
             Text("Dejarlo", fontSize = 22.sp)

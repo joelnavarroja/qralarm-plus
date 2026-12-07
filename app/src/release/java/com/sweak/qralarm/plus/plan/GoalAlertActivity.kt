@@ -1,5 +1,9 @@
 package com.sweak.qralarm.plus.plan
 
+import androidx.compose.ui.text.font.FontStyle
+import com.sweak.qralarm.plus.mind.CelebrateActivity
+import com.sweak.qralarm.plus.mind.Quotes
+import com.sweak.qralarm.plus.mind.Quote
 import android.app.NotificationManager
 import android.content.Context
 import android.media.AudioAttributes
@@ -118,6 +122,7 @@ class GoalAlertActivity : ComponentActivity() {
                         position >= 0 -> "Objetivo ${position + 1} de ${plan.size} de hoy"
                         else -> ""
                     },
+                    quote = if (test) null else Quotes.pickIfOn(prefs, Quote.Tag.FOCUS, Quote.Tag.MORNING, salt = 1),
                     focusMinutes = prefs.focusMinutes,
                     canFocus = !test && (!Pomodoro.isRunning(prefs) || prefs.focusPhase == Pomodoro.BREAK),
                     test = test,
@@ -132,12 +137,16 @@ class GoalAlertActivity : ComponentActivity() {
                     },
                     onDone = {
                         DayPlans.setDone(this, day, goal.id, true)
-                        val left = DayPlans.get(prefs, day).written.count { !it.done }
-                        Toast.makeText(
-                            this,
-                            if (left == 0) "¡Todo hecho por hoy!" else "¡Hecho! Te quedan $left",
-                            Toast.LENGTH_SHORT
-                        ).show()
+                        if (prefs.celebrate) {
+                            CelebrateActivity.goalDone(this, day, goal.text)
+                        } else {
+                            val left = DayPlans.get(prefs, day).written.count { !it.done }
+                            Toast.makeText(
+                                this,
+                                if (left == 0) "¡Todo hecho por hoy!" else "¡Hecho! Te quedan $left",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
                         close()
                     },
                     onLater = {
@@ -180,6 +189,7 @@ class GoalAlertActivity : ComponentActivity() {
 private fun GoalAlert(
     goal: Goal,
     position: String,
+    quote: Quote?,
     focusMinutes: Int,
     canFocus: Boolean,
     test: Boolean,
@@ -224,6 +234,17 @@ private fun GoalAlert(
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = 8.dp)
         )
+        if (quote != null) {
+            Spacer(Modifier.height(28.dp))
+            Text(
+                "«${quote.text}»",
+                style = MaterialTheme.typography.bodyMedium,
+                fontStyle = FontStyle.Italic,
+                textAlign = TextAlign.Center,
+                color = muted()
+            )
+            Text("— ${quote.author}", style = MaterialTheme.typography.bodySmall, color = muted(), modifier = Modifier.padding(top = 4.dp))
+        }
         Spacer(Modifier.weight(1.3f))
 
         if (canFocus) {

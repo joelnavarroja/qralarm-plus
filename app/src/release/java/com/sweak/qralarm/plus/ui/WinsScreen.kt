@@ -245,6 +245,7 @@ internal fun WinsScreen(scope: ModuleScope) {
             }
         }
 
+        item { MomentsSection(scope) }
         item {
             SettingsGroup("Última semana") {
                 Column(Modifier.padding(16.dp)) {

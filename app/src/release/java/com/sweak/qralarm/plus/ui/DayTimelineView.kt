@@ -1,5 +1,6 @@
 package com.sweak.qralarm.plus.ui
 
+import com.sweak.qralarm.plus.mind.CelebrateActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -154,7 +155,12 @@ internal fun DayTimelineView(scope: ModuleScope, offset: Int, plan: DayPlan, onC
                     last = last,
                     onToggle = row.item.goal?.let { goal ->
                         if (offset == 0) {
-                            { DayPlans.setDone(context, DayPlans.dayKey(prefs, 0), goal.id, !goal.done); onChanged() }
+                            {
+                                val day = DayPlans.dayKey(prefs, 0)
+                                DayPlans.setDone(context, day, goal.id, !goal.done)
+                                if (!goal.done) CelebrateActivity.goalDone(context, day, goal.text)
+                                onChanged()
+                            }
                         } else null
                     }
                 )
