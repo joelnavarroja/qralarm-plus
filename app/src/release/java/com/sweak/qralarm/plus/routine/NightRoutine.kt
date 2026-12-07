@@ -12,7 +12,7 @@ import java.util.Calendar
 
 /**
  * Starts the night routine every evening: at a fixed time, or together with the bedtime
- * heads-up (counted back from the next alarm).
+ * heads-up.
  */
 object NightRoutine {
 
@@ -24,9 +24,11 @@ object NightRoutine {
         if (!prefs.nightRoutineEnabled) return 0
         val minute = prefs.nightStartMinute
         if (minute < 0) {
-            if (nextAlarmAt <= 0) return 0
-            val start = Bedtime.bedtimeFor(prefs, nextAlarmAt) - prefs.bedtimeLeadMinutes * 60_000L
-            return if (start > now) start else 0
+            // With the bedtime heads-up: the first bedtime whose heads-up is still ahead.
+            val lead = prefs.bedtimeLeadMinutes * 60_000L
+            val bedtime = Bedtime.nextBedtime(prefs, nextAlarmAt, now + lead)
+            val start = bedtime - lead
+            return if (bedtime > 0 && start > now) start else 0
         }
         val calendar = Calendar.getInstance().apply {
             timeInMillis = now
@@ -62,7 +64,7 @@ object NightRoutine {
         if (prefs.nightRoutineEnabled && free && !Upstream.isAlarmRinging(context)) {
             RoutineEngine.start(context, RoutineKind.NIGHT)
         }
-        // A fixed time repeats tomorrow; the bedtime-based start waits for the next alarm.
+        // A fixed time (or fixed bedtime) repeats tomorrow; one counted from the alarm waits for the next alarm.
         prefs.nightScheduledAt = 0
         reschedule(context, prefs.nextAlarmMillis)
     }

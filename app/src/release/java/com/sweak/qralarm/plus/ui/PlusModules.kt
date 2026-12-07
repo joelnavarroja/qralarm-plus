@@ -111,11 +111,11 @@ internal val plusModules: List<PlusModule> = listOf(
         icon = Icons.Rounded.Bedtime,
         isActive = { _, prefs -> prefs.bedtimeEnabled },
         summary = { _, prefs ->
-            val next = prefs.nextAlarmMillis
+            val summary = Bedtime.summary(prefs, prefs.nextAlarmMillis)
             when {
                 !prefs.bedtimeEnabled -> "Desactivado"
-                next > 0 -> "A la cama a las ${Bedtime.timeLabel(Bedtime.bedtimeFor(prefs, next))} · " +
-                    "dormir ${Bedtime.sleepLabel(prefs.sleepMinutes)}"
+                summary != null -> summary
+                Bedtime.isFixed(prefs) -> "Ninguna noche elegida"
                 else -> "Dormir ${Bedtime.sleepLabel(prefs.sleepMinutes)} · sin alarma próxima"
             }
         },

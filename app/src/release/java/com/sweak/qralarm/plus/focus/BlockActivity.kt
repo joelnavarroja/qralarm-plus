@@ -14,14 +14,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -32,6 +35,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sweak.qralarm.plus.ui.PlusTheme
+import com.sweak.qralarm.plus.ui.dialogButtonColors
 import kotlinx.coroutines.delay
 import com.sweak.qralarm.plus.PlusPrefs
 import com.sweak.qralarm.plus.scan.CodeScanActivity
@@ -154,6 +158,27 @@ private fun BlockScreen(blockedPackage: String?, onLeave: () -> Unit, onUnlocked
                         textAlign = TextAlign.Center
                     )
                 }
+            }
+            var lostHelp by remember { mutableStateOf(false) }
+            val endReason = remember { AppBlocker.blockEnd(prefs)?.asReason() ?: "cuando acabe el bloqueo" }
+            Spacer(Modifier.height(8.dp))
+            TextButton(onClick = { lostHelp = true }, colors = dialogButtonColors()) { Text("¿Has perdido el código?") }
+            if (lostHelp) {
+                AlertDialog(
+                    onDismissRequest = { lostHelp = false },
+                    title = { Text("Si has perdido el código") },
+                    text = {
+                        Text(
+                            "Mientras dura el bloqueo no se puede cambiar: si se pudiera, valdría cualquier código " +
+                                "que tengas a mano. ${endReason.replaceFirstChar { it.uppercase() }} las apps vuelven a " +
+                                "abrirse solas; entonces registra uno nuevo en Despertar › Bloquear apps › Código de " +
+                                "desbloqueo. Mientras tanto, el teléfono y Despertar siguen funcionando."
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { lostHelp = false }, colors = dialogButtonColors()) { Text("Entendido") }
+                    }
+                )
             }
         }
     }

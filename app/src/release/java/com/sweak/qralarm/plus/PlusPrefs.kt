@@ -212,6 +212,23 @@ class PlusPrefs(context: Context) {
     var bedtimeScheduledFor: Long
         get() = sp.getLong("bedtime_for", 0)
         set(v) = sp.edit { putLong("bedtime_for", v) }
+    /** "alarm": counted back from the next alarm; "fixed": a time for each night of the week. */
+    var bedtimeMode: String
+        get() = sp.getString("bedtime_mode", "alarm") ?: "alarm"
+        set(v) = sp.edit { putString("bedtime_mode", v) }
+    /** Minutes it takes to fall asleep, added in front of the hours of sleep. */
+    var fallAsleepMinutes: Int
+        get() = sp.getInt("fall_asleep_min", 15)
+        set(v) = sp.edit { putInt("fall_asleep_min", v) }
+    /** Fixed bedtime of each night, Monday first (minutes of the day; before 06:00 is after midnight). */
+    var bedtimeDayMinutes: List<Int>
+        get() = sp.getString("bedtime_days_min", null)?.split(',')?.mapNotNull { it.toIntOrNull() }
+            ?.takeIf { it.size == 7 } ?: List(7) { 23 * 60 }
+        set(v) = sp.edit { putString("bedtime_days_min", v.joinToString(",")) }
+    /** Nights with a fixed bedtime: Monday = bit 0 … Sunday = bit 6. */
+    var bedtimeDaysMask: Int
+        get() = sp.getInt("bedtime_days_mask", 0b1111111)
+        set(v) = sp.edit { putInt("bedtime_days_mask", v) }
 
     // Mornings log
     var wakeLogJson: String?

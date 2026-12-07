@@ -50,6 +50,10 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.SwitchColors
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -203,6 +207,42 @@ internal fun plusSwitchColors(): SwitchColors {
     )
 }
 
+/** A value changed with − and +, so any value fits (not only a few fixed ones). */
+@Composable
+internal fun StepperSetting(
+    title: String,
+    value: String,
+    enabled: Boolean = true,
+    description: String? = null,
+    canDecrease: Boolean = true,
+    canIncrease: Boolean = true,
+    onDecrease: () -> Unit,
+    onIncrease: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        TitleAndDescription(title, description, enabled, Modifier.weight(1f))
+        IconButton(onClick = onDecrease, enabled = enabled && canDecrease) {
+            Icon(Icons.Rounded.Remove, contentDescription = "Menos")
+        }
+        Text(
+            value,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center,
+            color = if (enabled) LocalContentColor.current else muted(),
+            modifier = Modifier.widthIn(min = 64.dp)
+        )
+        IconButton(onClick = onIncrease, enabled = enabled && canIncrease) {
+            Icon(Icons.Rounded.Add, contentDescription = "Más")
+        }
+    }
+}
+
 /** A setting with a few fixed values, shown as chips. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -268,6 +308,8 @@ internal fun ActionSetting(
     action: String,
     ok: Boolean?,
     enabled: Boolean = true,
+    /** The quiet button's label once done ("Revisar", "Cambiar"…). */
+    doneAction: String = "Revisar",
     onAction: () -> Unit
 ) {
     Row(
@@ -289,7 +331,7 @@ internal fun ActionSetting(
         Spacer(Modifier.width(8.dp))
         if (ok == true) {
             // Already done: a quiet button, so the pending ones stand out.
-            OutlinedButton(onClick = onAction, enabled = enabled) { Text("Revisar") }
+            OutlinedButton(onClick = onAction, enabled = enabled) { Text(doneAction) }
         } else {
             val (container, content) = plusAccent()
             Button(

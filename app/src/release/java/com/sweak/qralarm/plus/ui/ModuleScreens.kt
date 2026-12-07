@@ -13,6 +13,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.sweak.qralarm.plus.focus.AppBlocker
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.Switch
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.clickable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -106,27 +113,40 @@ internal fun WakeCheckScreen(scope: ModuleScope) {
 @Composable
 internal fun BedtimeScreen(scope: ModuleScope) {
     val prefs = scope.prefs
+    val on = prefs.bedtimeEnabled
+    val fixed = Bedtime.isFixed(prefs)
+    // The night whose time is being picked (0 = Monday … 6 = Sunday), or 7 for every night.
+    var pickingNight by remember { mutableStateOf<Int?>(null) }
     fun changed() {
         Bedtime.reschedule(scope.context, prefs.nextAlarmMillis)
         NightRoutine.reschedule(scope.context, prefs.nextAlarmMillis)
         scope.refresh()
     }
     PlusScreenScaffold("Hora de dormir", scope.back) {
+        val now = System.currentTimeMillis()
         val next = prefs.nextAlarmMillis
-        if (prefs.bedtimeEnabled && next > 0) {
+        val bedtime = Bedtime.nextBedtime(prefs, next, now)
+        if (on && bedtime > 0) {
             item {
                 SettingsGroup {
                     Column(Modifier.padding(16.dp)) {
-                        Text("Esta noche, a la cama a las", style = MaterialTheme.typography.bodyMedium, color = muted())
+                        val tonight = bedtime - now < 20 * 3_600_000L
                         Text(
-                            Bedtime.timeLabel(Bedtime.bedtimeFor(prefs, next)),
-                            style = MaterialTheme.typography.displaySmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            "Alarma a las ${Bedtime.timeLabel(next)} · ${Bedtime.sleepLabel(prefs.sleepMinutes)} de sueño",
+                            if (tonight) {
+                                val hour = java.util.Calendar.getInstance().apply { timeInMillis = bedtime }
+                                    .get(java.util.Calendar.HOUR_OF_DAY)
+                                if (hour in 6..17) "Hoy, a la cama a las" else "Esta noche, a la cama a las"
+                            } else "Próxima vez, a la cama ${Bedtime.whenLabel(bedtime, now).substringBefore(" a las")}",
                             style = MaterialTheme.typography.bodyMedium,
                             color = muted()
+                        )
+                        Text(Bedtime.timeLabel(bedtime), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+                        val sleep = Bedtime.sleepUntilAlarm(prefs, bedtime, next)
+                        Text(
+                            if (sleep != null) "Alarma a las ${Bedtime.timeLabel(next)} · dormirás ${Bedtime.sleepLabel(sleep)}"
+                            else "Sin alarma esa mañana",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (sleep != null && sleep < 6 * 60) ErrorText else muted()
                         )
                     }
                 }
@@ -134,28 +154,146 @@ internal fun BedtimeScreen(scope: ModuleScope) {
         }
         item {
             SettingsGroup {
-                SwitchSetting("Avisarme para ir a la cama", prefs.bedtimeEnabled) {
-                    prefs.bedtimeEnabled = it; changed()
-                }
-                RowDivider()
-                ChoiceSetting(
-                    "Horas de sueño",
-                    listOf(420, 450, 480, 510),
-                    prefs.sleepMinutes,
-                    { Bedtime.sleepLabel(it) },
-                    prefs.bedtimeEnabled
-                ) { prefs.sleepMinutes = it; changed() }
-                RowDivider()
-                ChoiceSetting(
-                    "Primer aviso",
-                    listOf(0, 15, 30, 45, 60),
-                    prefs.bedtimeLeadMinutes,
-                    { if (it == 0) "A la hora" else "$it min antes" },
-                    prefs.bedtimeEnabled
-                ) { prefs.bedtimeLeadMinutes = it; changed() }
+                SwitchSetting(
+                    "Avisarme para ir a la cama",
+                    on,
+                    description = "Un aviso un rato antes y otro a la hora."
+                ) { prefs.bedtimeEnabled = it; changed() }
             }
         }
-        item { Note("Se cuenta hacia atrás desde tu próxima alarma, con 15 min para dormirte.") }
+        item {
+            SettingsGroup("Cuándo") {
+                ChoiceSetting(
+                    "La hora de ir a la cama",
+                    listOf(Bedtime.MODE_ALARM, Bedtime.MODE_FIXED),
+                    prefs.bedtimeMode,
+                    { if (it == Bedtime.MODE_FIXED) "Fija para cada noche" else "Según la alarma" },
+                    on,
+                    if (fixed) "Una hora para cada noche de la semana, haya alarma o no."
+                    else "Cuenta hacia atrás desde la próxima alarma: si la cambias, cambia sola."
+                ) { prefs.bedtimeMode = it; changed() }
+                RowDivider()
+                if (!fixed) {
+                    StepperSetting(
+                        "Horas de sueño",
+                        Bedtime.sleepLabel(prefs.sleepMinutes),
+                        on,
+                        "Desde que te duermes hasta la alarma.",
+                        canDecrease = prefs.sleepMinutes > 4 * 60,
+                        canIncrease = prefs.sleepMinutes < 11 * 60,
+                        onDecrease = { prefs.sleepMinutes -= 15; changed() },
+                        onIncrease = { prefs.sleepMinutes += 15; changed() }
+                    )
+                } else {
+                    Text(
+                        "La noche del…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = muted(),
+                        modifier = Modifier.padding(start = 16.dp, top = 12.dp)
+                    )
+                    val minutes = prefs.bedtimeDayMinutes
+                    val mask = prefs.bedtimeDaysMask
+                    Bedtime.DAY_NAMES.forEachIndexed { index, name ->
+                        BedtimeNightRow(
+                            name = name,
+                            minute = minutes[index],
+                            active = mask and (1 shl index) != 0,
+                            enabled = on,
+                            onPickTime = { pickingNight = index },
+                            onToggle = { active ->
+                                prefs.bedtimeDaysMask = if (active) mask or (1 shl index) else mask and (1 shl index).inv()
+                                changed()
+                            }
+                        )
+                    }
+                    RowDivider()
+                    ValueSetting("Misma hora todas las noches", "Elegir", on) { pickingNight = 7 }
+                }
+            }
+        }
+        item {
+            SettingsGroup("Avisos") {
+                StepperSetting(
+                    "Primer aviso",
+                    if (prefs.bedtimeLeadMinutes == 0) "Ninguno" else "${prefs.bedtimeLeadMinutes} min antes",
+                    on,
+                    "Para bajar la luz y dejar las pantallas.",
+                    canDecrease = prefs.bedtimeLeadMinutes > 0,
+                    canIncrease = prefs.bedtimeLeadMinutes < 120,
+                    onDecrease = { prefs.bedtimeLeadMinutes = (prefs.bedtimeLeadMinutes - 5).coerceAtLeast(0); changed() },
+                    onIncrease = { prefs.bedtimeLeadMinutes = (prefs.bedtimeLeadMinutes + 5).coerceAtMost(120); changed() }
+                )
+                RowDivider()
+                StepperSetting(
+                    "Tiempo para dormirte",
+                    "${prefs.fallAsleepMinutes} min",
+                    on,
+                    if (fixed) "Se descuenta al calcular cuánto dormirás." else "Se suma a las horas de sueño.",
+                    canDecrease = prefs.fallAsleepMinutes > 0,
+                    canIncrease = prefs.fallAsleepMinutes < 60,
+                    onDecrease = { prefs.fallAsleepMinutes = (prefs.fallAsleepMinutes - 5).coerceAtLeast(0); changed() },
+                    onIncrease = { prefs.fallAsleepMinutes = (prefs.fallAsleepMinutes + 5).coerceAtMost(60); changed() }
+                )
+            }
+        }
+        item {
+            Note(
+                if (fixed) "Una hora antes de las 06:00 cuenta como madrugada: «viernes 00:30» es la noche del viernes al sábado."
+                else "Las noches sin alarma no hay aviso. Para tenerlo siempre, elige «Fija para cada noche»."
+            )
+        }
+    }
+
+    pickingNight?.let { night ->
+        val minutes = prefs.bedtimeDayMinutes
+        TimeDialog(
+            initialMinute = if (night == 7) minutes.first() else minutes[night],
+            onDismiss = { pickingNight = null },
+            onSave = { minute ->
+                if (night == 7) {
+                    prefs.bedtimeDayMinutes = List(7) { minute }
+                } else {
+                    prefs.bedtimeDayMinutes = minutes.toMutableList().also { it[night] = minute }
+                    prefs.bedtimeDaysMask = prefs.bedtimeDaysMask or (1 shl night)
+                }
+                pickingNight = null
+                changed()
+            }
+        )
+    }
+}
+
+/** One night of the week: its bedtime (tap to change) and whether it has a reminder. */
+@Composable
+private fun BedtimeNightRow(
+    name: String,
+    minute: Int,
+    active: Boolean,
+    enabled: Boolean,
+    onPickTime: () -> Unit,
+    onToggle: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled, onClick = onPickTime)
+            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(name, style = MaterialTheme.typography.bodyLarge, color = if (enabled && active) LocalContentColor.current else muted())
+            if (active && minute < Bedtime.AFTER_MIDNIGHT_UNTIL) {
+                Text("De madrugada", style = MaterialTheme.typography.bodySmall, color = muted())
+            }
+        }
+        Text(
+            if (active) AppBlocker.minuteLabel(minute) else "Sin aviso",
+            style = if (active) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (active) LocalContentColor.current else muted()
+        )
+        Spacer(Modifier.width(12.dp))
+        Switch(checked = active, onCheckedChange = onToggle, enabled = enabled, colors = plusSwitchColors())
     }
 }
 

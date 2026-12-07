@@ -276,13 +276,8 @@ private fun NextAlarmCard(scope: ModuleScope) {
                         modifier = Modifier.padding(bottom = 10.dp)
                     )
                 }
-                if (prefs.bedtimeEnabled) {
-                    InfoLine(
-                        Icons.Rounded.Bedtime,
-                        "A la cama a las ${Bedtime.timeLabel(Bedtime.bedtimeFor(prefs, next))} · " +
-                            "dormir ${Bedtime.sleepLabel(prefs.sleepMinutes)}"
-                    )
-                }
+                val bedtime = if (prefs.bedtimeEnabled) Bedtime.summary(prefs, next) else null
+                if (bedtime != null) InfoLine(Icons.Rounded.Bedtime, bedtime)
                 if (prefs.protectApp && prefs.protectHoursBefore > 0) {
                     InfoLine(
                         Icons.Rounded.Shield,

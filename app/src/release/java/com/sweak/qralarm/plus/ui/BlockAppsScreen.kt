@@ -66,6 +66,7 @@ internal fun BlockAppsScreen(scope: ModuleScope) {
     var editingIsNew by remember { mutableStateOf(false) }
     var choosingTemplate by remember { mutableStateOf(false) }
     var confirmStart by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
+    var changingCode by remember { mutableStateOf(false) }
     val registerCode = rememberLauncherForActivityResult(CodeScanActivity.Contract()) { code ->
         if (code != null) {
             prefs.unlockCode = code
@@ -165,12 +166,19 @@ internal fun BlockAppsScreen(scope: ModuleScope) {
             SettingsGroup("Desbloqueo") {
                 ActionSetting(
                     title = "Código de desbloqueo",
-                    description = if (hasCode) "Guardado. Escanéalo para usar las apps un rato."
-                    else "Cualquier QR o código de barras. Mejor uno que esté lejos de la cama.",
-                    action = if (hasCode) "Cambiar" else "Registrar",
+                    description = when {
+                        !hasCode -> "Cualquier QR o código de barras. Mejor uno que esté lejos de la cama."
+                        scope.locked -> "Guardado. Durante un bloqueo no se puede cambiar: así no vale cualquier código que tengas a mano."
+                        else -> "Guardado. Si lo pierdes, cámbialo aquí fuera de las horas de bloqueo: el anterior deja de valer."
+                    },
+                    action = "Registrar",
                     ok = hasCode,
-                    enabled = editable
-                ) { registerCode.launch(null to "Escanea el código que usarás para desbloquear") }
+                    enabled = editable,
+                    doneAction = "Cambiar"
+                ) {
+                    if (hasCode) changingCode = true
+                    else registerCode.launch(null to "Escanea el código que usarás para desbloquear")
+                }
                 RowDivider()
                 ChoiceSetting(
                     "Al escanearlo, usarlas durante",
@@ -222,6 +230,27 @@ internal fun BlockAppsScreen(scope: ModuleScope) {
         )
     }
     confirmStart?.let { (message, apply) -> StartNowDialog(message, { confirmStart = null }) { confirmStart = null; apply() } }
+    if (changingCode) {
+        AlertDialog(
+            onDismissRequest = { changingCode = false },
+            title = { Text("Cambiar el código") },
+            text = {
+                Text(
+                    "Escanea el código nuevo: en cuanto se guarde, el anterior deja de valer. " +
+                        "Elige uno que esté lejos de la cama (pegado en la cocina, en la entrada…): " +
+                        "si lo tienes a mano, desbloquear es demasiado fácil. " +
+                        "Durante un bloqueo no se puede cambiar."
+                )
+            },
+            confirmButton = {
+                TextButton(colors = dialogButtonColors(), onClick = {
+                    changingCode = false
+                    registerCode.launch(null to "Escanea el código nuevo de desbloqueo")
+                }) { Text("Escanear el nuevo") }
+            },
+            dismissButton = { TextButton(colors = dialogButtonColors(), onClick = { changingCode = false }) { Text("Cancelar") } }
+        )
+    }
 }
 
 @Composable

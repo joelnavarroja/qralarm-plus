@@ -10,75 +10,136 @@ import android.content.Intent
 import androidx.core.app.NotificationCompat
 import com.sweak.qralarm.R
 import com.sweak.qralarm.plus.PlusPrefs
+import com.sweak.qralarm.plus.focus.BlockSchedule
 import com.sweak.qralarm.plus.ui.PlusActivity
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
 /**
- * Bedtime reminder: counts back the chosen hours of sleep from the next alarm and reminds the
- * user a little before it is time for bed, and again at bedtime.
+ * Bedtime reminder: counts back the chosen hours of sleep from the next alarm, or uses a fixed
+ * time for each night of the week, and reminds the user a little before bedtime and at bedtime.
  */
 object Bedtime {
 
     const val ACTION_REMIND = "com.sweak.qralarm.plus.BEDTIME"
     private const val EXTRA_AT_BEDTIME = "at_bedtime"
-    private const val EXTRA_ALARM_AT = "alarm_at"
+    private const val EXTRA_BEDTIME_AT = "bedtime_at"
 
     private const val CHANNEL_ID = "despertar_bedtime"
     private const val NOTIFICATION_ID = 7_900
     private const val RC_HEADS_UP = 7_901
     private const val RC_BEDTIME = 7_902
 
-    /** Minutes it usually takes to fall asleep, added in front of the hours of sleep. */
-    private const val FALL_ASLEEP_MINUTES = 15
+    const val MODE_ALARM = "alarm"
+    const val MODE_FIXED = "fixed"
+
+    /** Fixed bedtimes before this minute of the day are after midnight: "Friday 00:30" is early Saturday. */
+    const val AFTER_MIDNIGHT_UNTIL = 6 * 60
+
+    val DAY_NAMES = listOf("Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo")
+
+    fun isFixed(prefs: PlusPrefs) = prefs.bedtimeMode == MODE_FIXED
 
     fun bedtimeFor(prefs: PlusPrefs, alarmAt: Long): Long =
-        alarmAt - (prefs.sleepMinutes + FALL_ASLEEP_MINUTES) * 60_000L
+        alarmAt - (prefs.sleepMinutes + prefs.fallAsleepMinutes) * 60_000L
 
-    /** Sets the two reminders for [nextAlarmAt] (0 = no alarm), replacing earlier ones. */
+    /**
+     * The coming bedtime, or 0: counted back from [nextAlarmAt], or the first fixed bedtime
+     * after [after].
+     */
+    fun nextBedtime(prefs: PlusPrefs, nextAlarmAt: Long, after: Long = System.currentTimeMillis()): Long {
+        if (!isFixed(prefs)) return if (nextAlarmAt > 0) bedtimeFor(prefs, nextAlarmAt) else 0
+        val minutes = prefs.bedtimeDayMinutes
+        val mask = prefs.bedtimeDaysMask
+        var best = 0L
+        for (offset in -1..7) { // from yesterday: its bedtime may be after midnight
+            val night = Calendar.getInstance().apply {
+                timeInMillis = after
+                add(Calendar.DAY_OF_YEAR, offset)
+            }
+            val index = BlockSchedule.dayIndex(night)
+            if (mask and (1 shl index) == 0) continue
+            val minute = minutes[index]
+            night.set(Calendar.HOUR_OF_DAY, minute / 60)
+            night.set(Calendar.MINUTE, minute % 60)
+            night.set(Calendar.SECOND, 0)
+            night.set(Calendar.MILLISECOND, 0)
+            if (minute < AFTER_MIDNIGHT_UNTIL) night.add(Calendar.DAY_OF_YEAR, 1)
+            val at = night.timeInMillis
+            if (at > after && (best == 0L || at < best)) best = at
+        }
+        return best
+    }
+
+    /** Minutes asleep between [bedtime] and the alarm, or null if the alarm is not that night. */
+    fun sleepUntilAlarm(prefs: PlusPrefs, bedtime: Long, alarmAt: Long): Int? {
+        if (bedtime <= 0 || alarmAt <= bedtime || alarmAt - bedtime > 16 * 3_600_000L) return null
+        return ((alarmAt - bedtime) / 60_000L).toInt() - prefs.fallAsleepMinutes
+    }
+
+    /** "A la cama a las 23:15 · dormir 7 h 30 min", or null without a coming bedtime. */
+    fun summary(prefs: PlusPrefs, nextAlarmAt: Long, now: Long = System.currentTimeMillis()): String? {
+        val bedtime = nextBedtime(prefs, nextAlarmAt, now)
+        if (bedtime <= 0) return null
+        val sleep = sleepUntilAlarm(prefs, bedtime, nextAlarmAt)
+        return "A la cama ${whenLabel(bedtime, now)}" + (sleep?.let { " · dormir ${sleepLabel(it)}" } ?: "")
+    }
+
+    /** "a las 23:15" for tonight, "el martes a las 23:15" further ahead. */
+    fun whenLabel(at: Long, now: Long = System.currentTimeMillis()): String {
+        if (at - now < 20 * 3_600_000L) return "a las ${timeLabel(at)}"
+        val calendar = Calendar.getInstance().apply { timeInMillis = at }
+        // A bedtime after midnight belongs to the night before.
+        if (calendar.get(Calendar.HOUR_OF_DAY) * 60 < AFTER_MIDNIGHT_UNTIL) calendar.add(Calendar.DAY_OF_YEAR, -1)
+        return "el ${DAY_NAMES[BlockSchedule.dayIndex(calendar)].lowercase()} a las ${timeLabel(at)}"
+    }
+
+    /** Sets the two reminders for the coming bedtime, replacing earlier ones. */
     fun reschedule(context: Context, nextAlarmAt: Long) {
         val prefs = PlusPrefs(context)
         prefs.bedtimeScheduledFor = nextAlarmAt
         cancel(context)
-        if (!prefs.bedtimeEnabled || nextAlarmAt <= 0) return
+        if (!prefs.bedtimeEnabled) return
         val now = System.currentTimeMillis()
-        val bedtime = bedtimeFor(prefs, nextAlarmAt)
+        val bedtime = nextBedtime(prefs, nextAlarmAt, now)
+        if (bedtime <= now) return
         val headsUp = bedtime - prefs.bedtimeLeadMinutes * 60_000L
         if (prefs.bedtimeLeadMinutes > 0 && headsUp > now) {
-            set(context, RC_HEADS_UP, headsUp, atBedtime = false, alarmAt = nextAlarmAt)
+            set(context, RC_HEADS_UP, headsUp, atBedtime = false, bedtimeAt = bedtime)
         }
-        if (bedtime > now) set(context, RC_BEDTIME, bedtime, atBedtime = true, alarmAt = nextAlarmAt)
+        set(context, RC_BEDTIME, bedtime, atBedtime = true, bedtimeAt = bedtime)
     }
 
-    private fun intent(context: Context, requestCode: Int, atBedtime: Boolean, alarmAt: Long): PendingIntent =
+    private fun intent(context: Context, requestCode: Int, atBedtime: Boolean, bedtimeAt: Long): PendingIntent =
         PendingIntent.getBroadcast(
             context,
             requestCode,
             Intent(context, BedtimeReceiver::class.java)
                 .setAction(ACTION_REMIND)
                 .putExtra(EXTRA_AT_BEDTIME, atBedtime)
-                .putExtra(EXTRA_ALARM_AT, alarmAt),
+                .putExtra(EXTRA_BEDTIME_AT, bedtimeAt),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-    private fun set(context: Context, requestCode: Int, at: Long, atBedtime: Boolean, alarmAt: Long) {
+    private fun set(context: Context, requestCode: Int, at: Long, atBedtime: Boolean, bedtimeAt: Long) {
         context.getSystemService(AlarmManager::class.java).setExactAndAllowWhileIdle(
             AlarmManager.RTC_WAKEUP,
             at,
-            intent(context, requestCode, atBedtime, alarmAt)
+            intent(context, requestCode, atBedtime, bedtimeAt)
         )
     }
 
     private fun cancel(context: Context) {
         val alarmManager = context.getSystemService(AlarmManager::class.java)
-        alarmManager.cancel(intent(context, RC_HEADS_UP, atBedtime = false, alarmAt = 0))
-        alarmManager.cancel(intent(context, RC_BEDTIME, atBedtime = true, alarmAt = 0))
+        alarmManager.cancel(intent(context, RC_HEADS_UP, atBedtime = false, bedtimeAt = 0))
+        alarmManager.cancel(intent(context, RC_BEDTIME, atBedtime = true, bedtimeAt = 0))
     }
 
     fun sleepLabel(minutes: Int): String {
-        val h = minutes / 60
-        val m = minutes % 60
+        val h = minutes.coerceAtLeast(0) / 60
+        val m = minutes.coerceAtLeast(0) % 60
         return if (m == 0) "$h h" else "$h h $m min"
     }
 
@@ -87,18 +148,24 @@ object Bedtime {
     internal fun remind(context: Context, intent: Intent) {
         val prefs = PlusPrefs(context)
         if (!prefs.bedtimeEnabled) return
-        val alarmAt = intent.getLongExtra(EXTRA_ALARM_AT, 0)
-        // The alarm may have moved since the reminder was set:
-        if (alarmAt <= 0 || alarmAt != prefs.nextAlarmMillis) return
+        val bedtime = intent.getLongExtra(EXTRA_BEDTIME_AT, 0)
         val atBedtime = intent.getBooleanExtra(EXTRA_AT_BEDTIME, false)
-        val bedtime = bedtimeFor(prefs, alarmAt)
-        val sleep = sleepLabel(prefs.sleepMinutes)
+        val now = System.currentTimeMillis()
+        // A fixed bedtime: set tomorrow's reminders now that tonight's is done.
+        if (atBedtime && isFixed(prefs)) reschedule(context, prefs.nextAlarmMillis)
+        // The alarm or the bedtimes may have changed since the reminder was set:
+        val alarmAt = prefs.nextAlarmMillis
+        val expected = nextBedtime(prefs, alarmAt, now - 5 * 60_000L)
+        if (bedtime <= 0 || kotlin.math.abs(expected - bedtime) > 60_000L) return
+        val sleep = sleepUntilAlarm(prefs, bedtime, alarmAt)?.let { sleepLabel(it) }
 
         val title = if (atBedtime) "Hora de dormir" else "En ${prefs.bedtimeLeadMinutes} min, a la cama"
         val text = if (atBedtime) {
-            "Luz apagada ya para dormir $sleep antes de la alarma de las ${timeLabel(alarmAt)}."
+            if (sleep != null) "Luz apagada ya para dormir $sleep antes de la alarma de las ${timeLabel(alarmAt)}."
+            else "Luz apagada ya: mañana lo agradecerás."
         } else {
-            "A las ${timeLabel(bedtime)} en la cama para dormir $sleep. Baja la luz y deja las pantallas."
+            "A las ${timeLabel(bedtime)} en la cama" + (sleep?.let { " para dormir $it" } ?: "") +
+                ". Baja la luz y deja las pantallas."
         }
 
         val notificationManager = context.getSystemService(NotificationManager::class.java)
