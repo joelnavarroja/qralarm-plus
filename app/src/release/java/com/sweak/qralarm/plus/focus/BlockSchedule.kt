@@ -1,0 +1,146 @@
+package com.sweak.qralarm.plus.focus
+
+import com.sweak.qralarm.plus.PlusPrefs
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import java.util.Calendar
+import java.util.UUID
+
+/**
+ * One blocking period, like an alarm: set hours on chosen days, or while a routine runs; each
+ * blocks its own apps (or the whole phone).
+ */
+@Serializable
+data class BlockSchedule(
+    val id: String = UUID.randomUUID().toString(),
+    val name: String = "Bloqueo",
+    val enabled: Boolean = true,
+    /** [HOURS], or the key of the routine it lasts for ("morning", "night"). */
+    val trigger: String = HOURS,
+    /** Days it starts on: Monday = bit 0 … Sunday = bit 6. */
+    val days: Int = ALL_DAYS,
+    val startMinute: Int = 23 * 60,
+    val endMinute: Int = 7 * 60,
+    val blockAll: Boolean = false,
+    val packages: Set<String> = emptySet()
+) {
+    val isRoutine: Boolean get() = trigger != HOURS
+
+    fun hasDay(index: Int) = days and (1 shl index) != 0
+
+    companion object {
+        const val HOURS = "hours"
+        const val MORNING = "morning"
+        const val NIGHT = "night"
+        const val ALL_DAYS = 0b1111111
+        const val WEEKDAYS = 0b0011111
+        const val WEEKEND = 0b1100000
+        val DAY_LETTERS = listOf("L", "M", "X", "J", "V", "S", "D")
+        private val DAY_NAMES = listOf("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
+
+        /** Monday = 0 … Sunday = 6. */
+        fun dayIndex(calendar: Calendar) = (calendar.get(Calendar.DAY_OF_WEEK) + 5) % 7
+
+        fun daysLabel(days: Int): String = when (days) {
+            ALL_DAYS -> "Todos los días"
+            WEEKDAYS -> "De lunes a viernes"
+            WEEKEND -> "Fines de semana"
+            0 -> "Ningún día"
+            else -> {
+                val chosen = (0..6).filter { days and (1 shl it) != 0 }
+                if (chosen.size == 1) "Solo los ${DAY_NAMES[chosen[0]]}" else chosen.joinToString(" ") { DAY_LETTERS[it] }
+            }
+        }
+    }
+}
+
+/** A block in force: since when, and until when (null: until its routine ends). Trusted millis. */
+class BlockPeriod(val schedule: BlockSchedule, val start: Long, val end: Long?)
+
+object BlockSchedules {
+
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+    /** Routines that run longer than this no longer block (a routine left running by mistake). */
+    private const val ROUTINE_LIMIT_MS = 3 * 3_600_000L
+
+    fun encode(list: List<BlockSchedule>): String = json.encodeToString(list)
+
+    fun decode(raw: String?): List<BlockSchedule>? = try {
+        raw?.let { json.decodeFromString<List<BlockSchedule>>(it) }
+    } catch (_: Throwable) {
+        null
+    }
+
+    /** The block [schedule] puts in force at [now] (the phone's clock), or null. */
+    fun periodAt(schedule: BlockSchedule, prefs: PlusPrefs, now: Long): BlockPeriod? {
+        if (!schedule.enabled) return null
+        if (schedule.isRoutine) {
+            val running = prefs.routineActive && prefs.routineKind == schedule.trigger &&
+                now - prefs.routineStartedAt in 0 until ROUTINE_LIMIT_MS
+            return if (running) BlockPeriod(schedule, prefs.routineStartedAt + prefs.clockOffset, null) else null
+        }
+        val start = schedule.startMinute
+        val end = schedule.endMinute
+        if (start == end || schedule.days == 0) return null
+        val today = Calendar.getInstance().apply { timeInMillis = now + prefs.clockOffset }
+        val minute = today.get(Calendar.HOUR_OF_DAY) * 60 + today.get(Calendar.MINUTE)
+        val day = BlockSchedule.dayIndex(today)
+        return when {
+            start < end && schedule.hasDay(day) && minute in start until end ->
+                BlockPeriod(schedule, at(today, 0, start), at(today, 0, end))
+            start > end && schedule.hasDay(day) && minute >= start ->
+                BlockPeriod(schedule, at(today, 0, start), at(today, 1, end))
+            // Past midnight: the block that started yesterday evening.
+            start > end && schedule.hasDay((day + 6) % 7) && minute < end ->
+                BlockPeriod(schedule, at(today, -1, start), at(today, 0, end))
+            else -> null
+        }
+    }
+
+    private fun at(base: Calendar, dayShift: Int, minuteOfDay: Int): Long =
+        (base.clone() as Calendar).apply {
+            add(Calendar.DAY_OF_YEAR, dayShift)
+            set(Calendar.HOUR_OF_DAY, minuteOfDay / 60)
+            set(Calendar.MINUTE, minuteOfDay % 60)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+    fun whenLabel(s: BlockSchedule): String = when (s.trigger) {
+        BlockSchedule.MORNING -> "Rutina de mañana"
+        BlockSchedule.NIGHT -> "Rutina de noche"
+        else -> "${AppBlocker.minuteLabel(s.startMinute)} – ${AppBlocker.minuteLabel(s.endMinute)}"
+    }
+
+    fun whatLabel(s: BlockSchedule): String = when {
+        s.blockAll -> "todo el móvil"
+        s.packages.isEmpty() -> "ninguna app elegida"
+        s.packages.size == 1 -> "1 app"
+        else -> "${s.packages.size} apps"
+    }
+
+    /** "Noche · De lunes a viernes · 3 apps", for lists (the name only if it adds something). */
+    fun summary(s: BlockSchedule): String =
+        listOfNotNull(
+            s.name.takeIf { it != whenLabel(s) },
+            if (s.isRoutine) "mientras la haces" else BlockSchedule.daysLabel(s.days),
+            whatLabel(s)
+        ).joinToString(" · ")
+
+    /** Ready-made periods to start from. */
+    fun templates(apps: Set<String>): List<Pair<BlockSchedule, String>> = listOf(
+        BlockSchedule(name = "Noche", startMinute = 23 * 60, endMinute = 7 * 60, packages = apps) to
+            "23:00 – 07:00, todos los días",
+        BlockSchedule(
+            name = "Trabajo o estudio", days = BlockSchedule.WEEKDAYS,
+            startMinute = 9 * 60, endMinute = 14 * 60, packages = apps
+        ) to "09:00 – 14:00, de lunes a viernes",
+        BlockSchedule(name = "Rutina de mañana", trigger = BlockSchedule.MORNING, packages = apps) to
+            "Mientras haces la rutina de mañana",
+        BlockSchedule(name = "Rutina de noche", trigger = BlockSchedule.NIGHT, packages = apps) to
+            "Mientras haces la rutina de noche",
+        BlockSchedule(name = "Otro horario", startMinute = 16 * 60, endMinute = 18 * 60, packages = apps) to
+            "Elige tú horas y días"
+    )
+}

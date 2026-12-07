@@ -101,9 +101,16 @@ private fun BlockScreen(blockedPackage: String?, onLeave: () -> Unit, onUnlocked
     ) {
         Text("$appName está en pausa", fontSize = 30.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
         Spacer(Modifier.height(12.dp))
+        val until = remember { AppBlocker.blockEnd(prefs)?.asUntil() ?: "Por ahora" }
+        val nudge = remember {
+            when {
+                AppBlocker.isNightBlock(prefs) -> "¿De verdad lo necesitas ahora, o es cansancio? Mejor deja el móvil y vete a dormir."
+                prefs.activeBlocks().any { it.schedule.isRoutine } -> "Acaba la rutina primero: después tendrás el móvil para ti."
+                else -> "¿De verdad lo necesitas ahora? Vuelve a lo que estabas haciendo."
+            }
+        }
         Text(
-            "Hasta las ${AppBlocker.minuteLabel(prefs.blockEndMinute)}. ¿De verdad lo necesitas ahora, " +
-                "o es cansancio? Mejor deja el móvil y vete a dormir.",
+            "$until. $nudge",
             style = MaterialTheme.typography.bodyLarge,
             textAlign = TextAlign.Center
         )
@@ -124,7 +131,7 @@ private fun BlockScreen(blockedPackage: String?, onLeave: () -> Unit, onUnlocked
             }
             if (left == 0) {
                 Text(
-                    "Ya has usado los ${prefs.unlocksPerNight} desbloqueos de esta noche.",
+                    "Ya has usado los ${prefs.unlocksPerNight} desbloqueos de este bloqueo.",
                     style = MaterialTheme.typography.bodyMedium,
                     textAlign = TextAlign.Center
                 )
@@ -142,7 +149,7 @@ private fun BlockScreen(blockedPackage: String?, onLeave: () -> Unit, onUnlocked
                 if (left != null) {
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        if (left == 1) "Te queda 1 desbloqueo esta noche" else "Te quedan $left desbloqueos esta noche",
+                        if (left == 1) "Te queda 1 desbloqueo en este bloqueo" else "Te quedan $left desbloqueos en este bloqueo",
                         style = MaterialTheme.typography.bodySmall,
                         textAlign = TextAlign.Center
                     )

@@ -50,6 +50,8 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchColors
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
@@ -186,8 +188,19 @@ internal fun SwitchSetting(
     ) {
         TitleAndDescription(title, description, enabled, Modifier.weight(1f))
         Spacer(Modifier.width(12.dp))
-        Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
+        Switch(checked = checked, onCheckedChange = onChange, enabled = enabled, colors = plusSwitchColors())
     }
+}
+
+/** Switches that stay readable while locked: one that is on still looks on, only dimmer. */
+@Composable
+internal fun plusSwitchColors(): SwitchColors {
+    val base = SwitchDefaults.colors()
+    return SwitchDefaults.colors(
+        disabledCheckedTrackColor = base.checkedTrackColor.copy(alpha = 0.45f),
+        disabledCheckedThumbColor = base.checkedThumbColor.copy(alpha = 0.8f),
+        disabledCheckedBorderColor = Color.Transparent
+    )
 }
 
 /** A setting with a few fixed values, shown as chips. */
@@ -329,8 +342,11 @@ internal fun lockReason(prefs: PlusPrefs, now: Long = System.currentTimeMillis()
         "La alarma está sonando o acaba de sonar. Se desbloquean al terminar."
     prefs.isWakeCheckPending(now) -> "Falta responder a «¿Sigues despierto?»."
     prefs.isRoutineLockActive(now) -> "Hay una rutina en marcha. Se desbloquean al acabarla."
-    prefs.isInBlockWindow(now) ->
-        "Son horas de bloqueo de apps. Se desbloquean a las ${AppBlocker.minuteLabel(prefs.blockEndMinute)}."
+    prefs.isInBlockWindow(now) -> {
+        val names = prefs.activeBlocks(now).joinToString(", ") { "«${it.schedule.name}»" }
+        val end = AppBlocker.blockEnd(prefs, now)?.asReason()?.let { " Se desbloquean $it." }.orEmpty()
+        "Hay un bloqueo de apps en marcha ($names).$end"
+    }
     else -> "Se acerca la alarma: así no puedes desactivarla medio dormido. Se desbloquean cuando la apagues."
 }
 

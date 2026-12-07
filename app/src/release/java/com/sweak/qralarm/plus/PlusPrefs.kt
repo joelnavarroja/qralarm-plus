@@ -3,6 +3,9 @@ package com.sweak.qralarm.plus
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
+import com.sweak.qralarm.plus.focus.BlockPeriod
+import com.sweak.qralarm.plus.focus.BlockSchedule
+import com.sweak.qralarm.plus.focus.BlockSchedules
 
 /** Settings of Despertar Plus, kept apart from upstream's own storage. */
 class PlusPrefs(context: Context) {
@@ -103,19 +106,33 @@ class PlusPrefs(context: Context) {
     var blockEnabled: Boolean
         get() = sp.getBoolean("block_enabled", false)
         set(v) = sp.edit { putBoolean("block_enabled", v) }
-    var blockStartMinute: Int
-        get() = sp.getInt("block_start", 23 * 60)
-        set(v) = sp.edit { putInt("block_start", v) }
-    var blockEndMinute: Int
-        get() = sp.getInt("block_end", 7 * 60)
-        set(v) = sp.edit { putInt("block_end", v) }
-    /** Block every app except the phone, the keyboard, the home screen and this app. */
-    var blockAll: Boolean
-        get() = sp.getBoolean("block_all", false)
-        set(v) = sp.edit { putBoolean("block_all", v) }
-    var blockedPackages: Set<String>
-        get() = sp.getStringSet("blocked_pkgs", emptySet()) ?: emptySet()
-        set(v) = sp.edit { putStringSet("blocked_pkgs", v) }
+    /** The blocking periods, like alarms. Before them there was a single nightly window: it becomes the first. */
+    var blockSchedules: List<BlockSchedule>
+        get() {
+            val raw = sp.getString("block_schedules", null) ?: return legacySchedules()
+            if (raw != cachedRaw) {
+                cachedSchedules = BlockSchedules.decode(raw) ?: emptyList()
+                cachedRaw = raw
+            }
+            return cachedSchedules
+        }
+        set(v) = sp.edit(commit = true) { putString("block_schedules", BlockSchedules.encode(v)) }
+
+    private fun legacySchedules() = listOf(
+        BlockSchedule(
+            id = "legacy",
+            name = "Noche",
+            startMinute = sp.getInt("block_start", 23 * 60),
+            endMinute = sp.getInt("block_end", 7 * 60),
+            blockAll = sp.getBoolean("block_all", false),
+            packages = sp.getStringSet("blocked_pkgs", emptySet()) ?: emptySet()
+        )
+    )
+
+    /** The blocks in force now (none while [blockEnabled] is off). */
+    fun activeBlocks(now: Long = System.currentTimeMillis()): List<BlockPeriod> =
+        if (!blockEnabled) emptyList() else blockSchedules.mapNotNull { BlockSchedules.periodAt(it, this, now) }
+
     var unlockMinutes: Int
         get() = sp.getInt("unlock_min", 10)
         set(v) = sp.edit { putInt("unlock_min", v) }
@@ -160,19 +177,8 @@ class PlusPrefs(context: Context) {
     /** The phone's clock corrected by [clockOffset]. */
     fun trustedNow(): Long = System.currentTimeMillis() + clockOffset
 
-    /** True while [blockEnabled] and the clock is inside the blocking hours (which may span midnight). */
-    fun isInBlockWindow(now: Long = System.currentTimeMillis()): Boolean {
-        if (!blockEnabled) return false
-        val calendar = java.util.Calendar.getInstance().apply { timeInMillis = now + clockOffset }
-        val minute = calendar.get(java.util.Calendar.HOUR_OF_DAY) * 60 + calendar.get(java.util.Calendar.MINUTE)
-        val start = blockStartMinute
-        val end = blockEndMinute
-        return when {
-            start == end -> false
-            start < end -> minute in start until end
-            else -> minute >= start || minute < end
-        }
-    }
+    /** True while a blocking period is in force (by the trusted clock). */
+    fun isInBlockWindow(now: Long = System.currentTimeMillis()): Boolean = activeBlocks(now).isNotEmpty()
 
     /** Last time the user tapped a routine button: proof of being awake for the wake-up check. */
     var lastUserActionAt: Long
@@ -258,5 +264,11 @@ class PlusPrefs(context: Context) {
         val due = wakeCheckDueAt
         val deadline = wakeCheckDeadline
         return (due > 0 && now < due + 10 * 60_000L) || (deadline > 0 && now < deadline + 10 * 60_000L)
+    }
+
+    private companion object {
+        // Decoded once per change: the guard asks on every window change.
+        @Volatile private var cachedRaw: String? = null
+        @Volatile private var cachedSchedules: List<BlockSchedule> = emptyList()
     }
 }

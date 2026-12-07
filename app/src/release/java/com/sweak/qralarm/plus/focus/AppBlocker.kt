@@ -12,7 +12,6 @@ import android.view.accessibility.AccessibilityNodeInfo
 import com.sweak.qralarm.plus.PlusPrefs
 import com.sweak.qralarm.plus.guard.GuardService
 import com.sweak.qralarm.plus.routine.RoutineEngine
-import java.util.Calendar
 
 /**
  * During the blocking hours, chosen apps (or every app but the essentials) open a block screen
@@ -28,11 +27,14 @@ object AppBlocker {
     data class LaunchableApp(val packageName: String, val label: String)
 
     fun isBlocked(context: Context, prefs: PlusPrefs, pkg: String, now: Long = System.currentTimeMillis()): Boolean {
-        if (!prefs.isInBlockWindow(now) || now + prefs.clockOffset < prefs.unlockedUntil) return false
+        val active = prefs.activeBlocks(now)
+        if (active.isEmpty() || now + prefs.clockOffset < prefs.unlockedUntil) return false
         if (pkg == context.packageName || isAlwaysAllowed(context, pkg)) return false
-        val blocked = prefs.blockedPackages
-        if (!prefs.blockAll && pkg !in blocked && !BlockTargets.isFamilyBlocked(pkg, blocked)) return false
-        return !isRoutineMediaApp(context, pkg)
+        val hit = active.any { period ->
+            val s = period.schedule
+            s.blockAll || pkg in s.packages || BlockTargets.isFamilyBlocked(pkg, s.packages)
+        }
+        return hit && !isRoutineMediaApp(context, pkg)
     }
 
     /** The music app a running routine step opened (e.g. Spotify for the meditation) stays usable. */
@@ -94,10 +96,12 @@ object AppBlocker {
      */
     fun enforceSite(context: Context, prefs: PlusPrefs, browser: String, root: AccessibilityNodeInfo, back: () -> Unit): Boolean {
         val now = System.currentTimeMillis()
-        val blocked = prefs.blockedPackages
-        if (prefs.blockAll || blocked.isEmpty()) return false // with everything blocked, so is the browser
-        if (!prefs.isInBlockWindow(now) || now + prefs.clockOffset < prefs.unlockedUntil) return false
+        val active = prefs.activeBlocks(now)
+        if (active.isEmpty() || now + prefs.clockOffset < prefs.unlockedUntil) return false
+        // With the whole phone blocked, so is the browser itself:
         if (!BlockTargets.isBrowser(context, browser) || isBlocked(context, prefs, browser, now)) return false
+        val blocked = active.flatMap { it.schedule.packages }.toSet()
+        if (blocked.isEmpty()) return false
         val domains = BlockTargets.blockedDomains(blocked)
         if (domains.isEmpty()) return false
         val address = BlockTargets.currentAddress(root, browser) ?: return false
@@ -125,45 +129,59 @@ object AppBlocker {
         }
     }
 
-    /** Opens the blocked apps for a while and counts it against tonight's unlocks. */
+    /** Opens the blocked apps for a while and counts it against this block's unlocks. */
     fun unlock(context: Context) {
         val prefs = PlusPrefs(context)
-        syncNight(prefs)
+        syncPeriod(prefs)
         prefs.unlocksUsed = prefs.unlocksUsed + 1
         prefs.unlockedUntil = prefs.trustedNow() + prefs.unlockMinutes * 60_000L
     }
 
-    /** Unlocks still allowed tonight, or null when there is no limit. */
+    /** Unlocks still allowed in this block, or null when there is no limit. */
     fun unlocksLeft(prefs: PlusPrefs): Int? {
         val limit = prefs.unlocksPerNight
         if (limit <= 0) return null
-        syncNight(prefs)
+        syncPeriod(prefs)
         return (limit - prefs.unlocksUsed).coerceAtLeast(0)
     }
 
-    private fun syncNight(prefs: PlusPrefs) {
-        val night = nightStart(prefs)
-        if (prefs.unlocksNight != night) {
-            prefs.unlocksNight = night
+    /** Each block (the one in force since the earliest start) gets its own count of unlocks. */
+    private fun syncPeriod(prefs: PlusPrefs) {
+        val start = prefs.activeBlocks().minOfOrNull { it.start } ?: return
+        if (prefs.unlocksNight != start) {
+            prefs.unlocksNight = start
             prefs.unlocksUsed = 0
         }
     }
 
-    /** When the current (or last) blocking period started, by the trusted clock. */
-    private fun nightStart(prefs: PlusPrefs): Long {
-        val calendar = Calendar.getInstance().apply { timeInMillis = prefs.trustedNow() }
-        val minute = calendar.get(Calendar.HOUR_OF_DAY) * 60 + calendar.get(Calendar.MINUTE)
-        val start = prefs.blockStartMinute
-        val spansMidnight = start > prefs.blockEndMinute
-        if ((spansMidnight && minute < prefs.blockEndMinute) || (!spansMidnight && minute < start)) {
-            calendar.add(Calendar.DAY_OF_YEAR, -1)
-        }
-        calendar.set(Calendar.HOUR_OF_DAY, start / 60)
-        calendar.set(Calendar.MINUTE, start % 60)
-        calendar.set(Calendar.SECOND, 0)
-        calendar.set(Calendar.MILLISECOND, 0)
-        return calendar.timeInMillis
+    /** When the blocks in force end: the latest hour, and/or the routine they last for. */
+    class BlockEnd(val time: String?, val routine: String?) {
+        /** "a las 07:00", "al acabar la rutina de mañana"… */
+        fun asReason() = listOfNotNull(time?.let { "a las $it" }, routine?.let { "al acabar la rutina $it" })
+            .joinToString(" y ")
+
+        /** "Hasta las 07:00", "Hasta que acabes la rutina de mañana"… */
+        fun asUntil() = listOfNotNull(time?.let { "hasta las $it" }, routine?.let { "hasta que acabes la rutina $it" })
+            .joinToString(" y ").replaceFirstChar { it.uppercase() }
     }
+
+    fun blockEnd(prefs: PlusPrefs, now: Long = System.currentTimeMillis()): BlockEnd? {
+        val active = prefs.activeBlocks(now)
+        if (active.isEmpty()) return null
+        val latest = active.filter { it.end != null }.maxByOrNull { it.end!! }
+        val routine = active.firstOrNull { it.end == null }?.schedule?.trigger
+        return BlockEnd(
+            latest?.schedule?.endMinute?.let { minuteLabel(it) },
+            routine?.let { if (it == BlockSchedule.NIGHT) "de noche" else "de mañana" }
+        )
+    }
+
+    /** True while a block of the evening or night is in force (the block screen says "go to sleep"). */
+    fun isNightBlock(prefs: PlusPrefs, now: Long = System.currentTimeMillis()): Boolean =
+        prefs.activeBlocks(now).any { p ->
+            val s = p.schedule
+            s.trigger == BlockSchedule.NIGHT || (!s.isRoutine && (s.startMinute > s.endMinute || s.startMinute >= 21 * 60))
+        }
 
     fun label(context: Context, pkg: String): String = try {
         val pm = context.packageManager

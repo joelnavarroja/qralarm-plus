@@ -1,21 +1,38 @@
 package com.sweak.qralarm.plus.ui
 
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -25,28 +42,75 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.sweak.qralarm.plus.focus.AppBlocker
+import com.sweak.qralarm.plus.focus.BlockSchedule
+import com.sweak.qralarm.plus.focus.BlockSchedules
 import com.sweak.qralarm.plus.scan.CodeScanActivity
 
 private enum class BlockTime { START, END }
 
-/** App blocking: when, what, and the code that unlocks it for a few minutes. */
+/** App blocking: its periods (like alarms), and the code that unlocks them for a few minutes. */
 @Composable
 internal fun BlockAppsScreen(scope: ModuleScope) {
     val prefs = scope.prefs
     val context = scope.context
     val editable = !scope.locked
     val hasCode = prefs.unlockCode.isNotBlank()
-    var pickingTime by remember { mutableStateOf<BlockTime?>(null) }
-    var pickingApps by remember { mutableStateOf(false) }
+    val schedules = prefs.blockSchedules
+    // The period being edited (a copy: nothing changes until "Guardar"), and whether it is new.
+    var editing by remember { mutableStateOf<BlockSchedule?>(null) }
+    var editingIsNew by remember { mutableStateOf(false) }
+    var choosingTemplate by remember { mutableStateOf(false) }
+    var confirmStart by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
     val registerCode = rememberLauncherForActivityResult(CodeScanActivity.Contract()) { code ->
         if (code != null) {
             prefs.unlockCode = code
             Toast.makeText(context, "Código de desbloqueo guardado", Toast.LENGTH_SHORT).show()
             scope.refresh()
         }
+    }
+    /** Applies new periods; one that would start right away (and lock the settings) asks first. */
+    fun commit(list: List<BlockSchedule>, enabled: Boolean = prefs.blockEnabled, after: () -> Unit = {}) {
+        val apply = {
+            prefs.blockSchedules = list
+            prefs.blockEnabled = enabled
+            after()
+            scope.refresh()
+        }
+        val now = System.currentTimeMillis()
+        val starting = if (enabled) list.mapNotNull { BlockSchedules.periodAt(it, prefs, now) } else emptyList()
+        if (starting.isEmpty()) {
+            apply()
+            return
+        }
+        val until = starting.filter { it.end != null }.maxByOrNull { it.end!! }
+            ?.let { "Hasta las ${AppBlocker.minuteLabel(it.schedule.endMinute)}" }
+            ?: "Hasta que acabes la rutina"
+        confirmStart = "$until no podrás cambiar estos ajustes ni apagar la protección. " +
+            "Las apps solo se abrirán un rato con tu código." to apply
+    }
+
+    editing?.let { original ->
+        ScheduleEditor(
+            scope = scope,
+            original = original,
+            isNew = editingIsNew,
+            onSave = { saved ->
+                val list = if (editingIsNew) prefs.blockSchedules + saved
+                else prefs.blockSchedules.map { if (it.id == saved.id) saved else it }
+                commit(list) { editing = null }
+            },
+            onDelete = {
+                commit(prefs.blockSchedules.filter { it.id != original.id }) { editing = null }
+            },
+            onClose = { editing = null }
+        )
+        confirmStart?.let { (message, apply) -> StartNowDialog(message, { confirmStart = null }) { confirmStart = null; apply() } }
+        return
     }
 
     PlusScreenScaffold("Bloquear apps", scope.back) {
@@ -57,41 +121,43 @@ internal fun BlockAppsScreen(scope: ModuleScope) {
                     "Bloquear apps",
                     prefs.blockEnabled,
                     editable && hasCode,
-                    if (hasCode) "Abren una pantalla de pausa en lugar de la app."
+                    if (hasCode) "En los horarios de abajo, las apps elegidas abren una pantalla de pausa."
                     else "Primero registra el código de desbloqueo (abajo)."
-                ) { prefs.blockEnabled = it; scope.refresh() }
+                ) { commit(schedules, enabled = it) }
             }
         }
         item {
-            SettingsGroup("Horario") {
-                ValueSetting("Desde", AppBlocker.minuteLabel(prefs.blockStartMinute), editable) {
-                    pickingTime = BlockTime.START
+            SettingsGroup("Horarios") {
+                if (schedules.isEmpty()) {
+                    Text(
+                        "Ningún horario todavía. Añade uno: por la noche, en horas de trabajo, " +
+                            "mientras haces una rutina…",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = muted(),
+                        modifier = Modifier.padding(16.dp)
+                    )
+                }
+                schedules.forEachIndexed { index, schedule ->
+                    if (index > 0) RowDivider()
+                    ScheduleRow(schedule, editable, onToggle = { on ->
+                        commit(schedules.map { if (it.id == schedule.id) it.copy(enabled = on) else it })
+                    }) {
+                        editingIsNew = false
+                        editing = schedule
+                    }
                 }
                 RowDivider()
-                ValueSetting("Hasta", AppBlocker.minuteLabel(prefs.blockEndMinute), editable) {
-                    pickingTime = BlockTime.END
-                }
-            }
-        }
-        item {
-            SettingsGroup("Qué bloquear") {
-                ChoiceSetting(
-                    "Bloquear",
-                    listOf(false, true),
-                    prefs.blockAll,
-                    { if (it) "Todo el móvil" else "Solo las apps elegidas" },
-                    editable,
-                    if (prefs.blockAll) "Quedan libres el teléfono, el teclado, la pantalla de inicio y esta app." else null
-                ) { prefs.blockAll = it; scope.refresh() }
-                if (!prefs.blockAll) {
-                    RowDivider()
-                    ValueSetting(
-                        "Apps elegidas",
-                        "${prefs.blockedPackages.size}",
-                        editable,
-                        prefs.blockedPackages.take(3).joinToString(", ") { AppBlocker.label(context, it) }
-                            .ifBlank { "Ninguna todavía" }
-                    ) { pickingApps = true }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = editable) { choosingTemplate = true }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val tint = if (editable) LocalContentColor.current else muted().copy(alpha = 0.5f)
+                    Icon(Icons.Rounded.Add, contentDescription = null, tint = tint)
+                    Spacer(Modifier.width(12.dp))
+                    Text("Añadir horario", style = MaterialTheme.typography.bodyLarge, color = tint)
                 }
             }
         }
@@ -124,42 +190,339 @@ internal fun BlockAppsScreen(scope: ModuleScope) {
                 ) { prefs.unlockWaitSeconds = it; scope.refresh() }
                 RowDivider()
                 ChoiceSetting(
-                    "Desbloqueos por noche",
+                    "Desbloqueos en cada bloqueo",
                     listOf(1, 2, 3, 0),
                     prefs.unlocksPerNight,
                     { if (it == 0) "Sin límite" else "$it" },
-                    editable
+                    editable,
+                    "La cuenta vuelve a cero cuando empieza otro bloqueo."
                 ) { prefs.unlocksPerNight = it; scope.refresh() }
             }
         }
         item {
             Note(
-                "Sin atajos: durante estas horas no se puede apagar la protección ni cambiar la hora, " +
-                    "la web de una app bloqueada (tiktok.com…) y sus versiones Lite también se bloquean, " +
-                    "y la pantalla dividida o el vídeo flotante no sirven para colarla."
+                "Sin atajos: mientras dura un bloqueo no se puede apagar la protección, cambiar los horarios " +
+                    "ni la hora del móvil. La web de una app bloqueada (tiktok.com…) y sus versiones Lite " +
+                    "también se bloquean, y la pantalla dividida o el vídeo flotante no sirven para colarla."
             )
+        }
+    }
+
+    if (choosingTemplate) {
+        // A new period starts with the apps already chosen elsewhere, the usual case.
+        val apps = schedules.flatMap { it.packages }.toSet()
+        TemplateDialog(
+            templates = BlockSchedules.templates(apps),
+            onDismiss = { choosingTemplate = false },
+            onPick = { created ->
+                choosingTemplate = false
+                editingIsNew = true
+                editing = created
+            }
+        )
+    }
+    confirmStart?.let { (message, apply) -> StartNowDialog(message, { confirmStart = null }) { confirmStart = null; apply() } }
+}
+
+@Composable
+private fun StartNowDialog(message: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("El bloqueo empieza ya") },
+        text = { Text(message) },
+        confirmButton = { TextButton(colors = dialogButtonColors(), onClick = onConfirm) { Text("Empezar ahora") } },
+        dismissButton = { TextButton(colors = dialogButtonColors(), onClick = onDismiss) { Text("Cancelar") } }
+    )
+}
+
+/** A period in the list, like an alarm: its hours big, then name, days and what it blocks. */
+@Composable
+private fun ScheduleRow(schedule: BlockSchedule, editable: Boolean, onToggle: (Boolean) -> Unit, onClick: () -> Unit) {
+    val color = if (schedule.enabled) LocalContentColor.current else muted()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                BlockSchedules.whenLabel(schedule),
+                style = if (schedule.isRoutine) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = color
+            )
+            Text(BlockSchedules.summary(schedule), style = MaterialTheme.typography.bodyMedium, color = muted())
+        }
+        Spacer(Modifier.width(12.dp))
+        Switch(checked = schedule.enabled, onCheckedChange = onToggle, enabled = editable, colors = plusSwitchColors())
+    }
+}
+
+@Composable
+private fun TemplateDialog(
+    templates: List<Pair<BlockSchedule, String>>,
+    onDismiss: () -> Unit,
+    onPick: (BlockSchedule) -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Nuevo horario") },
+        text = {
+            Column {
+                templates.forEach { (template, description) ->
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { onPick(template) }
+                            .padding(vertical = 10.dp)
+                    ) {
+                        Text(template.name, style = MaterialTheme.typography.bodyLarge)
+                        Text(description, style = MaterialTheme.typography.bodySmall, color = muted())
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(colors = dialogButtonColors(), onClick = onDismiss) { Text("Cancelar") } }
+    )
+}
+
+/**
+ * One period: name, when (hours and days, or a routine) and what it blocks. Like an alarm, the
+ * changes apply on "Guardar", so a half-edited period never starts (and locks) by surprise.
+ */
+@Composable
+private fun ScheduleEditor(
+    scope: ModuleScope,
+    original: BlockSchedule,
+    isNew: Boolean,
+    onSave: (BlockSchedule) -> Unit,
+    onDelete: () -> Unit,
+    onClose: () -> Unit
+) {
+    val context = scope.context
+    val editable = !scope.locked
+    var schedule by remember(original.id) { mutableStateOf(original) }
+    val onChange: (BlockSchedule) -> Unit = { schedule = it }
+    val changed = isNew || schedule != original
+    val problem = when {
+        schedule.isRoutine -> null
+        schedule.days == 0 -> "Elige al menos un día."
+        schedule.startMinute == schedule.endMinute -> "Pon horas distintas."
+        else -> null
+    } ?: if (!schedule.blockAll && schedule.packages.isEmpty()) "Elige al menos una app." else null
+    var pickingTime by remember { mutableStateOf<BlockTime?>(null) }
+    var pickingApps by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+    var discarding by remember { mutableStateOf(false) }
+    val close = { if (changed && editable) { discarding = true } else { onClose() } }
+    BackHandler(onBack = close)
+
+    PlusScreenScaffold(
+        if (isNew) "Nuevo horario" else original.name,
+        close,
+        actions = {
+            TextButton(
+                colors = dialogButtonColors(),
+                enabled = editable && changed && problem == null,
+                onClick = { onSave(schedule) }
+            ) { Text("Guardar") }
+        }
+    ) {
+        if (scope.locked) item { LockedBanner() }
+        item {
+            SettingsGroup {
+                SwitchSetting("Activo", schedule.enabled, editable) { onChange(schedule.copy(enabled = it)) }
+                RowDivider()
+                ValueSetting("Nombre", schedule.name, editable) { renaming = true }
+            }
+        }
+        item {
+            SettingsGroup("Cuándo") {
+                ChoiceSetting(
+                    "Se activa",
+                    listOf(BlockSchedule.HOURS, BlockSchedule.MORNING, BlockSchedule.NIGHT),
+                    schedule.trigger,
+                    {
+                        when (it) {
+                            BlockSchedule.MORNING -> "Rutina de mañana"
+                            BlockSchedule.NIGHT -> "Rutina de noche"
+                            else -> "A unas horas"
+                        }
+                    },
+                    editable,
+                    if (schedule.isRoutine) "Mientras la haces. Al acabarla, las apps vuelven a abrirse." else null
+                ) { onChange(schedule.copy(trigger = it)) }
+                if (!schedule.isRoutine) {
+                    RowDivider()
+                    DaysSetting(schedule.days, editable) { onChange(schedule.copy(days = it)) }
+                    RowDivider()
+                    ValueSetting("Desde", AppBlocker.minuteLabel(schedule.startMinute), editable) {
+                        pickingTime = BlockTime.START
+                    }
+                    RowDivider()
+                    ValueSetting(
+                        "Hasta",
+                        AppBlocker.minuteLabel(schedule.endMinute),
+                        editable,
+                        when {
+                            schedule.endMinute == schedule.startMinute -> "Pon una hora distinta de la de inicio."
+                            schedule.endMinute < schedule.startMinute -> "Del día siguiente."
+                            else -> null
+                        }
+                    ) { pickingTime = BlockTime.END }
+                }
+            }
+        }
+        item {
+            SettingsGroup("Qué bloquear") {
+                ChoiceSetting(
+                    "Bloquear",
+                    listOf(false, true),
+                    schedule.blockAll,
+                    { if (it) "Todo el móvil" else "Solo las apps elegidas" },
+                    editable,
+                    if (schedule.blockAll) "Quedan libres el teléfono, el teclado, la pantalla de inicio y esta app." else null
+                ) { onChange(schedule.copy(blockAll = it)) }
+                if (!schedule.blockAll) {
+                    RowDivider()
+                    ValueSetting(
+                        "Apps elegidas",
+                        "${schedule.packages.size}",
+                        editable,
+                        schedule.packages.take(3).joinToString(", ") { AppBlocker.label(context, it) }
+                            .ifBlank { "Ninguna todavía" }
+                    ) { pickingApps = true }
+                }
+            }
+        }
+        if (problem != null && editable) {
+            item { Text(problem, color = ErrorText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 16.dp)) }
+        }
+        if (!isNew) item {
+            OutlinedButton(
+                onClick = { deleting = true },
+                enabled = editable,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Eliminar horario", color = if (editable) ErrorText else muted()) }
         }
     }
 
     pickingTime?.let { target ->
         TimeDialog(
-            initialMinute = if (target == BlockTime.START) prefs.blockStartMinute else prefs.blockEndMinute,
+            initialMinute = if (target == BlockTime.START) schedule.startMinute else schedule.endMinute,
             onDismiss = { pickingTime = null },
             onSave = { minute ->
-                if (target == BlockTime.START) prefs.blockStartMinute = minute else prefs.blockEndMinute = minute
+                onChange(
+                    if (target == BlockTime.START) schedule.copy(startMinute = minute)
+                    else schedule.copy(endMinute = minute)
+                )
                 pickingTime = null
-                scope.refresh()
             }
         )
     }
-
     if (pickingApps) {
         AppPicker(
-            selected = prefs.blockedPackages,
+            selected = schedule.packages,
             onDismiss = { pickingApps = false },
-            onSave = { prefs.blockedPackages = it; pickingApps = false; scope.refresh() }
+            onSave = { onChange(schedule.copy(packages = it)); pickingApps = false }
         )
     }
+    if (renaming) {
+        NameDialog(schedule.name, onDismiss = { renaming = false }) {
+            onChange(schedule.copy(name = it))
+            renaming = false
+        }
+    }
+    if (discarding) {
+        AlertDialog(
+            onDismissRequest = { discarding = false },
+            title = { Text("¿Descartar los cambios?") },
+            text = { Text("Lo que has cambiado en este horario no se guardará.") },
+            confirmButton = { TextButton(colors = dialogButtonColors(), onClick = { discarding = false; onClose() }) { Text("Descartar") } },
+            dismissButton = { TextButton(colors = dialogButtonColors(), onClick = { discarding = false }) { Text("Seguir editando") } }
+        )
+    }
+    if (deleting) {
+        AlertDialog(
+            onDismissRequest = { deleting = false },
+            title = { Text("¿Eliminar «${schedule.name}»?") },
+            text = { Text("Dejará de bloquear en ese horario.") },
+            confirmButton = { TextButton(colors = dialogButtonColors(), onClick = { deleting = false; onDelete() }) { Text("Eliminar") } },
+            dismissButton = { TextButton(colors = dialogButtonColors(), onClick = { deleting = false }) { Text("Cancelar") } }
+        )
+    }
+}
+
+/** The days a period starts on, as round toggles (L M X J V S D) plus quick picks. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DaysSetting(days: Int, enabled: Boolean, onChange: (Int) -> Unit) {
+    val (accent, onAccent) = plusAccent()
+    val content = LocalContentColor.current
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Text("Días", style = MaterialTheme.typography.bodyLarge, color = if (enabled) content else muted().copy(alpha = 0.5f))
+        Text(
+            if (days == 0) "Elige al menos un día." else BlockSchedule.daysLabel(days),
+            style = MaterialTheme.typography.bodySmall,
+            color = if (days == 0) ErrorText else muted()
+        )
+        Row(
+            Modifier.fillMaxWidth().padding(top = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            BlockSchedule.DAY_LETTERS.forEachIndexed { index, letter ->
+                val on = days and (1 shl index) != 0
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(if (on) accent else content.copy(alpha = 0.06f))
+                        .border(1.dp, if (on) accent else content.copy(alpha = 0.3f), CircleShape)
+                        .clickable(enabled = enabled) { onChange(days xor (1 shl index)) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(letter, color = if (on) onAccent else content, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+        FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(
+                BlockSchedule.ALL_DAYS to "Todos",
+                BlockSchedule.WEEKDAYS to "Laborables",
+                BlockSchedule.WEEKEND to "Fin de semana"
+            ).forEach { (mask, label) ->
+                FilterChip(selected = days == mask, onClick = { onChange(mask) }, label = { Text(label) }, enabled = enabled)
+            }
+        }
+    }
+}
+
+@Composable
+private fun NameDialog(initial: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var name by remember { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Nombre del horario") },
+        text = {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it.take(30) },
+                singleLine = true,
+                placeholder = { Text("Noche, trabajo, estudio…") },
+                modifier = Modifier.fillMaxWidth()
+            )
+        },
+        confirmButton = {
+            TextButton(colors = dialogButtonColors(), enabled = name.isNotBlank(), onClick = { onSave(name.trim()) }) {
+                Text("Guardar")
+            }
+        },
+        dismissButton = { TextButton(colors = dialogButtonColors(), onClick = onDismiss) { Text("Cancelar") } }
+    )
 }
 
 @Composable

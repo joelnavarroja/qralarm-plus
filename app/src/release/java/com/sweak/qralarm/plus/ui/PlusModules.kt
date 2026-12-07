@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.core.app.NotificationManagerCompat
 import com.sweak.qralarm.plus.PlusPrefs
 import com.sweak.qralarm.plus.focus.AppBlocker
+import com.sweak.qralarm.plus.focus.BlockSchedules
 import com.sweak.qralarm.plus.guard.GuardService
 import com.sweak.qralarm.plus.routine.RoutineKind
 import com.sweak.qralarm.plus.routine.RoutineStore
@@ -139,10 +140,14 @@ internal val plusModules: List<PlusModule> = listOf(
         icon = Icons.Rounded.Block,
         isActive = { _, prefs -> prefs.blockEnabled },
         summary = { _, prefs ->
-            val hours = "${AppBlocker.minuteLabel(prefs.blockStartMinute)}–${AppBlocker.minuteLabel(prefs.blockEndMinute)}"
-            val what = if (prefs.blockAll) "todo el móvil" else prefs.blockedPackages.size.let { if (it == 1) "1 app" else "$it apps" }
+            val on = prefs.blockSchedules.filter { it.enabled }
             when {
-                prefs.blockEnabled -> "$hours · $what"
+                prefs.blockEnabled && prefs.isInBlockWindow() ->
+                    "En marcha · " + (AppBlocker.blockEnd(prefs)?.asUntil()?.lowercase() ?: "ahora")
+                prefs.blockEnabled && on.isEmpty() -> "Ningún horario activo"
+                prefs.blockEnabled && on.size == 1 ->
+                    BlockSchedules.whenLabel(on[0]) + " · " + BlockSchedules.summary(on[0])
+                prefs.blockEnabled -> "${on.size} horarios · " + on.joinToString(", ") { it.name }
                 prefs.unlockCode.isBlank() -> "Desactivado · falta el código de desbloqueo"
                 else -> "Desactivado"
             }
