@@ -18,6 +18,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -234,12 +235,14 @@ private fun stepIcon(step: RoutineStep): ImageVector = when (step.mode) {
     StepMode.TIMER -> Icons.Rounded.Timer
     StepMode.MANUAL -> Icons.Rounded.TouchApp
     StepMode.SCAN -> Icons.Rounded.QrCodeScanner
+    StepMode.PLAN -> Icons.Rounded.Flag
 }
 
 private fun stepDetail(step: RoutineStep, kind: RoutineKind): String = buildList {
     when (step.mode) {
         StepMode.TIMER -> add("${step.minutes} min")
         StepMode.MANUAL -> add("hasta pulsar «Hecho»")
+        StepMode.PLAN -> add(if (kind == RoutineKind.NIGHT) "objetivos de mañana" else "objetivos de hoy")
         StepMode.SCAN -> {
             add(if (step.code.isBlank()) "escanear · falta registrar el código" else "escanear código")
             if (kind == RoutineKind.MORNING && step.minutes > 0) add("${step.minutes} min o vuelve a sonar")
@@ -323,7 +326,7 @@ private fun StepEditor(
     }
     var link by remember { mutableStateOf(initial.mediaLink) }
     var volume by remember { mutableStateOf(initial.volumePercent.toFloat()) }
-    val modes = listOf(StepMode.TIMER to "Tiempo", StepMode.MANUAL to "Hecho", StepMode.SCAN to "Escanear")
+    val modes = listOf(StepMode.TIMER to "Tiempo", StepMode.MANUAL to "Hecho", StepMode.SCAN to "Código", StepMode.PLAN to "Plan")
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -356,6 +359,11 @@ private fun StepEditor(
                         StepMode.TIMER -> "Pasa solo cuando acaba el tiempo."
                         StepMode.MANUAL -> "Pasa cuando pulsas «Hecho»."
                         StepMode.SCAN -> "Pasa cuando escaneas el código de este sitio."
+                        StepMode.PLAN -> if (kind == RoutineKind.NIGHT) {
+                            "Escribes los 3 objetivos de mañana, cada uno con su hora si quieres."
+                        } else {
+                            "Escribes o repasas los 3 objetivos de hoy, cada uno con su hora si quieres."
+                        }
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = muted()
@@ -421,7 +429,10 @@ private fun StepEditor(
                 onClick = {
                     onSave(
                         initial.copy(
-                            title = title.ifBlank { "Paso" },
+                            title = when {
+                                mode == StepMode.PLAN && (title.isBlank() || title == "Nuevo paso") -> RoutineStore.planTitle(kind)
+                                else -> title.ifBlank { "Paso" }
+                            },
                             instructions = instructions.trim(),
                             mode = mode,
                             minutes = if (mode == StepMode.SCAN) {

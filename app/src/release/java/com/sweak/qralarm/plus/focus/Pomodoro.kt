@@ -1,0 +1,321 @@
+package com.sweak.qralarm.plus.focus
+
+import android.app.AlarmManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import androidx.core.app.NotificationCompat
+import com.sweak.qralarm.R
+import com.sweak.qralarm.plus.PlusPrefs
+import com.sweak.qralarm.plus.guard.GuardService
+import com.sweak.qralarm.plus.stats.FocusEntry
+import com.sweak.qralarm.plus.stats.FocusLog
+import com.sweak.qralarm.plus.ui.PlusActivity
+
+/**
+ * Pomodoro: a focus time that blocks the distracting apps, then a short break (a long one after
+ * the last pomodoro of a cycle). Times follow the trusted clock, so setting the clock forward does
+ * not end a pomodoro early; giving one up can require the unlock code.
+ */
+object Pomodoro {
+
+    const val IDLE = "idle"
+    const val FOCUS = "focus"
+    const val BREAK = "break"
+
+    const val BLOCK_NONE = "none"
+    const val BLOCK_APPS = "apps"
+    const val BLOCK_ALL = "all"
+
+    /** The trigger of the block a running pomodoro puts in force. */
+    const val TRIGGER = "pomodoro"
+
+    const val ACTION_PHASE_END = "com.sweak.qralarm.plus.POMODORO_END"
+    const val ACTION_START = "com.sweak.qralarm.plus.POMODORO_START"
+    const val EXTRA_TASK = "task"
+    const val EXTRA_GOAL = "goal"
+
+    private const val CHANNEL_RUNNING = "despertar_focus_running"
+    private const val CHANNEL_DONE = "despertar_focus_done"
+    private const val NOTIFICATION_RUNNING = 7_960
+    private const val NOTIFICATION_DONE = 7_961
+    private const val RC_END = 7_962
+    private const val RC_OPEN = 7_963
+    private const val RC_START = 7_964
+
+    /** A pomodoro started this soon after the last one (or its break) ended continues the cycle. */
+    private const val CYCLE_GAP_MS = 45 * 60_000L
+
+    fun isRunning(prefs: PlusPrefs) = prefs.focusPhase != IDLE
+
+    fun isFocus(prefs: PlusPrefs, now: Long = System.currentTimeMillis()) =
+        prefs.focusPhase == FOCUS && now + prefs.clockOffset < prefs.focusPhaseEndsAt
+
+    /** True while the running break is the long one, after the last pomodoro of the cycle. */
+    fun isLongBreak(prefs: PlusPrefs) = prefs.focusPhase == BREAK && prefs.focusRound >= prefs.focusRoundsBeforeLong
+
+    fun remainingMs(prefs: PlusPrefs, now: Long = System.currentTimeMillis()): Long =
+        (prefs.focusPhaseEndsAt - (now + prefs.clockOffset)).coerceAtLeast(0)
+
+    fun phaseLengthMs(prefs: PlusPrefs): Long = (prefs.focusPhaseEndsAt - prefs.focusPhaseStartedAt).coerceAtLeast(1)
+
+    /** The block of the pomodoro in focus, or null (during breaks, or when it blocks nothing). */
+    fun period(prefs: PlusPrefs, now: Long): BlockPeriod? {
+        if (!isFocus(prefs, now)) return null
+        val mode = prefs.focusBlockMode
+        if (mode == BLOCK_NONE) return null
+        val packages = if (mode == BLOCK_ALL) emptySet() else prefs.focusPackages
+        if (mode == BLOCK_APPS && packages.isEmpty()) return null
+        val schedule = BlockSchedule(
+            id = TRIGGER,
+            name = "Pomodoro",
+            trigger = TRIGGER,
+            blockAll = mode == BLOCK_ALL,
+            packages = packages
+        )
+        return BlockPeriod(schedule, prefs.focusPhaseStartedAt, prefs.focusPhaseEndsAt)
+    }
+
+    /** Starts a pomodoro (or the next one, skipping the rest of a break). */
+    fun start(context: Context, task: String, goalId: String = "") {
+        val prefs = PlusPrefs(context)
+        if (isFocus(prefs)) return
+        val trusted = prefs.trustedNow()
+        val rounds = prefs.focusRoundsBeforeLong
+        val continues = prefs.focusLastEndAt > 0 && trusted - prefs.focusLastEndAt in 0..CYCLE_GAP_MS
+        prefs.focusRound = if (continues && prefs.focusRound in 1 until rounds) prefs.focusRound + 1 else 1
+        prefs.focusTask = task.trim()
+        prefs.focusGoalId = goalId
+        context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_DONE)
+        if (goalId.isNotBlank()) com.sweak.qralarm.plus.plan.DayPlans.dismissReminder(context)
+        enter(context, prefs, FOCUS, prefs.focusMinutes)
+        // On the main thread: the guard reads the screen. It closes a blocked app already open.
+        android.os.Handler(android.os.Looper.getMainLooper()).post { GuardService.instance?.enforceBlockOnForeground() }
+    }
+
+    /** Gives up the pomodoro in focus: it is logged as not finished and the cycle starts over. */
+    fun abandon(context: Context) {
+        val prefs = PlusPrefs(context)
+        if (prefs.focusPhase != FOCUS) return
+        val trusted = prefs.trustedNow()
+        val minutes = ((trusted - prefs.focusPhaseStartedAt) / 60_000L).toInt().coerceAtLeast(0)
+        FocusLog.add(prefs, FocusEntry(FocusLog.dayKey(trusted), trusted, minutes, prefs.focusTask, prefs.focusGoalId, done = false))
+        prefs.focusLastEndAt = 0
+        prefs.focusRound = 0
+        stop(context, prefs)
+    }
+
+    /** Ends a break now, without starting another pomodoro. */
+    fun endBreak(context: Context) {
+        val prefs = PlusPrefs(context)
+        if (prefs.focusPhase != BREAK) return
+        prefs.focusLastEndAt = prefs.trustedNow()
+        stop(context, prefs)
+    }
+
+    /** The phase is over if its time has passed (the alarm may be late, or the phone was off). */
+    fun checkDue(context: Context) {
+        val prefs = PlusPrefs(context)
+        if (prefs.focusPhase != IDLE && prefs.trustedNow() >= prefs.focusPhaseEndsAt) onPhaseEnd(context)
+    }
+
+    /** After a reboot or an update: the alarm is gone, so set it again (or end the phase). */
+    fun restore(context: Context) {
+        val prefs = PlusPrefs(context)
+        if (prefs.focusPhase == IDLE) return
+        if (prefs.trustedNow() >= prefs.focusPhaseEndsAt) {
+            onPhaseEnd(context)
+        } else {
+            setAlarm(context, prefs)
+            showRunning(context, prefs)
+        }
+    }
+
+    internal fun onPhaseEnd(context: Context) {
+        val prefs = PlusPrefs(context)
+        val now = prefs.trustedNow()
+        when (prefs.focusPhase) {
+            FOCUS -> {
+                if (now < prefs.focusPhaseEndsAt - 1_000) return setAlarm(context, prefs) // early: the clock moved
+                val end = prefs.focusPhaseEndsAt
+                val minutes = ((end - prefs.focusPhaseStartedAt) / 60_000L).toInt()
+                FocusLog.add(prefs, FocusEntry(FocusLog.dayKey(end), end, minutes, prefs.focusTask, prefs.focusGoalId))
+                prefs.focusLastEndAt = end
+                val long = prefs.focusRound >= prefs.focusRoundsBeforeLong
+                val rest = if (long) prefs.longBreakMinutes else prefs.shortBreakMinutes
+                val today = FocusLog.doneOn(FocusLog.load(prefs), FocusLog.dayKey(end)).size
+                val goal = prefs.focusDailyGoal
+                val tally = if (goal > 0) "Llevas $today de $goal hoy." else "Llevas $today hoy."
+                if (rest > 0) {
+                    enter(context, prefs, BREAK, rest)
+                    notifyDone(
+                        context,
+                        "¡Pomodoro hecho! Descanso de $rest min",
+                        "$tally " + if (long) "Has cerrado el ciclo: sal a caminar o estírate." else "Levántate, bebe agua y mira lejos.",
+                        startAgain = false
+                    )
+                } else {
+                    stop(context, prefs)
+                    notifyDone(context, "¡Pomodoro hecho!", tally, startAgain = true)
+                }
+            }
+            BREAK -> {
+                if (now < prefs.focusPhaseEndsAt - 1_000) return setAlarm(context, prefs)
+                val wasLong = isLongBreak(prefs)
+                prefs.focusLastEndAt = prefs.focusPhaseEndsAt
+                if (prefs.focusAutoContinue && !wasLong) {
+                    prefs.focusPhase = IDLE
+                    start(context, prefs.focusTask, prefs.focusGoalId)
+                    notifyDone(context, "A por el siguiente", taskLine(prefs) ?: "Pomodoro de ${prefs.focusMinutes} min en marcha.", startAgain = false)
+                } else {
+                    stop(context, prefs)
+                    notifyDone(
+                        context,
+                        "Descanso terminado",
+                        if (wasLong) "¿Empiezas otro ciclo?" else "¿Otro pomodoro?" + (taskLine(prefs)?.let { " $it" } ?: ""),
+                        startAgain = true
+                    )
+                }
+            }
+        }
+    }
+
+    private fun taskLine(prefs: PlusPrefs) = prefs.focusTask.takeIf { it.isNotBlank() }?.let { "«$it»" }
+
+    private fun enter(context: Context, prefs: PlusPrefs, phase: String, minutes: Int) {
+        val trusted = prefs.trustedNow()
+        prefs.focusPhaseStartedAt = trusted
+        prefs.focusPhaseEndsAt = trusted + minutes * 60_000L
+        prefs.focusPhase = phase
+        setAlarm(context, prefs)
+        showRunning(context, prefs)
+    }
+
+    private fun stop(context: Context, prefs: PlusPrefs) {
+        prefs.focusPhase = IDLE
+        context.getSystemService(AlarmManager::class.java).cancel(endIntent(context))
+        context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_RUNNING)
+    }
+
+    private fun endIntent(context: Context): PendingIntent = PendingIntent.getBroadcast(
+        context,
+        RC_END,
+        Intent(context, PomodoroReceiver::class.java).setAction(ACTION_PHASE_END),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+
+    private fun setAlarm(context: Context, prefs: PlusPrefs) {
+        val at = prefs.focusPhaseEndsAt - prefs.clockOffset // back to the phone's clock
+        val alarmManager = context.getSystemService(AlarmManager::class.java)
+        try {
+            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, endIntent(context))
+        } catch (_: SecurityException) {
+            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, endIntent(context))
+        }
+    }
+
+    private fun openIntent(context: Context): PendingIntent = PendingIntent.getActivity(
+        context,
+        RC_OPEN,
+        Intent(context, PlusActivity::class.java)
+            .putExtra(PlusActivity.EXTRA_OPEN, "focus")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+
+    /** "Empezar otro" from a notification: a pomodoro on the same task. */
+    fun startIntent(context: Context, task: String, goalId: String, requestCode: Int = RC_START): PendingIntent =
+        PendingIntent.getBroadcast(
+            context,
+            requestCode,
+            Intent(context, PomodoroReceiver::class.java)
+                .setAction(ACTION_START)
+                .putExtra(EXTRA_TASK, task)
+                .putExtra(EXTRA_GOAL, goalId),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+    private fun channels(context: Context): NotificationManager {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        if (manager.getNotificationChannel(CHANNEL_RUNNING) == null) {
+            manager.createNotificationChannel(
+                NotificationChannel(CHANNEL_RUNNING, "Pomodoro en marcha", NotificationManager.IMPORTANCE_LOW)
+            )
+        }
+        if (manager.getNotificationChannel(CHANNEL_DONE) == null) {
+            manager.createNotificationChannel(
+                NotificationChannel(CHANNEL_DONE, "Fin de pomodoro y descanso", NotificationManager.IMPORTANCE_HIGH)
+            )
+        }
+        return manager
+    }
+
+    /** The countdown in the notification shade. */
+    private fun showRunning(context: Context, prefs: PlusPrefs) {
+        val focus = prefs.focusPhase == FOCUS
+        val title = if (focus) {
+            "Pomodoro ${prefs.focusRound} de ${prefs.focusRoundsBeforeLong}"
+        } else {
+            if (isLongBreak(prefs)) "Descanso largo" else "Descanso"
+        }
+        val text = if (focus) taskLine(prefs) ?: "Foco: el móvil puede esperar." else "Despéjate: luego, otro pomodoro."
+        try {
+            channels(context).notify(
+                NOTIFICATION_RUNNING,
+                NotificationCompat.Builder(context, CHANNEL_RUNNING)
+                    .setSmallIcon(R.drawable.ic_qralarm)
+                    .setContentTitle(title)
+                    .setContentText(text)
+                    .setOngoing(true)
+                    .setSilent(true)
+                    .setShowWhen(true)
+                    .setWhen(prefs.focusPhaseEndsAt - prefs.clockOffset)
+                    .setUsesChronometer(true)
+                    .setChronometerCountDown(true)
+                    .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+                    .setContentIntent(openIntent(context))
+                    .build()
+            )
+        } catch (_: SecurityException) {
+            /* notifications not allowed: the screen still shows the time */
+        }
+    }
+
+    private fun notifyDone(context: Context, title: String, text: String, startAgain: Boolean) {
+        val prefs = PlusPrefs(context)
+        val builder = NotificationCompat.Builder(context, CHANNEL_DONE)
+            .setSmallIcon(R.drawable.ic_qralarm)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setTimeoutAfter(30 * 60_000L)
+            .setContentIntent(openIntent(context))
+        if (startAgain) {
+            builder.addAction(0, "Empezar otro", startIntent(context, prefs.focusTask, prefs.focusGoalId))
+        }
+        try {
+            channels(context).notify(NOTIFICATION_DONE, builder.build())
+        } catch (_: SecurityException) {
+            /* notifications not allowed */
+        }
+    }
+}
+
+class PomodoroReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        when (intent.action) {
+            Pomodoro.ACTION_PHASE_END -> Pomodoro.onPhaseEnd(context)
+            Pomodoro.ACTION_START -> Pomodoro.start(
+                context,
+                intent.getStringExtra(Pomodoro.EXTRA_TASK).orEmpty(),
+                intent.getStringExtra(Pomodoro.EXTRA_GOAL).orEmpty()
+            )
+        }
+    }
+}

@@ -384,6 +384,9 @@ internal fun lockReason(prefs: PlusPrefs, now: Long = System.currentTimeMillis()
         "La alarma está sonando o acaba de sonar. Se desbloquean al terminar."
     prefs.isWakeCheckPending(now) -> "Falta responder a «¿Sigues despierto?»."
     prefs.isRoutineLockActive(now) -> "Hay una rutina en marcha. Se desbloquean al acabarla."
+    com.sweak.qralarm.plus.focus.Pomodoro.isFocus(prefs, now) && prefs.activeBlocks(now).all { it.schedule.trigger == com.sweak.qralarm.plus.focus.Pomodoro.TRIGGER } ->
+        "Hay un pomodoro en marcha: se desbloquean al acabarlo, " +
+            "a las ${com.sweak.qralarm.plus.sleep.Bedtime.timeLabel(prefs.focusPhaseEndsAt - prefs.clockOffset)}."
     prefs.isInBlockWindow(now) -> {
         val names = prefs.activeBlocks(now).joinToString(", ") { "«${it.schedule.name}»" }
         val end = AppBlocker.blockEnd(prefs, now)?.asReason()?.let { " Se desbloquean $it." }.orEmpty()

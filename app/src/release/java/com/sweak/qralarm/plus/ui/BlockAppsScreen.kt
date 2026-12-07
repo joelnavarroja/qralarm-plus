@@ -590,7 +590,7 @@ private fun NameDialog(initial: String, onDismiss: () -> Unit, onSave: (String) 
 }
 
 @Composable
-private fun AppPicker(selected: Set<String>, onDismiss: () -> Unit, onSave: (Set<String>) -> Unit) {
+internal fun AppPicker(selected: Set<String>, onDismiss: () -> Unit, onSave: (Set<String>) -> Unit) {
     val context = LocalContext.current
     val apps = remember { AppBlocker.launchableApps(context) }
     var chosen by remember { mutableStateOf(selected) }

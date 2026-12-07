@@ -6,6 +6,7 @@ import androidx.core.content.edit
 import com.sweak.qralarm.plus.focus.BlockPeriod
 import com.sweak.qralarm.plus.focus.BlockSchedule
 import com.sweak.qralarm.plus.focus.BlockSchedules
+import com.sweak.qralarm.plus.focus.Pomodoro
 
 /** Settings of Despertar Plus, kept apart from upstream's own storage. */
 class PlusPrefs(context: Context) {
@@ -141,9 +142,84 @@ class PlusPrefs(context: Context) {
         return blockSchedules.firstNotNullOfOrNull { s -> BlockSchedules.startWithin(s, this, now, window)?.let { s to it } }
     }
 
-    /** The blocks in force now (none while [blockEnabled] is off). */
-    fun activeBlocks(now: Long = System.currentTimeMillis()): List<BlockPeriod> =
-        if (!blockEnabled) emptyList() else blockSchedules.mapNotNull { BlockSchedules.periodAt(it, this, now) }
+    /** The blocks in force now: the schedules (unless [blockEnabled] is off) and a running pomodoro. */
+    fun activeBlocks(now: Long = System.currentTimeMillis()): List<BlockPeriod> {
+        val scheduled = if (!blockEnabled) emptyList() else blockSchedules.mapNotNull { BlockSchedules.periodAt(it, this, now) }
+        val focus = Pomodoro.period(this, now) ?: return scheduled
+        return scheduled + focus
+    }
+
+    // Pomodoro: focus and breaks; the focus blocks distracting apps.
+    var focusMinutes: Int
+        get() = sp.getInt("focus_min", 25)
+        set(v) = sp.edit { putInt("focus_min", v) }
+    var shortBreakMinutes: Int
+        get() = sp.getInt("focus_short_break", 5)
+        set(v) = sp.edit { putInt("focus_short_break", v) }
+    var longBreakMinutes: Int
+        get() = sp.getInt("focus_long_break", 15)
+        set(v) = sp.edit { putInt("focus_long_break", v) }
+    /** Pomodoros in a cycle: the break after the last one is the long one. */
+    var focusRoundsBeforeLong: Int
+        get() = sp.getInt("focus_rounds", 4)
+        set(v) = sp.edit { putInt("focus_rounds", v) }
+    var focusDailyGoal: Int
+        get() = sp.getInt("focus_goal", 8)
+        set(v) = sp.edit { putInt("focus_goal", v) }
+    /** After a short break the next pomodoro starts by itself. */
+    var focusAutoContinue: Boolean
+        get() = sp.getBoolean("focus_auto", false)
+        set(v) = sp.edit { putBoolean("focus_auto", v) }
+    /** What a pomodoro blocks: [Pomodoro.BLOCK_NONE], [Pomodoro.BLOCK_APPS] or [Pomodoro.BLOCK_ALL]. */
+    var focusBlockMode: String
+        get() = sp.getString("focus_block", Pomodoro.BLOCK_APPS) ?: Pomodoro.BLOCK_APPS
+        set(v) = sp.edit { putString("focus_block", v) }
+    /** Apps a pomodoro blocks; until chosen, the apps of the blocking schedules. */
+    var focusPackages: Set<String>
+        get() = sp.getStringSet("focus_pkgs", null) ?: blockSchedules.flatMap { it.packages }.toSet()
+        set(v) = sp.edit { putStringSet("focus_pkgs", v) }
+    /** Giving up a pomodoro needs the unlock code. */
+    var focusStrict: Boolean
+        get() = sp.getBoolean("focus_strict", true)
+        set(v) = sp.edit { putBoolean("focus_strict", v) }
+    var focusPhase: String
+        get() = sp.getString("focus_phase", Pomodoro.IDLE) ?: Pomodoro.IDLE
+        set(v) = sp.edit(commit = true) { putString("focus_phase", v) }
+    /** Trusted millis. */
+    var focusPhaseStartedAt: Long
+        get() = sp.getLong("focus_started", 0)
+        set(v) = sp.edit(commit = true) { putLong("focus_started", v) }
+    /** Trusted millis: a clock set forward does not shorten a pomodoro. */
+    var focusPhaseEndsAt: Long
+        get() = sp.getLong("focus_ends", 0)
+        set(v) = sp.edit(commit = true) { putLong("focus_ends", v) }
+    /** Number of the current (or last) pomodoro in its cycle, from 1. */
+    var focusRound: Int
+        get() = sp.getInt("focus_round", 0)
+        set(v) = sp.edit(commit = true) { putInt("focus_round", v) }
+    /** Trusted millis the last pomodoro or break ended; a pomodoro soon after continues the cycle. */
+    var focusLastEndAt: Long
+        get() = sp.getLong("focus_last_end", 0)
+        set(v) = sp.edit(commit = true) { putLong("focus_last_end", v) }
+    var focusTask: String
+        get() = sp.getString("focus_task", "") ?: ""
+        set(v) = sp.edit(commit = true) { putString("focus_task", v) }
+    /** The goal of the day plan the pomodoro is for, or "". */
+    var focusGoalId: String
+        get() = sp.getString("focus_goal_id", "") ?: ""
+        set(v) = sp.edit(commit = true) { putString("focus_goal_id", v) }
+    var focusLogJson: String?
+        get() = sp.getString("focus_log", null)
+        set(v) = sp.edit(commit = true) { putString("focus_log", v) }
+
+    // Day plan: three goals a day, each with an optional time.
+    var planJson: String?
+        get() = sp.getString("plan_json", null)
+        set(v) = sp.edit(commit = true) { putString("plan_json", v) }
+    /** Wall-clock time of the goal reminder that is set, -1 to set it again. */
+    var planReminderAt: Long
+        get() = sp.getLong("plan_reminder_at", -1)
+        set(v) = sp.edit { putLong("plan_reminder_at", v) }
 
     var unlockMinutes: Int
         get() = sp.getInt("unlock_min", 10)

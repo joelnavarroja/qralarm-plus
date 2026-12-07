@@ -5,9 +5,12 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.util.UUID
 
-/** How a step ends: by its timer, by tapping "Hecho", or by scanning a code somewhere else. */
+/**
+ * How a step ends: by its timer, by tapping "Hecho", by scanning a code somewhere else, or by
+ * writing the goals of the day plan (today's in the morning, tomorrow's at night).
+ */
 @Serializable
-enum class StepMode { TIMER, MANUAL, SCAN }
+enum class StepMode { TIMER, MANUAL, SCAN, PLAN }
 
 /** The morning routine starts when the alarm is dismissed; the night one at a set time. */
 enum class RoutineKind(val key: String, val label: String) {
@@ -78,6 +81,20 @@ object RoutineStore {
             minutes = 0
         )
     )
+
+    /** The step that writes the day plan: tomorrow's at night, today's in the morning. */
+    fun planStep(kind: RoutineKind) = RoutineStep(
+        title = planTitle(kind),
+        instructions = if (kind == RoutineKind.NIGHT) {
+            "Los 3 objetivos de mañana, el más importante primero. Ponles hora y te avisará."
+        } else {
+            "Repasa los 3 objetivos de hoy (o escríbelos ahora) y ponles hora."
+        },
+        mode = StepMode.PLAN,
+        minutes = 0
+    )
+
+    fun planTitle(kind: RoutineKind) = if (kind == RoutineKind.NIGHT) "Planificar mañana" else "Plan de hoy"
 
     fun defaults(kind: RoutineKind) = if (kind == RoutineKind.NIGHT) defaultNight else defaultMorning
 

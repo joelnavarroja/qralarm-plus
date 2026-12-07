@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
@@ -40,6 +42,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.sweak.qralarm.plus.PlusPrefs
+import com.sweak.qralarm.plus.plan.DayPlans
+import com.sweak.qralarm.plus.ui.GoalsEditor
+import com.sweak.qralarm.plus.ui.SettingsGroup
 import com.sweak.qralarm.plus.ui.dialogButtonColors
 import com.sweak.qralarm.plus.ui.PlusTheme
 import com.sweak.qralarm.plus.scan.CodeScanActivity
@@ -93,7 +99,9 @@ private fun RoutineScreen(onClose: () -> Unit) {
     }
     val isLast = snapshot.index == snapshot.total - 1
 
-    Column(
+    if (step.mode == StepMode.PLAN) {
+        PlanStep(snapshot, step, isLast, onStop = { confirmStop = true })
+    } else Column(
         modifier = Modifier
             .fillMaxSize()
             .safeDrawingPadding()
@@ -214,5 +222,52 @@ private fun RoutineScreen(onClose: () -> Unit) {
                 TextButton(colors = dialogButtonColors(), onClick = { confirmStop = false }) { Text("Seguir") }
             }
         )
+    }
+}
+
+/** A step that writes the day plan: tomorrow's goals at night, today's in the morning. */
+@Composable
+private fun PlanStep(snapshot: RoutineEngine.Snapshot, step: RoutineStep, isLast: Boolean, onStop: () -> Unit) {
+    val context = LocalContext.current
+    val prefs = remember { PlusPrefs(context) }
+    val day = remember(step.id) { DayPlans.dayKey(prefs, if (snapshot.kind == RoutineKind.NIGHT) 1 else 0) }
+    var hasGoal by remember(day) { mutableStateOf(DayPlans.get(prefs, day).written.isNotEmpty()) }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .safeDrawingPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text("Paso ${snapshot.index + 1} de ${snapshot.total}", style = MaterialTheme.typography.labelLarge)
+        Spacer(Modifier.height(8.dp))
+        LinearProgressIndicator(progress = { (snapshot.index + 1f) / snapshot.total }, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(28.dp))
+        Text(step.title, fontSize = 34.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+        if (step.instructions.isNotBlank()) {
+            Spacer(Modifier.height(12.dp))
+            Text(step.instructions, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        }
+        Spacer(Modifier.height(20.dp))
+        SettingsGroup {
+            GoalsEditor(day = day, showDone = false, onChange = { plan -> hasGoal = plan.written.isNotEmpty() })
+        }
+        Spacer(Modifier.height(28.dp))
+        Button(
+            onClick = { RoutineEngine.next(context) },
+            enabled = hasGoal,
+            modifier = Modifier.fillMaxWidth().height(72.dp)
+        ) { Text(if (isLast) "Terminar" else "Hecho", fontSize = 24.sp) }
+        if (!hasGoal) {
+            Spacer(Modifier.height(8.dp))
+            Text("Escribe al menos uno para seguir.", style = MaterialTheme.typography.bodySmall)
+        }
+        Spacer(Modifier.height(8.dp))
+        if (snapshot.canStop) {
+            TextButton(colors = dialogButtonColors(), onClick = onStop) { Text("Parar rutina") }
+        } else {
+            Text("No se puede parar hasta escanear los códigos.", style = MaterialTheme.typography.bodySmall)
+        }
     }
 }

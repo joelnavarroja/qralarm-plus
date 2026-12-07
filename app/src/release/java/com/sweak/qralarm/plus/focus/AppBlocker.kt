@@ -171,7 +171,11 @@ object AppBlocker {
         val latest = active.filter { it.end != null }.maxByOrNull { it.end!! }
         val routine = active.firstOrNull { it.end == null }?.schedule?.trigger
         return BlockEnd(
-            latest?.schedule?.endMinute?.let { minuteLabel(it) },
+            // Trusted millis read as a time of day: the hour of the schedule, or a pomodoro's end.
+            latest?.end?.let { end ->
+                val at = java.util.Calendar.getInstance().apply { timeInMillis = end }
+                minuteLabel(at.get(java.util.Calendar.HOUR_OF_DAY) * 60 + at.get(java.util.Calendar.MINUTE))
+            },
             routine?.let { if (it == BlockSchedule.NIGHT) "de noche" else "de mañana" }
         )
     }

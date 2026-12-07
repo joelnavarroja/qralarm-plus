@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import com.sweak.qralarm.plus.PlusPrefs
 import com.sweak.qralarm.plus.Upstream
+import com.sweak.qralarm.plus.focus.Pomodoro
+import com.sweak.qralarm.plus.plan.DayPlans
 import com.sweak.qralarm.plus.routine.RoutineEngine
 import com.sweak.qralarm.plus.update.UpdateScheduler
 import com.sweak.qralarm.plus.wake.WakeCheck
@@ -38,6 +40,9 @@ class BootReceiver : BroadcastReceiver() {
                     // ...and so does missing a routine scan deadline while it was off.
                     RoutineEngine.restore(context)
                     UpdateScheduler.ensureScheduled(context)
+                    // Alarms are gone after a reboot or an update: the pomodoro and the goal reminders.
+                    Pomodoro.restore(context)
+                    DayPlans.reschedule(context)
                 }
             } finally {
                 pending.finish()

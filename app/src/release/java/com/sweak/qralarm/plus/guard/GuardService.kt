@@ -20,6 +20,8 @@ import com.sweak.qralarm.R
 import com.sweak.qralarm.plus.PlusPrefs
 import com.sweak.qralarm.plus.Upstream
 import com.sweak.qralarm.plus.focus.AppBlocker
+import com.sweak.qralarm.plus.focus.Pomodoro
+import com.sweak.qralarm.plus.plan.DayPlans
 import com.sweak.qralarm.plus.routine.NightRoutine
 import com.sweak.qralarm.plus.routine.RoutineEngine
 import com.sweak.qralarm.plus.sleep.Bedtime
@@ -84,6 +86,7 @@ class GuardService : AccessibilityService() {
         // A ringing state saved before the service (or the phone) stopped is stale:
         if (!Upstream.isAlarmRinging(this)) prefs.ringingSince = 0L
         prefs.bedtimeScheduledFor = -1L // reminders do not survive a reboot or an update
+        prefs.planReminderAt = -1L
         UpdateScheduler.ensureScheduled(this)
         ClockGuard.onTick(this, prefs)
         ContextCompat.registerReceiver(
@@ -134,6 +137,7 @@ class GuardService : AccessibilityService() {
 
         if (ringing && guardsActive(now)) enforceWhileRinging(now)
         ClockGuard.onTick(this, prefs)
+        Pomodoro.checkDue(this) // a pomodoro whose alarm came late (or never) still ends on time
         enforceBlockOnForeground()
         // Safety net for a protected page that loaded too slowly to be caught when it opened:
         rootInActiveWindow?.packageName?.toString()?.let { protectAppIfNeeded(it, now, force = true, retries = 0) }
@@ -163,6 +167,7 @@ class GuardService : AccessibilityService() {
                     Bedtime.reschedule(this@GuardService, next)
                     NightRoutine.reschedule(this@GuardService, next)
                 }
+                DayPlans.ensureScheduled(this@GuardService)
             }
         }
     }
@@ -427,7 +432,7 @@ class GuardService : AccessibilityService() {
         if (ringing || !::prefs.isInitialized) return
         val front = rootInActiveWindow?.packageName?.toString()
         front?.let { AppBlocker.enforce(this, prefs, it) }
-        if (!prefs.blockEnabled) return
+        if (!prefs.isInBlockWindow()) return
         // A blocked app may be on screen without being in front: split screen, pop-up or picture-in-picture.
         val visible = try {
             windows

@@ -13,6 +13,8 @@ import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Shield
@@ -25,6 +27,9 @@ import androidx.core.app.NotificationManagerCompat
 import com.sweak.qralarm.plus.PlusPrefs
 import com.sweak.qralarm.plus.focus.AppBlocker
 import com.sweak.qralarm.plus.focus.BlockSchedules
+import com.sweak.qralarm.plus.focus.Pomodoro
+import com.sweak.qralarm.plus.plan.DayPlans
+import com.sweak.qralarm.plus.stats.FocusLog
 import com.sweak.qralarm.plus.guard.GuardService
 import com.sweak.qralarm.plus.routine.RoutineKind
 import com.sweak.qralarm.plus.routine.RoutineStore
@@ -39,6 +44,7 @@ import com.sweak.qralarm.plus.update.Updater
 
 internal enum class ModuleGroup(val title: String) {
     WAKE("Al despertar"),
+    DAY("Durante el día"),
     NIGHT("Por la noche"),
     APP("La app")
 }
@@ -105,6 +111,43 @@ internal val plusModules: List<PlusModule> = listOf(
         screen = { RoutineScreen(it, RoutineKind.MORNING) }
     ),
     PlusModule(
+        key = "plan",
+        group = ModuleGroup.DAY,
+        title = "Plan del día",
+        icon = Icons.Rounded.Flag,
+        isActive = { _, prefs -> DayPlans.today(prefs).written.isNotEmpty() },
+        summary = { _, prefs ->
+            val goals = DayPlans.today(prefs).written
+            val minute = java.util.Calendar.getInstance().apply { timeInMillis = prefs.trustedNow() }
+                .let { it.get(java.util.Calendar.HOUR_OF_DAY) * 60 + it.get(java.util.Calendar.MINUTE) }
+            val next = goals.filter { !it.done && it.hasTime && it.minute >= minute }.minByOrNull { it.minute }
+            when {
+                goals.isEmpty() -> "Sin objetivos para hoy"
+                goals.all { it.done } -> "Hoy: ${goals.size} de ${goals.size} hechos"
+                next != null -> "Hoy: ${goals.count { it.done }} de ${goals.size} · ${DayPlans.timeLabel(next)} ${next.text}"
+                else -> "Hoy: ${goals.count { it.done }} de ${goals.size} hechos"
+            }
+        },
+        screen = { PlanScreen(it) }
+    ),
+    PlusModule(
+        key = "focus",
+        group = ModuleGroup.DAY,
+        title = "Pomodoro",
+        icon = Icons.Rounded.Timer,
+        isActive = { _, prefs -> Pomodoro.isRunning(prefs) },
+        summary = { _, prefs ->
+            val done = FocusLog.doneOn(FocusLog.load(prefs), DayPlans.dayKey(prefs)).size
+            val left = (Pomodoro.remainingMs(prefs) + 59_999) / 60_000
+            when (prefs.focusPhase) {
+                Pomodoro.FOCUS -> "En marcha · quedan $left min"
+                Pomodoro.BREAK -> "Descanso · quedan $left min"
+                else -> "$done de ${prefs.focusDailyGoal} hoy · ${prefs.focusMinutes}/${prefs.shortBreakMinutes} min"
+            }
+        },
+        screen = { FocusScreen(it) }
+    ),
+    PlusModule(
         key = "bedtime",
         group = ModuleGroup.NIGHT,
         title = "Hora de dormir",
@@ -135,7 +178,7 @@ internal val plusModules: List<PlusModule> = listOf(
     ),
     PlusModule(
         key = "block",
-        group = ModuleGroup.NIGHT,
+        group = ModuleGroup.DAY,
         title = "Bloquear apps",
         icon = Icons.Rounded.Block,
         isActive = { _, prefs -> prefs.blockEnabled },

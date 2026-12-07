@@ -1,6 +1,7 @@
 package com.sweak.qralarm.plus.ui
 
 import android.graphics.Color as AndroidColor
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.SystemBarStyle
 import androidx.activity.ComponentActivity
@@ -64,6 +65,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.sweak.qralarm.plus.PlusPrefs
+import com.sweak.qralarm.plus.focus.Pomodoro
 import com.sweak.qralarm.plus.guard.GuardService
 import com.sweak.qralarm.plus.sleep.Bedtime
 import com.sweak.qralarm.plus.stats.WakeLog
@@ -80,6 +82,8 @@ import java.util.Date
 class PlusActivity : ComponentActivity() {
 
     private val refresh: MutableIntState = mutableIntStateOf(0)
+    /** A module to open, asked by a notification (e.g. the pomodoro's). */
+    private val openRequest = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -88,19 +92,33 @@ class PlusActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         UpdateScheduler.ensureScheduled(this)
+        openRequest.value = intent?.getStringExtra(EXTRA_OPEN)
         setContent {
-            PlusTheme { PlusApp(refreshKey = refresh.intValue) }
+            PlusTheme {
+                PlusApp(refreshKey = refresh.intValue, openRequest = openRequest.value) { openRequest.value = null }
+            }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.getStringExtra(EXTRA_OPEN)?.let { openRequest.value = it }
     }
 
     override fun onResume() {
         super.onResume()
+        Pomodoro.checkDue(this) // its time may be up while the app was away
         refresh.intValue++ // permissions or the next alarm may have changed meanwhile
+    }
+
+    companion object {
+        const val EXTRA_OPEN = "open"
     }
 }
 
 @Composable
-private fun PlusApp(refreshKey: Int) {
+private fun PlusApp(refreshKey: Int, openRequest: String?, onOpened: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { PlusPrefs(context) }
     var tick by remember { mutableIntStateOf(0) }
@@ -119,6 +137,14 @@ private fun PlusApp(refreshKey: Int) {
     )
 
     BackHandler(enabled = current != null) { current = null }
+
+    LaunchedEffect(openRequest) {
+        if (openRequest != null) {
+            current = openRequest
+            tick++
+            onOpened()
+        }
+    }
 
     // The protection service may switch on or off while this screen is open (and the lock may end):
     LaunchedEffect(Unit) {
@@ -191,6 +217,8 @@ private fun HomeScreen(scope: ModuleScope) {
         }
 
         item { NextAlarmCard(scope) }
+
+        item { TodayCard(scope) }
 
         if (scope.locked) item { LockedBanner() }
 

@@ -146,6 +146,14 @@
             android:name=".plus.routine.NightRoutineReceiver"
             android:exported="false" />
 
+        <receiver
+            android:name=".plus.focus.PomodoroReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".plus.plan.PlanReceiver"
+            android:exported="false" />
+
     </application>
 
 </manifest>

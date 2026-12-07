@@ -11,6 +11,8 @@ import androidx.core.app.NotificationCompat
 import com.sweak.qralarm.R
 import com.sweak.qralarm.plus.PlusPrefs
 import com.sweak.qralarm.plus.focus.BlockSchedule
+import com.sweak.qralarm.plus.plan.DayPlans
+import com.sweak.qralarm.plus.stats.FocusLog
 import com.sweak.qralarm.plus.ui.PlusActivity
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -164,8 +166,10 @@ object Bedtime {
             if (sleep != null) "Luz apagada ya para dormir $sleep antes de la alarma de las ${timeLabel(alarmAt)}."
             else "Luz apagada ya: mañana lo agradecerás."
         } else {
+            val planDay = FocusLog.dayKey(bedtime + prefs.clockOffset + 8 * 3_600_000L)
+            val noPlan = DayPlans.get(prefs, planDay).written.isEmpty()
             "A las ${timeLabel(bedtime)} en la cama" + (sleep?.let { " para dormir $it" } ?: "") +
-                ". Baja la luz y deja las pantallas."
+                ". Baja la luz y deja las pantallas." + if (noPlan) " Antes, apunta tus 3 objetivos de mañana." else ""
         }
 
         val notificationManager = context.getSystemService(NotificationManager::class.java)
