@@ -488,6 +488,7 @@ object DayPlans {
 
 class PlanReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        AlarmLike.silence() // answered from the notification (or a new reminder, which rings anew)
         when (intent.action) {
             DayPlans.REMIND -> DayPlans.remind(context, intent)
             DayPlans.DONE -> DayPlans.markDone(context, intent)

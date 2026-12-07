@@ -19,6 +19,23 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.NightsStay
+import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -45,9 +62,7 @@ import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -76,8 +91,6 @@ import com.sweak.qralarm.plus.plan.DayPlans
 import com.sweak.qralarm.plus.stats.Wins
 import com.sweak.qralarm.plus.ui.PlusTheme
 import com.sweak.qralarm.plus.ui.dialogButtonColors
-import com.sweak.qralarm.plus.ui.muted
-import com.sweak.qralarm.plus.ui.plusAccent
 import java.util.UUID
 import kotlin.random.Random
 
@@ -143,27 +156,40 @@ private fun headline(kind: String) = when (kind) {
     else -> "¡Hecho!"
 }
 
-private fun emoji(kind: String) = when (kind) {
-    CelebrateActivity.KIND_ALL_GOALS -> "🏆"
-    CelebrateActivity.KIND_MORNING -> "☀️"
-    CelebrateActivity.KIND_NIGHT -> "🌙"
-    CelebrateActivity.KIND_CREED -> "🧭"
-    else -> "✅"
+/** Each kind of win has its own colour and symbol. */
+private fun tint(kind: String) = when (kind) {
+    CelebrateActivity.KIND_ALL_GOALS -> Color(0xFFFFC94D)
+    CelebrateActivity.KIND_MORNING -> Color(0xFFFFB067)
+    CelebrateActivity.KIND_NIGHT -> Color(0xFFB9A4FF)
+    CelebrateActivity.KIND_CREED -> Color(0xFF6FD6E8)
+    else -> Color(0xFF5BD08A)
 }
 
+private fun symbol(kind: String): ImageVector = when (kind) {
+    CelebrateActivity.KIND_ALL_GOALS -> Icons.Rounded.EmojiEvents
+    CelebrateActivity.KIND_MORNING -> Icons.Rounded.WbSunny
+    CelebrateActivity.KIND_NIGHT -> Icons.Rounded.NightsStay
+    CelebrateActivity.KIND_CREED -> Icons.Rounded.Explore
+    else -> Icons.Rounded.Check
+}
+
+private val OnTint = Color(0xFF15112B)
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Celebration(kind: String, what: String, onClose: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember { PlusPrefs(context) }
-    val (accent, onAccent) = plusAccent()
+    val tint = tint(kind)
     val wins = remember { Wins.forDay(prefs, DayPlans.dayKey(prefs, 0)) }
     val goals = remember { DayPlans.today(prefs).written }
     val streak = remember { Wins.streak(prefs) }
     val quote = remember { Quotes.pick(Quote.Tag.GROWTH, Quote.Tag.FOCUS, Quote.Tag.MIND, salt = 3) }
-    var feeling by remember { mutableStateOf("") }
-    var note by remember { mutableStateOf("") }
-    val photoName = remember { "${UUID.randomUUID()}.jpg" }
-    var photoTaken by remember { mutableStateOf(false) }
+    var keeping by rememberSaveable { mutableStateOf(false) }
+    var feeling by rememberSaveable { mutableStateOf("") }
+    var note by rememberSaveable { mutableStateOf("") }
+    val photoName = rememberSaveable { "${UUID.randomUUID()}.jpg" }
+    var photoTaken by rememberSaveable { mutableStateOf(false) }
     val photo = remember(photoTaken) {
         if (!photoTaken) null else runCatching {
             val file = Moments.photoFile(context, photoName)
@@ -180,6 +206,16 @@ private fun Celebration(kind: String, what: String, onClose: () -> Unit) {
         if (granted) launchCamera()
     }
     val hasSomething = feeling.isNotBlank() || note.isNotBlank() || photoTaken
+    // Progress, never a "0 of": right after doing something, show what is done.
+    val stats = remember {
+        listOfNotNull(
+            if ((kind == CelebrateActivity.KIND_GOAL || kind == CelebrateActivity.KIND_ALL_GOALS) && goals.isNotEmpty())
+                "${goals.count { it.done }}/${goals.size} objetivos" else null,
+            if (wins.achieved > 0) "${wins.achieved}/${wins.possible} victorias" else null,
+            if (wins.won) "Día ganado" else null,
+            if (streak > 1) "Racha de $streak días" else null
+        )
+    }
 
     fun save() {
         Moments.add(
@@ -198,6 +234,15 @@ private fun Celebration(kind: String, what: String, onClose: () -> Unit) {
     }
 
     Box(Modifier.fillMaxSize()) {
+        // A glow of the win's colour behind the badge.
+        Canvas(Modifier.fillMaxSize()) {
+            val center = Offset(size.width / 2, size.height * 0.24f)
+            drawCircle(
+                Brush.radialGradient(listOf(tint.copy(alpha = 0.30f), tint.copy(alpha = 0.08f), Color.Transparent), center, size.width * 0.85f),
+                radius = size.width * 0.85f,
+                center = center
+            )
+        }
         Confetti(Modifier.fillMaxSize())
         Column(
             Modifier
@@ -205,98 +250,198 @@ private fun Celebration(kind: String, what: String, onClose: () -> Unit) {
                 .safeDrawingPadding()
                 .imePadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 28.dp, vertical = 24.dp),
+                .padding(horizontal = 24.dp, vertical = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(Modifier.height(24.dp))
-            Text(emoji(kind), fontSize = 64.sp)
-            Spacer(Modifier.height(8.dp))
-            Text(headline(kind), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(if (keeping) 12.dp else 56.dp))
+            Badge(tint, symbol(kind), small = keeping)
+            Spacer(Modifier.height(if (keeping) 16.dp else 28.dp))
+            Text(
+                headline(kind),
+                style = MaterialTheme.typography.displaySmall,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                textAlign = TextAlign.Center
+            )
             if (what.isNotBlank()) {
-                Text(what, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
+                Text(
+                    what,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color.White.copy(alpha = 0.72f),
+                    textAlign = TextAlign.Center,
+                    maxLines = 3,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
             }
-            Spacer(Modifier.height(16.dp))
-            Text(
-                // Progress, never a "0 of": right after doing something, show what is done.
-                listOfNotNull(
-                    if ((kind == CelebrateActivity.KIND_GOAL || kind == CelebrateActivity.KIND_ALL_GOALS) && goals.isNotEmpty())
-                        "${goals.count { it.done }} de ${goals.size} objetivos de hoy" else null,
-                    if (wins.achieved > 0) "${wins.achieved} de ${wins.possible} victorias" else null,
-                    if (wins.won) "día ganado" else null,
-                    if (streak > 1) "racha de $streak días" else null
-                ).joinToString(" · "),
-                style = MaterialTheme.typography.titleSmall,
-                color = accent,
-                textAlign = TextAlign.Center
-            )
-            Spacer(Modifier.height(20.dp))
-            Text(
-                "«${quote.text}»",
-                style = MaterialTheme.typography.bodyLarge,
-                fontStyle = FontStyle.Italic,
-                textAlign = TextAlign.Center
-            )
-            Text("— ${quote.author}", style = MaterialTheme.typography.bodySmall, color = muted(), modifier = Modifier.padding(top = 4.dp))
-
-            Spacer(Modifier.height(28.dp))
-            Text("¿Cómo te sientes?", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Moments.FEELINGS.forEach { (icon, label) ->
-                    val on = feeling == icon
-                    Column(
-                        Modifier
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(if (on) accent.copy(alpha = 0.25f) else LocalContentColor.current.copy(alpha = 0.06f))
-                            .border(1.dp, if (on) accent else Color.Transparent, RoundedCornerShape(16.dp))
-                            .clickable { feeling = if (on) "" else icon }
-                            .padding(horizontal = 8.dp, vertical = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(icon, fontSize = 26.sp)
-                        Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+            if (stats.isNotEmpty()) {
+                Spacer(Modifier.height(18.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    stats.forEach { label ->
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = tint,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(tint.copy(alpha = 0.14f))
+                                .padding(horizontal = 14.dp, vertical = 7.dp)
+                        )
                     }
                 }
             }
-            Spacer(Modifier.height(16.dp))
-            OutlinedTextField(
-                value = note,
-                onValueChange = { note = it.take(200) },
-                placeholder = { Text("Una línea para recordarlo (opcional)") },
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(12.dp))
-            if (photo != null) {
-                Image(
-                    photo,
-                    contentDescription = "Tu foto",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(20.dp))
-                )
-                TextButton(colors = dialogButtonColors(), onClick = { launchCamera() }) { Text("Repetir la foto") }
-            } else {
-                OutlinedButton(
-                    onClick = {
-                        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-                        if (granted) launchCamera() else askCamera.launch(Manifest.permission.CAMERA)
-                    },
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = LocalContentColor.current),
-                    modifier = Modifier.fillMaxWidth()
+            if (!keeping) {
+                Spacer(Modifier.height(32.dp))
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(Color.White.copy(alpha = 0.06f))
+                        .padding(horizontal = 22.dp, vertical = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Icon(Icons.Rounded.PhotoCamera, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Foto del momento")
+                    Text("“", fontSize = 40.sp, lineHeight = 40.sp, color = tint, fontWeight = FontWeight.Bold)
+                    Text(
+                        quote.text,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontStyle = FontStyle.Italic,
+                        color = Color.White.copy(alpha = 0.9f),
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        quote.author.uppercase(),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White.copy(alpha = 0.5f),
+                        modifier = Modifier.padding(top = 10.dp)
+                    )
                 }
-            }
-            Spacer(Modifier.height(20.dp))
-            Button(
-                onClick = { if (hasSomething) save() else onClose() },
-                colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = onAccent),
-                modifier = Modifier.fillMaxWidth().height(56.dp)
-            ) { Text(if (hasSomething) "Guardar el momento" else "Seguir", style = MaterialTheme.typography.titleMedium) }
-            if (hasSomething) {
+                Spacer(Modifier.height(36.dp))
+                Button(
+                    onClick = onClose,
+                    shape = RoundedCornerShape(18.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = tint, contentColor = OnTint),
+                    modifier = Modifier.fillMaxWidth().height(58.dp)
+                ) { Text("Seguir", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) }
+                Spacer(Modifier.height(8.dp))
+                TextButton(onClick = { keeping = true }, colors = ButtonDefaults.textButtonColors(contentColor = Color.White.copy(alpha = 0.8f))) {
+                    Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Guardar este momento", style = MaterialTheme.typography.titleSmall)
+                }
+            } else {
+                Spacer(Modifier.height(24.dp))
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(Color.White.copy(alpha = 0.06f))
+                        .padding(18.dp)
+                ) {
+                    Text("¿Cómo te sientes?", style = MaterialTheme.typography.titleSmall, color = Color.White)
+                    Spacer(Modifier.height(12.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Moments.FEELINGS.forEach { (icon, _) ->
+                            val on = feeling == icon
+                            Box(
+                                Modifier
+                                    .size(52.dp)
+                                    .clip(CircleShape)
+                                    .background(if (on) tint.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.06f))
+                                    .border(2.dp, if (on) tint else Color.Transparent, CircleShape)
+                                    .clickable { feeling = if (on) "" else icon },
+                                contentAlignment = Alignment.Center
+                            ) { Text(icon, fontSize = 24.sp) }
+                        }
+                    }
+                    Text(
+                        Moments.FEELINGS.firstOrNull { it.first == feeling }?.second ?: "Elige uno (o ninguno)",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (feeling.isNotBlank()) tint else Color.White.copy(alpha = 0.5f),
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    OutlinedTextField(
+                        value = note,
+                        onValueChange = { note = it.take(200) },
+                        placeholder = { Text("Una línea para recordarlo") },
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    if (photo != null) {
+                        Box {
+                            Image(
+                                photo,
+                                contentDescription = "Tu foto",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxWidth().height(200.dp).clip(RoundedCornerShape(16.dp))
+                            )
+                            TextButton(
+                                onClick = { launchCamera() },
+                                colors = ButtonDefaults.textButtonColors(containerColor = Color.Black.copy(alpha = 0.45f), contentColor = Color.White),
+                                modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)
+                            ) { Text("Repetir") }
+                        }
+                    } else {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(56.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
+                                .clickable {
+                                    val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                                    if (granted) launchCamera() else askCamera.launch(Manifest.permission.CAMERA)
+                                },
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.PhotoCamera, contentDescription = null, tint = Color.White.copy(alpha = 0.85f))
+                            Spacer(Modifier.width(10.dp))
+                            Text("Hacer una foto", style = MaterialTheme.typography.titleSmall, color = Color.White.copy(alpha = 0.85f))
+                        }
+                    }
+                }
+                Spacer(Modifier.height(20.dp))
+                Button(
+                    onClick = { if (hasSomething) save() else onClose() },
+                    shape = RoundedCornerShape(18.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = tint, contentColor = OnTint),
+                    modifier = Modifier.fillMaxWidth().height(58.dp)
+                ) { Text(if (hasSomething) "Guardar el momento" else "Seguir", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) }
                 TextButton(colors = dialogButtonColors(), onClick = onClose) { Text("No guardar") }
             }
+        }
+    }
+}
+
+/** The symbol of the win in a glowing disc: pops in, then a soft ring keeps pulsing out. */
+@Composable
+private fun Badge(tint: Color, icon: ImageVector, small: Boolean) {
+    val pop = remember { Animatable(0.4f) }
+    LaunchedEffect(Unit) { pop.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = 260f)) }
+    val pulse = rememberInfiniteTransition(label = "pulse")
+    val ring by pulse.animateFloat(0f, 1f, infiniteRepeatable(tween(1_800, easing = LinearEasing)), label = "ring")
+    val disc = if (small) 76.dp else 112.dp
+    Box(Modifier.size(disc * 1.7f), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val r = disc.toPx() / 2
+            drawCircle(tint.copy(alpha = 0.35f * (1 - ring)), radius = r * (1f + 0.7f * ring), style = Stroke(width = 3.dp.toPx()))
+            drawCircle(tint.copy(alpha = 0.12f), radius = r * 1.22f)
+        }
+        Box(
+            Modifier
+                .size(disc)
+                .scale(pop.value)
+                .clip(CircleShape)
+                .background(Brush.linearGradient(listOf(tint, lerp(tint, Color.Black, 0.25f)))),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, contentDescription = null, tint = OnTint, modifier = Modifier.size(disc * 0.55f))
         }
     }
 }

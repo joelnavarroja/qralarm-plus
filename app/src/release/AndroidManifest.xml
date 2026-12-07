@@ -103,6 +103,10 @@
             android:theme="@style/Theme.Despertar"
             android:turnScreenOn="true" />
 
+        <receiver
+            android:name=".plus.alert.SilenceReceiver"
+            android:exported="false" />
+
         <activity
             android:name=".plus.alert.ReminderActivity"
             android:excludeFromRecents="true"

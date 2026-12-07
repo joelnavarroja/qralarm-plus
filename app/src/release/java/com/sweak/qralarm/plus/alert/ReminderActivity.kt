@@ -53,41 +53,15 @@ import com.sweak.qralarm.plus.ui.plusAccent
  */
 class ReminderActivity : ComponentActivity() {
 
-    private val ringer by lazy { AlarmLike.Ringer(this) }
-
-    /** Left or answered: a recreated screen (rotation, theme…) does not ring again. */
-    private var silenced = false
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        silenced = savedInstanceState?.getBoolean(KEY_SILENCED) ?: false
-        if (!silenced) ringer.start(intent.getStringExtra(EXTRA_CHANNEL))
         render()
-    }
-
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        outState.putBoolean(KEY_SILENCED, silenced)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        ringer.start(intent.getStringExtra(EXTRA_CHANNEL))
         render()
-    }
-
-    override fun onStop() {
-        super.onStop()
-        if (!isChangingConfigurations) {
-            ringer.stop()
-            silenced = true
-        }
-    }
-
-    override fun onDestroy() {
-        ringer.stop()
-        super.onDestroy()
     }
 
     private fun render() {
@@ -141,7 +115,7 @@ class ReminderActivity : ComponentActivity() {
     }
 
     private fun close() {
-        ringer.stop()
+        AlarmLike.silence()
         val id = intent.getIntExtra(EXTRA_NOTIFICATION, 0)
         if (id != 0) getSystemService(NotificationManager::class.java).cancel(id)
         finish()
@@ -151,7 +125,6 @@ class ReminderActivity : ComponentActivity() {
     data class Answer(val label: String, val action: String)
 
     companion object {
-        private const val KEY_SILENCED = "silenced"
         const val KIND_FOCUS = "focus"
         const val KIND_REVIEW = "review"
         const val KIND_BEDTIME = "bedtime"

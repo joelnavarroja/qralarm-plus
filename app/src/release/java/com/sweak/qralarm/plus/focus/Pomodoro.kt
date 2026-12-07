@@ -320,6 +320,7 @@ object Pomodoro {
 
 class PomodoroReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        AlarmLike.silence() // answered from the notification (or a new reminder, which rings anew)
         when (intent.action) {
             Pomodoro.ACTION_PHASE_END -> Pomodoro.onPhaseEnd(context)
             Pomodoro.ACTION_START -> Pomodoro.start(

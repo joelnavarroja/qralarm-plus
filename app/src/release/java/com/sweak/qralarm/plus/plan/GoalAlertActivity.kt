@@ -63,40 +63,14 @@ import com.sweak.qralarm.plus.ui.plusAccent
  */
 class GoalAlertActivity : ComponentActivity() {
 
-    private val ringer by lazy { AlarmLike.Ringer(this) }
-
-    /** Left or answered: a recreated screen (rotation, theme…) does not ring again. */
-    private var silenced = false
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        silenced = savedInstanceState?.getBoolean(KEY_SILENCED) ?: false
-        if (!silenced) ringer.start(DayPlans.CHANNEL)
         render()
-    }
-
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        outState.putBoolean(KEY_SILENCED, silenced)
-    }
-
-    override fun onStop() {
-        super.onStop()
-        if (!isChangingConfigurations) {
-            ringer.stop()
-            silenced = true
-        }
-    }
-
-    override fun onDestroy() {
-        ringer.stop()
-        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        ringer.start(DayPlans.CHANNEL)
         render()
     }
 
@@ -165,13 +139,12 @@ class GoalAlertActivity : ComponentActivity() {
     }
 
     private fun close() {
-        ringer.stop()
+        AlarmLike.silence()
         DayPlans.dismissReminder(this)
         finish()
     }
 
     companion object {
-        private const val KEY_SILENCED = "silenced"
         private const val EXTRA_DAY = "day"
         private const val EXTRA_GOAL = "goal"
         private const val EXTRA_TEST = "test"
