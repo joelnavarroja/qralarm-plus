@@ -1,0 +1,149 @@
+package com.sweak.qralarm.plus.stats
+
+import com.sweak.qralarm.plus.PlusPrefs
+import com.sweak.qralarm.plus.plan.DayPlans
+import java.util.Calendar
+
+/** The small wins a day can have; each one is counted only on days it applies. */
+enum class WinKind(val title: String) {
+    WAKE("Arriba a la primera"),
+    MORNING_ROUTINE("Rutina de mañana"),
+    GOALS("Objetivos del día"),
+    FOCUS("Meta de pomodoros"),
+    NIGHT_ROUTINE("Rutina de noche")
+}
+
+/** One win on one day: whether it counts, whether it is done, and a short line on how it went. */
+class Win(val kind: WinKind, val applies: Boolean, val done: Boolean, val detail: String)
+
+class DayWins(val day: String, val wins: List<Win>) {
+    val possible: Int get() = wins.count { it.applies }
+    val achieved: Int get() = wins.count { it.applies && it.done }
+
+    /** A day "won": more than half of the wins that applied that day. */
+    val won: Boolean get() = possible > 0 && achieved * 2 > possible
+}
+
+/**
+ * The day's wins, from what the app already logs: the mornings, the routines, the plan and the
+ * pomodoros. Nothing to fill in by hand: doing the things is what counts.
+ */
+object Wins {
+
+    private const val KEEP_DAYS = 60
+
+    /** The night routine was finished: it counts for the evening it started (after midnight too). */
+    fun onNightRoutineDone(prefs: PlusPrefs) {
+        val started = prefs.routineStartedAt.takeIf { it > 0 } ?: System.currentTimeMillis()
+        val day = FocusLog.dayKey(started + prefs.clockOffset - 6 * 3_600_000L)
+        val cutoff = DayPlans.dayKey(prefs, -KEEP_DAYS)
+        prefs.nightDoneDays = (prefs.nightDoneDays + day).filter { it >= cutoff }.toSet()
+    }
+
+    /** The first day the night routine was logged. */
+    private fun since(prefs: PlusPrefs): String =
+        prefs.winsSince.ifBlank { DayPlans.dayKey(prefs, 0).also { prefs.winsSince = it } }
+
+    private fun dayStart(day: String): Long? = try {
+        val (y, m, d) = day.split('-').map { it.toInt() }
+        Calendar.getInstance().apply {
+            clear()
+            set(y, m - 1, d, 0, 0, 0)
+        }.timeInMillis
+    } catch (_: Throwable) {
+        null
+    }
+
+    /** Everything the wins are read from, loaded once for many days. */
+    private class Logs(prefs: PlusPrefs) {
+        val mornings = WakeLog.load(prefs)
+        val plans = DayPlans.loadAll(prefs).associateBy { it.day }
+        val focus = FocusLog.load(prefs)
+    }
+
+    fun forDay(prefs: PlusPrefs, day: String): DayWins = forDay(prefs, day, DayPlans.dayKey(prefs, 0), Logs(prefs))
+
+    private fun forDay(prefs: PlusPrefs, day: String, today: String, logs: Logs): DayWins {
+        val isToday = day == today
+        val start = dayStart(day) ?: 0L
+        val morning = logs.mornings.lastOrNull { it.ringAt + prefs.clockOffset in start until start + 86_400_000L }
+        val plan = logs.plans[day]?.written.orEmpty()
+        val log = logs.focus
+        val pomodoros = FocusLog.doneOn(log, day).size
+        val triedFocus = log.any { it.day == day }
+        val goal = prefs.focusDailyGoal
+
+        val wake = Win(
+            WinKind.WAKE,
+            applies = morning != null,
+            done = morning?.isClean == true,
+            detail = when {
+                morning == null -> if (isToday) "Sin alarma hoy" else "Sin alarma"
+                morning.isClean -> "Sin aplazar" + (morning.minutesToGetUp?.let { if (it <= 1) "" else ", en $it min" } ?: "")
+                morning.dismissedAt == 0L -> "Aún sonando o sin escanear"
+                morning.snoozes > 0 -> if (morning.snoozes == 1) "Aplazada 1 vez" else "Aplazada ${morning.snoozes} veces"
+                else -> "Falló la comprobación de despierto"
+            }
+        )
+        val routine = Win(
+            WinKind.MORNING_ROUTINE,
+            applies = morning != null && (prefs.routineEnabled || morning.routineDone),
+            done = morning?.routineDone == true,
+            detail = when {
+                morning?.routineDone == true -> "Completada"
+                !prefs.routineEnabled -> "Desactivada"
+                morning == null -> "Empieza al apagar la alarma"
+                else -> "Sin terminar"
+            }
+        )
+        val goals = Win(
+            WinKind.GOALS,
+            applies = plan.isNotEmpty(),
+            done = plan.isNotEmpty() && plan.all { it.done },
+            detail = if (plan.isEmpty()) (if (isToday) "Sin plan: escribe tus 3 objetivos" else "Sin plan")
+            else "${plan.count { it.done }} de ${plan.size} hechos"
+        )
+        val focus = Win(
+            WinKind.FOCUS,
+            applies = goal > 0 && (triedFocus || (isToday && log.isNotEmpty())),
+            done = goal > 0 && pomodoros >= goal,
+            detail = if (pomodoros == 0 && !triedFocus) "Ninguno todavía" else "$pomodoros de $goal"
+        )
+        val nightDone = day in prefs.nightDoneDays
+        val night = Win(
+            WinKind.NIGHT_ROUTINE,
+            // Finished night routines are logged since this version: older days do not count as missed.
+            applies = (prefs.nightRoutineEnabled && day >= since(prefs)) || nightDone,
+            done = nightDone,
+            detail = when {
+                nightDone -> "Completada"
+                !prefs.nightRoutineEnabled -> "Desactivada"
+                isToday -> "Esta noche"
+                else -> "No se hizo"
+            }
+        )
+        return DayWins(day, listOf(wake, routine, goals, focus, night))
+    }
+
+    /** The last [count] days, oldest first, ending today. */
+    fun lastDays(prefs: PlusPrefs, count: Int = 7): List<DayWins> {
+        val today = DayPlans.dayKey(prefs, 0)
+        val logs = Logs(prefs)
+        return (count - 1 downTo 0).map { forDay(prefs, DayPlans.dayKey(prefs, -it), today, logs) }
+    }
+
+    /** Days won in a row, up to yesterday, plus today once it is won (today is still being played). */
+    fun streak(prefs: PlusPrefs): Int {
+        val today = DayPlans.dayKey(prefs, 0)
+        val logs = Logs(prefs)
+        var streak = if (forDay(prefs, today, today, logs).won) 1 else 0
+        var offset = -1
+        while (offset > -KEEP_DAYS) {
+            val day = forDay(prefs, DayPlans.dayKey(prefs, offset), today, logs)
+            if (!day.won) break
+            streak++
+            offset--
+        }
+        return streak
+    }
+}

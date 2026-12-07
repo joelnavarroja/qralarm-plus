@@ -38,6 +38,7 @@ import com.sweak.qralarm.plus.ui.PlusTheme
 import com.sweak.qralarm.plus.ui.dialogButtonColors
 import kotlinx.coroutines.delay
 import com.sweak.qralarm.plus.PlusPrefs
+import com.sweak.qralarm.plus.guard.GuardService
 import com.sweak.qralarm.plus.scan.CodeScanActivity
 
 /** Shown instead of a blocked app: go back to the home screen, or scan the code to use it a while. */
@@ -59,6 +60,11 @@ class BlockActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        GuardService.instance?.hideCover()
     }
 
     override fun onNewIntent(intent: Intent) {

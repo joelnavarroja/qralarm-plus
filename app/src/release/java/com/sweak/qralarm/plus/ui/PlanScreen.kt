@@ -14,12 +14,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -53,6 +56,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sweak.qralarm.plus.PlusPrefs
+import com.sweak.qralarm.plus.focus.AppBlocker
 import com.sweak.qralarm.plus.focus.Pomodoro
 import com.sweak.qralarm.plus.plan.DayPlan
 import com.sweak.qralarm.plus.plan.DayPlans
@@ -87,6 +91,7 @@ internal fun GoalsEditor(day: String, showDone: Boolean, onFocus: ((Goal) -> Uni
     var dirty by remember(day) { mutableStateOf(false) }
     var picking by remember { mutableIntStateOf(-1) }
     val pomodoros = remember(day) { FocusLog.load(prefs) }
+    val remind = prefs.planRemind
     val latestGoals by rememberUpdatedState(goals)
     val latestDirty by rememberUpdatedState(dirty)
 
@@ -146,7 +151,13 @@ internal fun GoalsEditor(day: String, showDone: Boolean, onFocus: ((Goal) -> Uni
                         AssistChip(
                             onClick = { focusManager.clearFocus(); picking = index },
                             label = { Text(DayPlans.timeLabel(goal) ?: "Poner hora") },
-                            leadingIcon = { Icon(Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            leadingIcon = {
+                                Icon(
+                                    if (goal.hasTime && remind && !goal.done) Icons.Rounded.NotificationsActive else Icons.Rounded.Schedule,
+                                    contentDescription = if (goal.hasTime && remind && !goal.done) "Con aviso" else null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            },
                             colors = AssistChipDefaults.assistChipColors(
                                 labelColor = LocalContentColor.current,
                                 leadingIconContentColor = LocalContentColor.current
@@ -229,6 +240,14 @@ internal fun PlanScreen(scope: ModuleScope) {
     var editorKey by remember { mutableIntStateOf(0) }
     var current by remember(day, editorKey) { mutableStateOf(DayPlans.get(prefs, day)) }
     val leftover = remember(day, editorKey) { if (tomorrow) emptyList() else DayPlans.leftover(prefs) }
+    var pickingReview by remember { mutableStateOf(false) }
+    // A notification asked for tomorrow's tab while this screen was already open:
+    LaunchedEffect(scope.version) {
+        if (PlanNav.openTomorrow) {
+            PlanNav.openTomorrow = false
+            tomorrow = true
+        }
+    }
 
     PlusScreenScaffold(title = "Plan del día", onBack = scope.back) {
         item {
@@ -258,6 +277,14 @@ internal fun PlanScreen(scope: ModuleScope) {
                         style = MaterialTheme.typography.bodyMedium,
                         color = if (done == written.size) Ok else muted()
                     )
+                }
+                val nextReminder = remember(current, scope.version) { DayPlans.nextReminderLabel(prefs) }
+                if (nextReminder != null) {
+                    Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = muted(), modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(nextReminder, style = MaterialTheme.typography.bodySmall, color = muted(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
         }
@@ -293,6 +320,96 @@ internal fun PlanScreen(scope: ModuleScope) {
                             editorKey++
                         }) { Text("Traer a hoy") }
                     }
+                }
+            }
+        }
+
+        if (tomorrow) {
+            val pendingToday = DayPlans.today(prefs).written.filter { !it.done }
+            val room = DayPlans.MAX_GOALS - current.written.size
+            if (pendingToday.isNotEmpty() && room > 0) item {
+                SettingsGroup {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                if (pendingToday.size == 1) "Hoy queda 1 sin hacer" else "Hoy quedan ${pendingToday.size} sin hacer",
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            Text(pendingToday.joinToString(" · ") { it.text }, style = MaterialTheme.typography.bodySmall, color = muted(), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        FilledTonalButton(onClick = {
+                            DayPlans.carryOver(context)
+                            editorKey++
+                        }) { Text("Pasar a mañana") }
+                    }
+                }
+            }
+        }
+
+        item {
+            val problem = remember(scope.version) { DayPlans.problem(context) }
+            SettingsGroup("Avisos") {
+                if (problem != null) {
+                    ActionSetting(
+                        title = "No te llegarán bien",
+                        description = problem.first,
+                        action = "Arreglar",
+                        ok = false
+                    ) { runCatching { context.startActivity(problem.second) } }
+                    RowDivider()
+                }
+                SwitchSetting(
+                    title = "A la hora de cada objetivo",
+                    checked = prefs.planRemind,
+                    description = "Con botones para empezar un pomodoro o marcarlo hecho."
+                ) { prefs.planRemind = it; DayPlans.reschedule(context); scope.refresh() }
+                RowDivider()
+                SwitchSetting(
+                    title = "En pantalla completa",
+                    checked = prefs.planFullScreen,
+                    enabled = prefs.planRemind,
+                    description = "A la hora sale como una alarma, también con el móvil bloqueado. El aviso previo es una notificación normal."
+                ) { prefs.planFullScreen = it; scope.refresh() }
+                RowDivider()
+                val lead = prefs.planLeadMinutes
+                StepperSetting(
+                    title = "Aviso previo",
+                    value = if (lead == 0) "No" else "$lead min",
+                    enabled = prefs.planRemind,
+                    description = if (lead == 0) "Solo a la hora." else "Otro aviso $lead min antes, para llegar preparado.",
+                    canDecrease = lead > 0,
+                    canIncrease = lead < 60,
+                    onDecrease = { prefs.planLeadMinutes = (lead - 5).coerceAtLeast(0); DayPlans.reschedule(context); scope.refresh() },
+                    onIncrease = { prefs.planLeadMinutes = (lead + 5).coerceAtMost(60); DayPlans.reschedule(context); scope.refresh() }
+                )
+                RowDivider()
+                SwitchSetting(
+                    title = "Repaso de la noche",
+                    checked = prefs.planReview,
+                    description = "Cómo ha ido el día, pasar lo pendiente a mañana y planificarlo."
+                ) { prefs.planReview = it; DayPlans.reschedule(context); scope.refresh() }
+                if (prefs.planReview) {
+                    RowDivider()
+                    ValueSetting("Hora del repaso", AppBlocker.minuteLabel(prefs.planReviewMinute)) { pickingReview = true }
+                }
+                RowDivider()
+                ValueSetting("Sonido de los avisos", "Elegir", description = "Tono y vibración, en los ajustes del móvil.") {
+                    runCatching { context.startActivity(DayPlans.channelSettingsIntent(context)) }
+                }
+                RowDivider()
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "¿No te llegan? Prueba cómo se ven y suenan.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = muted(),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    OutlinedButton(
+                        onClick = { DayPlans.test(context) },
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = LocalContentColor.current)
+                    ) { Text("Probar aviso") }
                 }
             }
         }
@@ -337,6 +454,20 @@ internal fun PlanScreen(scope: ModuleScope) {
                     "te avisa y te ofrece empezar un pomodoro con él."
             )
         }
+    }
+
+    if (pickingReview) {
+        TimeDialog(
+            initialMinute = prefs.planReviewMinute,
+            onDismiss = { pickingReview = false },
+            onSave = { minute ->
+                prefs.planReviewMinute = minute
+                prefs.planReviewDay = "" // a time later today still counts today
+                DayPlans.reschedule(context)
+                pickingReview = false
+                scope.refresh()
+            }
+        )
     }
 }
 
@@ -389,7 +520,15 @@ internal fun TodayCard(scope: ModuleScope) {
                             modifier = Modifier.weight(1f)
                         )
                         DayPlans.timeLabel(goal)?.let {
-                            Text(it, style = MaterialTheme.typography.bodyMedium, color = muted(), modifier = Modifier.padding(start = 8.dp))
+                            if (prefs.planRemind && !goal.done) {
+                                Icon(
+                                    Icons.Rounded.NotificationsActive,
+                                    contentDescription = "Con aviso",
+                                    tint = muted(),
+                                    modifier = Modifier.padding(start = 8.dp).size(14.dp)
+                                )
+                            }
+                            Text(it, style = MaterialTheme.typography.bodyMedium, color = muted(), modifier = Modifier.padding(start = 4.dp))
                         }
                         if (!goal.done && !Pomodoro.isRunning(prefs)) {
                             IconButton(onClick = { Pomodoro.start(context, goal.text, goal.id); scope.open("focus") }) {

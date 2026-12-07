@@ -210,7 +210,7 @@ object WakeCheck {
         }
     }
 
-    private fun ensureChannel(context: Context) {
+    internal fun ensureChannel(context: Context) {
         val notificationManager = context.getSystemService(NotificationManager::class.java)
         if (notificationManager.getNotificationChannel(CHANNEL_ID) != null) return
         notificationManager.createNotificationChannel(

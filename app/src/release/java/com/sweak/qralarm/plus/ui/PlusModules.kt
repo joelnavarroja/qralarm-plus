@@ -16,6 +16,7 @@ import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Insights
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -85,6 +86,15 @@ internal val plusModules: List<PlusModule> = listOf(
             else "${guardsOn(prefs)} de 4 bloqueos activos"
         },
         screen = { RingingScreen(it) }
+    ),
+    PlusModule(
+        key = "sound",
+        group = ModuleGroup.WAKE,
+        title = "Sonido de la alarma",
+        icon = Icons.Rounded.MusicNote,
+        isActive = { _, _ -> true },
+        summary = { _, prefs -> prefs.alarmSoundSummary.ifBlank { "Tono, volumen, vibración y subida gradual" } },
+        screen = { SoundScreen(it) }
     ),
     PlusModule(
         key = "wake_check",
@@ -238,6 +248,15 @@ internal val plusModules: List<PlusModule> = listOf(
                 if (prefs.autoUpdate) "automáticas" else "manuales"
         },
         screen = { UpdatesScreen(it) }
+    ),
+    PlusModule(
+        key = "wins",
+        group = null,
+        title = "Victorias",
+        icon = Icons.Rounded.Insights,
+        isActive = { _, _ -> true },
+        summary = { _, prefs -> "Racha: ${com.sweak.qralarm.plus.stats.Wins.streak(prefs)}" },
+        screen = { WinsScreen(it) }
     ),
     PlusModule(
         key = "mornings",

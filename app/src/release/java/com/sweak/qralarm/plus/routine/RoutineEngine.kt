@@ -25,6 +25,7 @@ import com.sweak.qralarm.plus.PlusPrefs
 import com.sweak.qralarm.plus.Upstream
 import com.sweak.qralarm.plus.guard.GuardService
 import com.sweak.qralarm.plus.stats.WakeLog
+import com.sweak.qralarm.plus.stats.Wins
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -241,6 +242,7 @@ object RoutineEngine {
         notificationManager.cancel(NOTIFICATION_ID)
         if (completed) {
             if (kind == RoutineKind.MORNING) WakeLog.onRoutineDone(prefs)
+            if (kind == RoutineKind.NIGHT) Wins.onNightRoutineDone(prefs)
             vibrate(context)
             ensureChannel(context)
             notificationManager.notify(

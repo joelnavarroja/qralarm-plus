@@ -92,6 +92,18 @@
             android:theme="@style/Theme.Despertar" />
 
         <activity
+            android:name=".plus.plan.GoalAlertActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="Objetivo"
+            android:launchMode="singleTask"
+            android:screenOrientation="portrait"
+            android:showWhenLocked="true"
+            android:taskAffinity="com.sweak.qralarm.plus.goal"
+            android:theme="@style/Theme.Despertar"
+            android:turnScreenOn="true" />
+
+        <activity
             android:name=".plus.focus.BlockActivity"
             android:excludeFromRecents="true"
             android:exported="false"

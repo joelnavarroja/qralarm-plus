@@ -65,6 +65,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.sweak.qralarm.plus.PlusPrefs
+import com.sweak.qralarm.plus.plan.DayPlans
 import com.sweak.qralarm.plus.focus.Pomodoro
 import com.sweak.qralarm.plus.guard.GuardService
 import com.sweak.qralarm.plus.sleep.Bedtime
@@ -140,7 +141,8 @@ private fun PlusApp(refreshKey: Int, openRequest: String?, onOpened: () -> Unit)
 
     LaunchedEffect(openRequest) {
         if (openRequest != null) {
-            current = openRequest
+            if (openRequest == DayPlans.PLAN_TOMORROW) PlanNav.openTomorrow = true
+            current = if (openRequest == DayPlans.PLAN_TOMORROW) "plan" else openRequest
             tick++
             onOpened()
         }
@@ -184,7 +186,6 @@ private fun HomeScreen(scope: ModuleScope) {
     val prefs = scope.prefs
     val guardOn = remember(scope.version) { GuardService.isRunning() }
     val pending = remember(scope.version) { pendingSetup(context, prefs) }
-    val mornings = remember(scope.version) { WakeLog.load(prefs) }
     // Read here, not inside the list items, so every row refreshes when something changes:
     val states = remember(scope.version) {
         plusModules.associate { it.key to (it.summary(context, prefs) to it.isActive(context, prefs)) }
@@ -220,6 +221,8 @@ private fun HomeScreen(scope: ModuleScope) {
 
         item { TodayCard(scope) }
 
+        item { WinsCard(scope) }
+
         if (scope.locked) item { LockedBanner() }
 
         if (pending > 0) {
@@ -250,8 +253,6 @@ private fun HomeScreen(scope: ModuleScope) {
                 }
             }
         }
-
-        item { MorningsSummary(mornings) { scope.open("mornings") } }
 
         ModuleGroup.entries.forEach { group ->
             val modules = plusModules.filter { it.group == group }

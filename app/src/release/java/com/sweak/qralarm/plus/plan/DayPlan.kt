@@ -7,11 +7,17 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import com.sweak.qralarm.R
 import com.sweak.qralarm.plus.PlusPrefs
 import com.sweak.qralarm.plus.focus.AppBlocker
 import com.sweak.qralarm.plus.focus.Pomodoro
+import com.sweak.qralarm.plus.guard.GuardService
 import com.sweak.qralarm.plus.stats.FocusLog
 import com.sweak.qralarm.plus.ui.PlusActivity
 import kotlinx.serialization.Serializable
@@ -53,6 +59,7 @@ object DayPlans {
     private const val EXTRA_GOAL = "goal"
 
     private const val CHANNEL_ID = "despertar_plan"
+    internal const val CHANNEL = CHANNEL_ID
     private const val NOTIFICATION_ID = 7_970
     private const val RC_REMIND = 7_971
     private const val RC_OPEN = 7_972
@@ -111,7 +118,20 @@ object DayPlans {
 
     // --- Reminders ----------------------------------------------------------------------------
 
-    private class Next(val day: String, val goal: Goal, val at: Long)
+    private const val ACTION_REVIEW = "com.sweak.qralarm.plus.PLAN_REVIEW"
+    private const val ACTION_CARRY = "com.sweak.qralarm.plus.PLAN_CARRY"
+    private const val EXTRA_EARLY = "early"
+    private const val EXTRA_SNOOZED = "snoozed"
+    private const val RC_SNOOZE = 7_979
+    private const val RC_ALERT = 7_980
+    const val SNOOZE_MINUTES = 10
+    private const val REVIEW_NOTIFICATION_ID = 7_975
+    private const val RC_REVIEW = 7_976
+    private const val RC_REVIEW_OPEN = 7_977
+    private const val RC_CARRY = 7_978
+
+    /** A goal reminder: at its time, or [early] (the heads-up some minutes before). */
+    private class Next(val day: String, val goal: Goal, val at: Long, val early: Boolean)
 
     /** The phone-clock time of [goal] on [offset] days from today. */
     private fun wallTime(prefs: PlusPrefs, offset: Int, goal: Goal): Long {
@@ -127,91 +147,184 @@ object DayPlans {
     }
 
     private fun next(prefs: PlusPrefs, now: Long = System.currentTimeMillis()): Next? {
+        if (!prefs.planRemind) return null
+        val lead = prefs.planLeadMinutes * 60_000L
         var best: Next? = null
+        fun consider(candidate: Next) {
+            if (candidate.at > now && (best == null || candidate.at < best!!.at)) best = candidate
+        }
         for (offset in 0..1) {
             val day = dayKey(prefs, offset)
             for (goal in get(prefs, day).written) {
                 if (!goal.hasTime || goal.done) continue
                 val at = wallTime(prefs, offset, goal)
-                if (at > now && (best == null || at < best.at)) best = Next(day, goal, at)
+                if (lead > 0) consider(Next(day, goal, at - lead, early = true))
+                consider(Next(day, goal, at, early = false))
             }
         }
         return best
     }
 
-    private fun remindIntent(context: Context, day: String, goalId: String): PendingIntent = PendingIntent.getBroadcast(
+    /** The next review time (phone clock): today's if still to come and not shown, else tomorrow's. */
+    private fun nextReview(prefs: PlusPrefs, now: Long = System.currentTimeMillis()): Long? {
+        if (!prefs.planReview) return null
+        val minute = prefs.planReviewMinute
+        for (offset in 0..1) {
+            if (offset == 0 && prefs.planReviewDay == dayKey(prefs, 0)) continue
+            val at = wallTime(prefs, offset, Goal(minute = minute))
+            if (at > now) return at
+        }
+        return null
+    }
+
+    private fun remindIntent(context: Context, day: String, goalId: String, early: Boolean): PendingIntent = PendingIntent.getBroadcast(
         context,
         RC_REMIND,
         Intent(context, PlanReceiver::class.java)
             .setAction(ACTION_REMIND)
             .putExtra(EXTRA_DAY, day)
-            .putExtra(EXTRA_GOAL, goalId),
+            .putExtra(EXTRA_GOAL, goalId)
+            .putExtra(EXTRA_EARLY, early),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
 
-    /** Sets the reminder of the next goal with a time, replacing the one set before. */
-    fun reschedule(context: Context) {
-        val prefs = PlusPrefs(context)
-        val alarmManager = context.getSystemService(AlarmManager::class.java)
-        alarmManager.cancel(remindIntent(context, "", ""))
-        val next = next(prefs)
-        prefs.planReminderAt = next?.at ?: 0L
-        if (next == null) return
-        val intent = remindIntent(context, next.day, next.goal.id)
+    private fun reviewIntent(context: Context): PendingIntent = PendingIntent.getBroadcast(
+        context,
+        RC_REVIEW,
+        Intent(context, PlanReceiver::class.java).setAction(ACTION_REVIEW),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+
+    private fun setAlarm(alarmManager: AlarmManager, at: Long, intent: PendingIntent) {
         try {
-            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next.at, intent)
+            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent)
         } catch (_: SecurityException) {
-            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next.at, intent)
+            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent)
         }
     }
 
-    /** Called now and then by the guard: sets the reminder again if it is missing or outdated. */
+    /** Sets the next goal reminder and the evening review, replacing the ones set before. */
+    fun reschedule(context: Context) {
+        val prefs = PlusPrefs(context)
+        val alarmManager = context.getSystemService(AlarmManager::class.java)
+        alarmManager.cancel(remindIntent(context, "", "", false))
+        val next = next(prefs)
+        prefs.planReminderAt = next?.at ?: 0L
+        if (next != null) setAlarm(alarmManager, next.at, remindIntent(context, next.day, next.goal.id, next.early))
+
+        alarmManager.cancel(reviewIntent(context))
+        val review = nextReview(prefs)
+        prefs.planReviewAt = review ?: 0L
+        if (review != null) setAlarm(alarmManager, review, reviewIntent(context))
+    }
+
+    /** Called now and then by the guard: sets the reminders again if missing or outdated. */
     fun ensureScheduled(context: Context) {
         val prefs = PlusPrefs(context)
-        if ((next(prefs)?.at ?: 0L) != prefs.planReminderAt) reschedule(context)
+        if ((next(prefs)?.at ?: 0L) != prefs.planReminderAt || (nextReview(prefs) ?: 0L) != prefs.planReviewAt) {
+            reschedule(context)
+        }
     }
+
+    /** "Próximo aviso: hoy a las 10:20 · Llamar a Marta", or null when none is set. */
+    fun nextReminderLabel(prefs: PlusPrefs): String? {
+        val next = next(prefs) ?: return null
+        val day = if (next.day == dayKey(prefs, 0)) "hoy" else "mañana"
+        val time = AppBlocker.minuteLabel(
+            Calendar.getInstance().apply { timeInMillis = next.at + prefs.clockOffset }
+                .let { it.get(Calendar.HOUR_OF_DAY) * 60 + it.get(Calendar.MINUTE) }
+        )
+        return "Próximo aviso: $day a las $time · ${next.goal.text}"
+    }
+
+    private fun channel(context: Context): NotificationManager {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        if (manager.getNotificationChannel(CHANNEL_ID) == null) {
+            manager.createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, "Objetivos del día", NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "Te avisa a la hora de cada objetivo y por la noche para repasar el día."
+                }
+            )
+        }
+        return manager
+    }
+
+    /** The system page where the sound of these notifications is chosen. */
+    fun channelSettingsIntent(context: Context): Intent {
+        channel(context)
+        return Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            .putExtra(Settings.EXTRA_CHANNEL_ID, CHANNEL_ID)
+    }
+
+    /** What would stop the reminders from showing (or showing on time), with the page that fixes it. */
+    fun problem(context: Context): Pair<String, Intent>? {
+        val manager = channel(context)
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+            return "Las notificaciones de Despertar están desactivadas: no verás los avisos." to
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        }
+        if ((manager.getNotificationChannel(CHANNEL_ID)?.importance ?: NotificationManager.IMPORTANCE_HIGH) == NotificationManager.IMPORTANCE_NONE) {
+            return "Los avisos de objetivos están desactivados en los ajustes del móvil." to channelSettingsIntent(context)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            !context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
+        ) {
+            return "Falta el permiso de alarmas exactas: los avisos pueden llegar tarde." to
+                Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}"))
+        }
+        return null
+    }
+
+    private fun openIntent(context: Context, requestCode: Int, open: String): PendingIntent = PendingIntent.getActivity(
+        context,
+        requestCode,
+        Intent(context, PlusActivity::class.java)
+            .putExtra(PlusActivity.EXTRA_OPEN, open)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
 
     internal fun remind(context: Context, intent: Intent) {
         val prefs = PlusPrefs(context)
         val day = intent.getStringExtra(EXTRA_DAY).orEmpty()
         val goalId = intent.getStringExtra(EXTRA_GOAL).orEmpty()
-        reschedule(context) // the next one
+        val early = intent.getBooleanExtra(EXTRA_EARLY, false)
+        val snoozed = intent.getBooleanExtra(EXTRA_SNOOZED, false)
+        if (!snoozed) reschedule(context) // the next one
         val goal = get(prefs, day).goals.firstOrNull { it.id == goalId } ?: return
-        if (goal.done || goal.text.isBlank() || !goal.hasTime || day != dayKey(prefs, 0)) return
-        if (abs(System.currentTimeMillis() - wallTime(prefs, 0, goal)) > 10 * 60_000L) return // changed meanwhile
+        if (!prefs.planRemind || goal.done || goal.text.isBlank() || !goal.hasTime || day != dayKey(prefs, 0)) return
+        val time = wallTime(prefs, 0, goal)
+        val expected = if (early) time - prefs.planLeadMinutes * 60_000L else time
+        if (!snoozed && abs(System.currentTimeMillis() - expected) > 10 * 60_000L) return // changed meanwhile
         if (Pomodoro.isFocus(prefs) && prefs.focusGoalId == goal.id) return // already on it
+        notifyGoal(context, prefs, day, goal, early)
+    }
 
-        val manager = context.getSystemService(NotificationManager::class.java)
-        if (manager.getNotificationChannel(CHANNEL_ID) == null) {
-            manager.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "Objetivos del día", NotificationManager.IMPORTANCE_HIGH)
-            )
+    private fun notifyGoal(context: Context, prefs: PlusPrefs, day: String, goal: Goal, early: Boolean, test: Boolean = false) {
+        val manager = channel(context)
+        val minutesLeft = ((wallTime(prefs, 0, goal) - System.currentTimeMillis() + 30_000L) / 60_000L).coerceAtLeast(0)
+        val title = if (early && minutesLeft > 0) "En $minutesLeft min: ${goal.text}" else "Ahora: ${goal.text}"
+        val text = when {
+            test -> "Así te avisaré a la hora de cada objetivo. Si no lo has oído, cambia el sonido en «Sonido de los avisos»."
+            early -> "A las ${timeLabel(goal)}. Cierra lo que estés haciendo y prepárate."
+            Pomodoro.isFocus(prefs) -> "Lo tenías para las ${timeLabel(goal)}. Cuando acabe este pomodoro, a por ello."
+            else -> "Lo tenías para las ${timeLabel(goal)}. Un pomodoro y empiezas con buen pie."
         }
-        val text = if (Pomodoro.isFocus(prefs)) "Lo tenías para las ${timeLabel(goal)}. Cuando acabe este pomodoro, a por ello."
-        else "Lo tenías para las ${timeLabel(goal)}. Un pomodoro y empiezas con buen pie."
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_qralarm)
-            .setContentTitle("Ahora: ${goal.text}")
+            .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setTimeoutAfter(3 * 3_600_000L)
-            .setContentIntent(
-                PendingIntent.getActivity(
-                    context,
-                    RC_OPEN,
-                    Intent(context, PlusActivity::class.java)
-                        .putExtra(PlusActivity.EXTRA_OPEN, "plan")
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                )
-            )
-        if (!Pomodoro.isRunning(prefs) || prefs.focusPhase == Pomodoro.BREAK) {
-            builder.addAction(0, "Empezar pomodoro", Pomodoro.startIntent(context, goal.text, goal.id, RC_FOCUS))
+            .setContentIntent(openIntent(context, RC_OPEN, "plan"))
+        if (!test && (!Pomodoro.isRunning(prefs) || prefs.focusPhase == Pomodoro.BREAK)) {
+            builder.addAction(0, if (early) "Empezar ya" else "Empezar pomodoro", Pomodoro.startIntent(context, goal.text, goal.id, RC_FOCUS))
         }
-        builder.addAction(
+        if (!test) builder.addAction(
             0,
             "Hecho",
             PendingIntent.getBroadcast(
@@ -224,11 +337,137 @@ object DayPlans {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
         )
+        val fullScreen = prefs.planFullScreen && !early
+        // Opened directly (the protection service allows it): this screen sounds, and the notification
+        // stays silent in the shade instead of dropping down over it.
+        val direct = fullScreen && GuardService.isRunning()
+        if (direct) builder.setSilent(true)
+        if (fullScreen) {
+            val alert = GoalAlertActivity.intent(context, day, goal, test)
+            builder.setFullScreenIntent(
+                PendingIntent.getActivity(context, RC_ALERT, alert, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
+                true
+            )
+            builder.setCategory(NotificationCompat.CATEGORY_ALARM)
+        }
         try {
             manager.notify(NOTIFICATION_ID, builder.build())
         } catch (_: SecurityException) {
             /* notifications not allowed */
         }
+        // With the phone in use, Android shows a full-screen notification as a small one: open it directly.
+        if (direct) {
+            try {
+                context.startActivity(GoalAlertActivity.intent(context, day, goal, test, sound = true))
+            } catch (_: Throwable) {
+                // Not allowed after all: the notification, with its sound, does it.
+                runCatching { manager.notify(NOTIFICATION_ID, builder.setSilent(false).build()) }
+            }
+        }
+    }
+
+    /** Reminds of [goalId] again in [SNOOZE_MINUTES] minutes. */
+    fun snooze(context: Context, day: String, goalId: String) {
+        val intent = PendingIntent.getBroadcast(
+            context,
+            RC_SNOOZE,
+            Intent(context, PlanReceiver::class.java)
+                .setAction(ACTION_REMIND)
+                .putExtra(EXTRA_DAY, day)
+                .putExtra(EXTRA_GOAL, goalId)
+                .putExtra(EXTRA_SNOOZED, true),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        setAlarm(context.getSystemService(AlarmManager::class.java), System.currentTimeMillis() + SNOOZE_MINUTES * 60_000L, intent)
+        dismissReminder(context)
+    }
+
+    /** Shows a sample reminder now, to check that it shows and sounds. */
+    fun test(context: Context) {
+        val prefs = PlusPrefs(context)
+        val now = Calendar.getInstance().apply { timeInMillis = prefs.trustedNow() }
+        val goal = today(prefs).written.firstOrNull { !it.done }?.copy(
+            minute = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
+        ) ?: Goal(text = "Tu objetivo", minute = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE))
+        notifyGoal(context, prefs, dayKey(prefs, 0), goal, early = false, test = true)
+    }
+
+    // --- Evening review ---------------------------------------------------------------------
+
+    internal fun review(context: Context) {
+        val prefs = PlusPrefs(context)
+        val today = dayKey(prefs, 0)
+        prefs.planReviewDay = today
+        reschedule(context)
+        if (!prefs.planReview) return
+        val written = today(prefs).written
+        val tomorrow = tomorrow(prefs).written
+        if (written.isEmpty() && tomorrow.isNotEmpty()) return // nothing to look back on, tomorrow is ready
+        val done = written.count { it.done }
+        val pending = written.filter { !it.done }
+        val title = when {
+            written.isEmpty() -> "¿Qué harás mañana?"
+            pending.isEmpty() -> "¡Día redondo! ${written.size} de ${written.size} hechos"
+            else -> "Repaso del día: $done de ${written.size} hechos"
+        }
+        val text = buildString {
+            if (pending.isNotEmpty()) append("Pendiente: ").append(pending.joinToString(" · ") { it.text }).append(". ")
+            append(
+                if (tomorrow.isEmpty()) "Apunta los 3 objetivos de mañana, con su hora, y duerme sin darle vueltas."
+                else "Mañana ya tienes ${tomorrow.size} objetivo${if (tomorrow.size == 1) "" else "s"}."
+            )
+        }
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_qralarm)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setTimeoutAfter(6 * 3_600_000L)
+            .setContentIntent(openIntent(context, RC_REVIEW_OPEN, PLAN_TOMORROW))
+        if (tomorrow.isEmpty()) builder.addAction(0, "Planificar mañana", openIntent(context, RC_REVIEW_OPEN, PLAN_TOMORROW))
+        if (pending.isNotEmpty() && tomorrow.size < MAX_GOALS) {
+            builder.addAction(
+                0,
+                "Pasar lo pendiente a mañana",
+                PendingIntent.getBroadcast(
+                    context,
+                    RC_CARRY,
+                    Intent(context, PlanReceiver::class.java).setAction(ACTION_CARRY),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            )
+        }
+        try {
+            channel(context).notify(REVIEW_NOTIFICATION_ID, builder.build())
+        } catch (_: SecurityException) {
+            /* notifications not allowed */
+        }
+    }
+
+    /** Today's undone goals go to tomorrow (same time), up to three; returns how many moved. */
+    fun carryOver(context: Context): Int {
+        val prefs = PlusPrefs(context)
+        val pending = today(prefs).written.filter { !it.done }
+        val tomorrow = tomorrow(prefs)
+        val kept = tomorrow.written
+        val moved = pending.filter { goal -> kept.none { it.text.equals(goal.text, ignoreCase = true) } }
+            .take(MAX_GOALS - kept.size)
+            .map { it.copy(id = UUID.randomUUID().toString(), done = false) }
+        if (moved.isNotEmpty()) save(context, tomorrow.copy(goals = kept + moved))
+        return moved.size
+    }
+
+    internal fun carry(context: Context) {
+        val moved = carryOver(context)
+        context.getSystemService(NotificationManager::class.java).cancel(REVIEW_NOTIFICATION_ID)
+        Toast.makeText(
+            context,
+            if (moved == 0) "Mañana ya está completo" else "$moved pasado${if (moved == 1) "" else "s"} a mañana",
+            Toast.LENGTH_SHORT
+        ).show()
     }
 
     internal fun markDone(context: Context, intent: Intent) {
@@ -241,8 +480,13 @@ object DayPlans {
         context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
     }
 
+    /** Opens the plan on tomorrow's tab (PlusActivity's "open" extra). */
+    const val PLAN_TOMORROW = "plan_tomorrow"
+
     internal const val REMIND = ACTION_REMIND
     internal const val DONE = ACTION_DONE
+    internal const val REVIEW = ACTION_REVIEW
+    internal const val CARRY = ACTION_CARRY
 }
 
 class PlanReceiver : BroadcastReceiver() {
@@ -250,6 +494,8 @@ class PlanReceiver : BroadcastReceiver() {
         when (intent.action) {
             DayPlans.REMIND -> DayPlans.remind(context, intent)
             DayPlans.DONE -> DayPlans.markDone(context, intent)
+            DayPlans.REVIEW -> DayPlans.review(context)
+            DayPlans.CARRY -> DayPlans.carry(context)
         }
     }
 }

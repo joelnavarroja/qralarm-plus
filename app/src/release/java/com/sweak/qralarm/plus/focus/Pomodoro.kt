@@ -238,7 +238,7 @@ object Pomodoro {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-    private fun channels(context: Context): NotificationManager {
+    internal fun channels(context: Context): NotificationManager {
         val manager = context.getSystemService(NotificationManager::class.java)
         if (manager.getNotificationChannel(CHANNEL_RUNNING) == null) {
             manager.createNotificationChannel(

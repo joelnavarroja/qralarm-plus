@@ -29,12 +29,13 @@ object AppBlocker {
     fun isBlocked(context: Context, prefs: PlusPrefs, pkg: String, now: Long = System.currentTimeMillis()): Boolean {
         val active = prefs.activeBlocks(now)
         if (active.isEmpty() || now + prefs.clockOffset < prefs.unlockedUntil) return false
-        if (pkg == context.packageName || isAlwaysAllowed(context, pkg)) return false
+        if (pkg == context.packageName) return false
+        // The cheap check first: this runs on every screen change while a block is on.
         val hit = active.any { period ->
             val s = period.schedule
             s.blockAll || pkg in s.packages || BlockTargets.isFamilyBlocked(pkg, s.packages)
         }
-        return hit && !isRoutineMediaApp(context, pkg)
+        return hit && !isAlwaysAllowed(context, pkg) && !isRoutineMediaApp(context, pkg)
     }
 
     /** The music app a running routine step opened (e.g. Spotify for the meditation) stays usable. */
@@ -67,11 +68,18 @@ object AppBlocker {
         return pkg == dialer
     }
 
+    @Volatile private var homeCache: Pair<Long, Set<String>>? = null
+
     /** Every launcher installed (not just the default, which is "android" while none is chosen). */
-    private fun homePackages(context: Context): Set<String> = context.packageManager.queryIntentActivities(
-        Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
-        PackageManager.MATCH_DEFAULT_ONLY
-    ).map { it.activityInfo.packageName }.filter { it != "com.android.settings" }.toSet()
+    private fun homePackages(context: Context): Set<String> {
+        val now = System.currentTimeMillis()
+        homeCache?.let { (at, set) -> if (now - at < 60_000L) return set }
+        return context.packageManager.queryIntentActivities(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
+            PackageManager.MATCH_DEFAULT_ONLY
+        ).map { it.activityInfo.packageName }.filter { it != "com.android.settings" }.toSet()
+            .also { homeCache = now to it }
+    }
 
     private fun keyboardPackage(context: Context): String? =
         Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
@@ -118,6 +126,8 @@ object AppBlocker {
     private fun showBlockScreen(context: Context, pkg: String, now: Long) {
         lastBlockedPackage = pkg
         lastBlockAt = now
+        // Covers the app at once: starting the block screen can take a moment (seconds on some phones).
+        GuardService.instance?.showCover(pkg)
         try {
             context.startActivity(
                 Intent(context, BlockActivity::class.java)
@@ -125,7 +135,7 @@ object AppBlocker {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             )
         } catch (_: Throwable) {
-            /* nothing else to do */
+            GuardService.instance?.coverFailed()
         }
     }
 
@@ -194,16 +204,25 @@ object AppBlocker {
         pkg
     }
 
-    /** Apps with a launcher icon, for the picker. */
+    @Volatile private var appsCache: List<LaunchableApp>? = null
+
+    /** The last list of apps read, to show at once while it is read again. */
+    fun cachedApps(): List<LaunchableApp>? = appsCache
+
+    /** Apps with a launcher icon, for the picker. Slow (reads every app): call it off the main thread. */
     fun launchableApps(context: Context): List<LaunchableApp> {
         val pm = context.packageManager
         return pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
-            .map { it.activityInfo.packageName }
-            .distinct()
-            .filter { it != context.packageName }
-            .map { LaunchableApp(it, label(context, it)) }
+            .distinctBy { it.activityInfo.packageName }
+            .filter { it.activityInfo.packageName != context.packageName }
+            .map { LaunchableApp(it.activityInfo.packageName, it.activityInfo.applicationInfo.loadLabel(pm).toString()) }
             .sortedBy { it.label.lowercase() }
+            .also { appsCache = it }
     }
+
+    /** The name of an app without asking the system again when the list is already read. */
+    fun cachedLabel(context: Context, pkg: String): String =
+        appsCache?.firstOrNull { it.packageName == pkg }?.label ?: label(context, pkg)
 
     fun minuteLabel(minuteOfDay: Int) = "%02d:%02d".format(minuteOfDay / 60, minuteOfDay % 60)
 }

@@ -5,12 +5,19 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.PixelFormat
+import android.graphics.Typeface
 import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.telecom.TelecomManager
+import android.view.Gravity
 import android.view.KeyEvent
+import android.view.View
+import android.view.WindowManager
+import android.widget.LinearLayout
+import android.widget.TextView
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
@@ -20,6 +27,8 @@ import com.sweak.qralarm.R
 import com.sweak.qralarm.plus.PlusPrefs
 import com.sweak.qralarm.plus.Upstream
 import com.sweak.qralarm.plus.focus.AppBlocker
+import com.sweak.qralarm.plus.focus.BlockActivity
+import com.sweak.qralarm.plus.focus.BlockSchedules
 import com.sweak.qralarm.plus.focus.Pomodoro
 import com.sweak.qralarm.plus.plan.DayPlans
 import com.sweak.qralarm.plus.routine.NightRoutine
@@ -74,7 +83,95 @@ class GuardService : AccessibilityService() {
     private val tick = object : Runnable {
         override fun run() {
             onTick()
-            handler.postDelayed(this, if (ringing) 700L else 15_000L)
+            handler.postDelayed(this, if (ringing) 700L else nextTickDelay())
+        }
+    }
+
+    /** Every 15 s, or right when a block starts, so it is in force on the minute. */
+    private fun nextTickDelay(): Long {
+        if (!::prefs.isInitialized || !prefs.blockEnabled) return 15_000L
+        val now = System.currentTimeMillis()
+        val start = prefs.blockSchedules.mapNotNull { BlockSchedules.startWithin(it, prefs, now, 15_000L) }.minOrNull()
+            ?: return 15_000L
+        return (start - prefs.clockOffset - now + 150L).coerceIn(200L, 15_000L)
+    }
+
+    // --- Cover: hides a blocked app at once, until the block screen is up ---------------------
+
+    private var cover: View? = null
+    private var coverPackage: String? = null
+    private val coverTimeout = Runnable {
+        // The block screen did not come up: leave the app for the home screen instead.
+        val front = rootInActiveWindow?.packageName?.toString()
+        if (front != null && front == coverPackage && AppBlocker.isBlocked(this, prefs, front)) {
+            performGlobalAction(GLOBAL_ACTION_HOME)
+        }
+        hideCover()
+    }
+
+    /** Covers the screen while the block screen for [pkg] opens. */
+    fun showCover(pkg: String) {
+        if (!::prefs.isInitialized) return
+        handler.post {
+            coverPackage = pkg
+            handler.removeCallbacks(coverTimeout)
+            handler.postDelayed(coverTimeout, 6_000L)
+            if (cover != null) return@post
+            val view = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setBackgroundColor(getColor(R.color.plus_window))
+                addView(TextView(context).apply {
+                    text = "En pausa"
+                    textSize = 28f
+                    setTypeface(typeface, Typeface.BOLD)
+                    setTextColor(0xFFFFFFFF.toInt())
+                    gravity = Gravity.CENTER
+                })
+                addView(TextView(context).apply {
+                    text = AppBlocker.cachedLabel(context, pkg) + " está bloqueada ahora"
+                    textSize = 16f
+                    setTextColor(0xCCFFFFFF.toInt())
+                    gravity = Gravity.CENTER
+                    setPadding(48, 24, 48, 0)
+                })
+            }
+            val params = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.OPAQUE
+            )
+            try {
+                getSystemService(WindowManager::class.java).addView(view, params)
+                cover = view
+            } catch (_: Throwable) {
+                /* no overlay: the block screen alone does it */
+            }
+        }
+    }
+
+    /** Removes the cover: the block screen is up, or the blocked app is gone. */
+    fun hideCover() {
+        handler.post {
+            handler.removeCallbacks(coverTimeout)
+            val view = cover ?: return@post
+            cover = null
+            coverPackage = null
+            try {
+                getSystemService(WindowManager::class.java).removeView(view)
+            } catch (_: Throwable) {
+                /* already gone */
+            }
+        }
+    }
+
+    /** The block screen could not be started: send the user home and drop the cover. */
+    fun coverFailed() {
+        handler.post {
+            performGlobalAction(GLOBAL_ACTION_HOME)
+            hideCover()
         }
     }
 
@@ -110,6 +207,8 @@ class GuardService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        cover?.let { view -> runCatching { getSystemService(WindowManager::class.java).removeView(view) } }
+        cover = null
         try {
             unregisterReceiver(timeReceiver)
         } catch (_: Throwable) {
@@ -293,6 +392,7 @@ class GuardService : AccessibilityService() {
                     wakeTick()
                 }
                 if (ringing && guardsActive(now)) handleWindowWhileRinging(pkg, cls, now)
+                if (cover != null) onWindowWhileCovered(pkg, cls)
                 if (!ringing && !cls.contains("Toast")) AppBlocker.enforce(this, prefs, pkg)
                 protectAppIfNeeded(pkg, now, force = true)
                 checkSite(pkg, now, force = true)
@@ -308,6 +408,16 @@ class GuardService : AccessibilityService() {
                 lastWindowsCheck = now
                 enforceBlockOnForeground()
             }
+        }
+    }
+
+    /** The block screen is up, or the user left for an app that is not blocked: the cover goes. */
+    private fun onWindowWhileCovered(pkg: String, cls: String) {
+        when {
+            pkg == packageName && cls == BlockActivity::class.java.name -> hideCover()
+            pkg == packageName || pkg == coverPackage || pkg in SYSTEM_UI_PACKAGES -> Unit
+            cls.contains("Toast") || cls.contains("Keyboard") || cls.contains("InputMethod") -> Unit
+            !AppBlocker.isBlocked(this, prefs, pkg) -> hideCover()
         }
     }
 
@@ -484,6 +594,15 @@ class GuardService : AccessibilityService() {
             private set
 
         fun isRunning() = instance != null
+
+        /** Settings changed: apply the blocks to the app in front now, not at the next check. */
+        fun poke() {
+            val service = instance ?: return
+            service.handler.post {
+                service.enforceBlockOnForeground()
+                service.wakeTick()
+            }
+        }
 
         val SYSTEM_UI_PACKAGES = setOf(
             "com.android.systemui",

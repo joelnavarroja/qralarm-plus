@@ -220,6 +220,45 @@ class PlusPrefs(context: Context) {
     var planReminderAt: Long
         get() = sp.getLong("plan_reminder_at", -1)
         set(v) = sp.edit { putLong("plan_reminder_at", v) }
+    /** The first day (yyyy-MM-dd) the wins were counted. */
+    var winsSince: String
+        get() = sp.getString("wins_since", "") ?: ""
+        set(v) = sp.edit { putString("wins_since", v) }
+    /** Days (yyyy-MM-dd) whose night routine was finished, for the day's wins. */
+    var nightDoneDays: Set<String>
+        get() = sp.getStringSet("night_done_days", null) ?: emptySet()
+        set(v) = sp.edit { putStringSet("night_done_days", v) }
+    /** "Kalimba · 80 % · vibración", for the home screen (read from the next alarm). */
+    var alarmSoundSummary: String
+        get() = sp.getString("alarm_sound_summary", "") ?: ""
+        set(v) = sp.edit { putString("alarm_sound_summary", v) }
+    /** A notification at the time of each goal. */
+    var planRemind: Boolean
+        get() = sp.getBoolean("plan_remind", true)
+        set(v) = sp.edit { putBoolean("plan_remind", v) }
+    /** At a goal's time, a full-screen reminder (like an alarm) instead of a notification only. */
+    var planFullScreen: Boolean
+        get() = sp.getBoolean("plan_full_screen", true)
+        set(v) = sp.edit { putBoolean("plan_full_screen", v) }
+    /** Minutes before a goal's time for a heads-up (0 = none). */
+    var planLeadMinutes: Int
+        get() = sp.getInt("plan_lead", 10)
+        set(v) = sp.edit { putInt("plan_lead", v) }
+    /** The evening review: how the day went, and plan tomorrow. */
+    var planReview: Boolean
+        get() = sp.getBoolean("plan_review", true)
+        set(v) = sp.edit { putBoolean("plan_review", v) }
+    var planReviewMinute: Int
+        get() = sp.getInt("plan_review_min", 21 * 60)
+        set(v) = sp.edit { putInt("plan_review_min", v) }
+    /** Wall-clock time of the review that is set, -1 to set it again. */
+    var planReviewAt: Long
+        get() = sp.getLong("plan_review_at", -1)
+        set(v) = sp.edit { putLong("plan_review_at", v) }
+    /** The day (yyyy-MM-dd) whose review was already shown. */
+    var planReviewDay: String
+        get() = sp.getString("plan_review_day", "") ?: ""
+        set(v) = sp.edit { putString("plan_review_day", v) }
 
     var unlockMinutes: Int
         get() = sp.getInt("unlock_min", 10)

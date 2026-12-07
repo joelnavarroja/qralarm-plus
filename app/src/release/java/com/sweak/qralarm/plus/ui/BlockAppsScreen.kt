@@ -3,6 +3,8 @@ package com.sweak.qralarm.plus.ui
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import android.util.LruCache
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,6 +28,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
@@ -36,20 +39,28 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.sweak.qralarm.plus.focus.AppBlocker
+import com.sweak.qralarm.plus.guard.GuardService
 import com.sweak.qralarm.plus.focus.BlockSchedule
 import com.sweak.qralarm.plus.focus.BlockSchedules
 import com.sweak.qralarm.plus.scan.CodeScanActivity
+import androidx.core.graphics.drawable.toBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private enum class BlockTime { START, END }
 
@@ -63,6 +74,8 @@ internal fun BlockAppsScreen(scope: ModuleScope) {
     val editable = !scope.locked
     val hasCode = prefs.unlockCode.isNotBlank()
     val schedules = prefs.blockSchedules
+    // Reads the installed apps now, so the picker opens with the list ready.
+    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { AppBlocker.launchableApps(context) } }
     // The period being edited (a copy: nothing changes until "Guardar"), and whether it is new.
     var editing by remember { mutableStateOf<BlockSchedule?>(null) }
     var editingIsNew by remember { mutableStateOf(false) }
@@ -82,6 +95,7 @@ internal fun BlockAppsScreen(scope: ModuleScope) {
         val apply = {
             prefs.blockSchedules = list
             prefs.blockEnabled = enabled
+            GuardService.poke()
             after()
             scope.refresh()
         }
@@ -457,7 +471,7 @@ private fun ScheduleEditor(
                         "Apps elegidas",
                         "${schedule.packages.size}",
                         editable,
-                        schedule.packages.take(3).joinToString(", ") { AppBlocker.label(context, it) }
+                        schedule.packages.take(3).joinToString(", ") { AppBlocker.cachedLabel(context, it) }
                             .ifBlank { "Ninguna todavía" }
                     ) { pickingApps = true }
                 }
@@ -592,13 +606,18 @@ private fun NameDialog(initial: String, onDismiss: () -> Unit, onSave: (String) 
 @Composable
 internal fun AppPicker(selected: Set<String>, onDismiss: () -> Unit, onSave: (Set<String>) -> Unit) {
     val context = LocalContext.current
-    val apps = remember { AppBlocker.launchableApps(context) }
+    // Shown at once from the last read; read again in the background (apps come and go).
+    val apps by produceState(AppBlocker.cachedApps(), context) {
+        value = withContext(Dispatchers.IO) { AppBlocker.launchableApps(context) }
+    }
     var chosen by remember { mutableStateOf(selected) }
     var query by remember { mutableStateOf("") }
     // Chosen apps first, then the rest alphabetically.
-    val shown = apps
-        .filter { query.isBlank() || it.label.contains(query, ignoreCase = true) }
-        .sortedBy { it.packageName !in selected }
+    val shown = remember(apps, query) {
+        apps.orEmpty()
+            .filter { query.isBlank() || it.label.contains(query.trim(), ignoreCase = true) }
+            .sortedBy { it.packageName !in selected }
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Apps que bloquear (${chosen.size})") },
@@ -612,7 +631,11 @@ internal fun AppPicker(selected: Set<String>, onDismiss: () -> Unit, onSave: (Se
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                LazyColumn(Modifier.height(380.dp).padding(top = 8.dp)) {
+                if (apps == null) {
+                    Box(Modifier.fillMaxWidth().height(380.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+                } else LazyColumn(Modifier.height(380.dp).padding(top = 8.dp)) {
                     items(shown, key = { it.packageName }) { app ->
                         val isChosen = app.packageName in chosen
                         Row(
@@ -622,6 +645,7 @@ internal fun AppPicker(selected: Set<String>, onDismiss: () -> Unit, onSave: (Se
                                 .clickable {
                                     chosen = if (isChosen) chosen - app.packageName else chosen + app.packageName
                                 }
+                                .padding(vertical = 2.dp)
                         ) {
                             Checkbox(
                                 checked = isChosen,
@@ -629,8 +653,13 @@ internal fun AppPicker(selected: Set<String>, onDismiss: () -> Unit, onSave: (Se
                                     chosen = if (on) chosen + app.packageName else chosen - app.packageName
                                 }
                             )
+                            AppIcon(app.packageName)
+                            Spacer(Modifier.width(12.dp))
                             Text(app.label)
                         }
+                    }
+                    if (shown.isEmpty()) item {
+                        Text("Ninguna app se llama así.", color = muted(), modifier = Modifier.padding(16.dp))
                     }
                 }
             }
@@ -638,4 +667,25 @@ internal fun AppPicker(selected: Set<String>, onDismiss: () -> Unit, onSave: (Se
         confirmButton = { TextButton(colors = dialogButtonColors(), onClick = { onSave(chosen) }) { Text("Guardar") } },
         dismissButton = { TextButton(colors = dialogButtonColors(), onClick = onDismiss) { Text("Cancelar") } }
     )
+}
+
+private val iconCache = LruCache<String, ImageBitmap>(200)
+
+/** An app's icon, read in the background and kept for the next time. */
+@Composable
+internal fun AppIcon(packageName: String, size: Int = 32) {
+    val context = LocalContext.current
+    val icon by produceState(iconCache.get(packageName), packageName) {
+        if (value == null) value = withContext(Dispatchers.IO) {
+            try {
+                context.packageManager.getApplicationIcon(packageName).toBitmap(96, 96).asImageBitmap()
+                    .also { iconCache.put(packageName, it) }
+            } catch (_: Throwable) {
+                null
+            }
+        }
+    }
+    val current = icon
+    if (current != null) Image(current, contentDescription = null, modifier = Modifier.size(size.dp))
+    else Spacer(Modifier.size(size.dp))
 }
