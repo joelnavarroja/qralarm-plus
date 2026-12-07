@@ -389,6 +389,11 @@ internal fun lockReason(prefs: PlusPrefs, now: Long = System.currentTimeMillis()
         val end = AppBlocker.blockEnd(prefs, now)?.asReason()?.let { " Se desbloquean $it." }.orEmpty()
         "Hay un bloqueo de apps en marcha ($names).$end"
     }
+    prefs.upcomingBlock(now) != null -> {
+        val (schedule, at) = prefs.upcomingBlock(now)!!
+        "El bloqueo «${schedule.name}» empieza a las ${com.sweak.qralarm.plus.sleep.Bedtime.timeLabel(at - prefs.clockOffset)}. " +
+            "Los ajustes se bloquean un poco antes, para que no puedas quitarlo en el último momento."
+    }
     else -> "Se acerca la alarma: así no puedes desactivarla medio dormido. Se desbloquean cuando la apagues."
 }
 

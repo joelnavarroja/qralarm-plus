@@ -129,6 +129,18 @@ class PlusPrefs(context: Context) {
         )
     )
 
+    /** Minutes before a block starts during which the settings are already locked (0 = none). */
+    var blockLockBeforeMinutes: Int
+        get() = sp.getInt("block_lock_before_min", 30)
+        set(v) = sp.edit { putInt("block_lock_before_min", v) }
+
+    /** A block about to start (its settings are locked already) and when it starts, or null. */
+    fun upcomingBlock(now: Long = System.currentTimeMillis()): Pair<BlockSchedule, Long>? {
+        if (!blockEnabled) return null
+        val window = blockLockBeforeMinutes * 60_000L
+        return blockSchedules.firstNotNullOfOrNull { s -> BlockSchedules.startWithin(s, this, now, window)?.let { s to it } }
+    }
+
     /** The blocks in force now (none while [blockEnabled] is off). */
     fun activeBlocks(now: Long = System.currentTimeMillis()): List<BlockPeriod> =
         if (!blockEnabled) emptyList() else blockSchedules.mapNotNull { BlockSchedules.periodAt(it, this, now) }
@@ -270,11 +282,11 @@ class PlusPrefs(context: Context) {
 
     /**
      * True while anything that could switch Despertar off stays out of reach: the protection
-     * window before and around the alarm, and the app-blocking hours (even if "protect the app"
-     * is off, or the block would be one tap away from being disabled).
+     * window before and around the alarm, and the app-blocking hours and the minutes before them
+     * (even if "protect the app" is off, or the block would be one tap away from being disabled).
      */
     fun isLocked(now: Long = System.currentTimeMillis()): Boolean =
-        isInProtectionWindow(now) || isInBlockWindow(now)
+        isInProtectionWindow(now) || isInBlockWindow(now) || upcomingBlock(now) != null
 
     /** A wake-up check is waiting to fire or waiting for its tap (stale values are ignored). */
     fun isWakeCheckPending(now: Long = System.currentTimeMillis()): Boolean {

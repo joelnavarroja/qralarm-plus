@@ -53,6 +53,8 @@ import com.sweak.qralarm.plus.scan.CodeScanActivity
 
 private enum class BlockTime { START, END }
 
+private const val START_SOON = "El bloqueo empieza pronto"
+
 /** App blocking: its periods (like alarms), and the code that unlocks them for a few minutes. */
 @Composable
 internal fun BlockAppsScreen(scope: ModuleScope) {
@@ -65,7 +67,8 @@ internal fun BlockAppsScreen(scope: ModuleScope) {
     var editing by remember { mutableStateOf<BlockSchedule?>(null) }
     var editingIsNew by remember { mutableStateOf(false) }
     var choosingTemplate by remember { mutableStateOf(false) }
-    var confirmStart by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
+    // Title, message and what to do on "OK" for a change that locks the settings right away.
+    var confirmStart by remember { mutableStateOf<Triple<String, String, () -> Unit>?>(null) }
     var changingCode by remember { mutableStateOf(false) }
     val registerCode = rememberLauncherForActivityResult(CodeScanActivity.Contract()) { code ->
         if (code != null) {
@@ -84,15 +87,28 @@ internal fun BlockAppsScreen(scope: ModuleScope) {
         }
         val now = System.currentTimeMillis()
         val starting = if (enabled) list.mapNotNull { BlockSchedules.periodAt(it, prefs, now) } else emptyList()
-        if (starting.isEmpty()) {
-            apply()
-            return
+        val window = prefs.blockLockBeforeMinutes * 60_000L
+        val soon = if (enabled) list.mapNotNull { BlockSchedules.startWithin(it, prefs, now, window) }.minOrNull() else null
+        when {
+            starting.isNotEmpty() -> {
+                val until = starting.filter { it.end != null }.maxByOrNull { it.end!! }
+                    ?.let { "Hasta las ${AppBlocker.minuteLabel(it.schedule.endMinute)}" }
+                    ?: "Hasta que acabes la rutina"
+                confirmStart = Triple(
+                    "El bloqueo empieza ya",
+                    "$until no podrás cambiar estos ajustes ni apagar la protección. " +
+                        "Las apps solo se abrirán un rato con tu código.",
+                    apply
+                )
+            }
+            soon != null && !prefs.isLocked(now) -> confirmStart = Triple(
+                START_SOON,
+                "Empieza a las ${com.sweak.qralarm.plus.sleep.Bedtime.timeLabel(soon - prefs.clockOffset)}: desde ahora " +
+                    "y hasta que acabe no podrás cambiar estos ajustes ni apagar la protección.",
+                apply
+            )
+            else -> apply()
         }
-        val until = starting.filter { it.end != null }.maxByOrNull { it.end!! }
-            ?.let { "Hasta las ${AppBlocker.minuteLabel(it.schedule.endMinute)}" }
-            ?: "Hasta que acabes la rutina"
-        confirmStart = "$until no podrás cambiar estos ajustes ni apagar la protección. " +
-            "Las apps solo se abrirán un rato con tu código." to apply
     }
 
     editing?.let { original ->
@@ -110,7 +126,7 @@ internal fun BlockAppsScreen(scope: ModuleScope) {
             },
             onClose = { editing = null }
         )
-        confirmStart?.let { (message, apply) -> StartNowDialog(message, { confirmStart = null }) { confirmStart = null; apply() } }
+        confirmStart?.let { (title, message, apply) -> StartNowDialog(title, message, { confirmStart = null }) { confirmStart = null; apply() } }
         return
     }
 
@@ -163,6 +179,21 @@ internal fun BlockAppsScreen(scope: ModuleScope) {
             }
         }
         item {
+            SettingsGroup("Sin atajos") {
+                val before = prefs.blockLockBeforeMinutes
+                StepperSetting(
+                    "Bloquear los ajustes antes",
+                    if (before == 0) "No" else "$before min",
+                    editable,
+                    "Antes de que empiece cada horario, para que no puedas quitarlo en el último momento.",
+                    canDecrease = before > 0,
+                    canIncrease = before < 120,
+                    onDecrease = { prefs.blockLockBeforeMinutes = (before - 5).coerceAtLeast(0); scope.refresh() },
+                    onIncrease = { prefs.blockLockBeforeMinutes = (before + 5).coerceAtMost(120); scope.refresh() }
+                )
+            }
+        }
+        item {
             SettingsGroup("Desbloqueo") {
                 ActionSetting(
                     title = "Código de desbloqueo",
@@ -209,7 +240,7 @@ internal fun BlockAppsScreen(scope: ModuleScope) {
         }
         item {
             Note(
-                "Sin atajos: mientras dura un bloqueo no se puede apagar la protección, cambiar los horarios " +
+                "Sin atajos: mientras dura un bloqueo (y el rato antes) no se puede apagar la protección, cambiar los horarios " +
                     "ni la hora del móvil. La web de una app bloqueada (tiktok.com…) y sus versiones Lite " +
                     "también se bloquean, y la pantalla dividida o el vídeo flotante no sirven para colarla."
             )
@@ -229,7 +260,7 @@ internal fun BlockAppsScreen(scope: ModuleScope) {
             }
         )
     }
-    confirmStart?.let { (message, apply) -> StartNowDialog(message, { confirmStart = null }) { confirmStart = null; apply() } }
+    confirmStart?.let { (title, message, apply) -> StartNowDialog(title, message, { confirmStart = null }) { confirmStart = null; apply() } }
     if (changingCode) {
         AlertDialog(
             onDismissRequest = { changingCode = false },
@@ -254,12 +285,16 @@ internal fun BlockAppsScreen(scope: ModuleScope) {
 }
 
 @Composable
-private fun StartNowDialog(message: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+private fun StartNowDialog(title: String, message: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("El bloqueo empieza ya") },
+        title = { Text(title) },
         text = { Text(message) },
-        confirmButton = { TextButton(colors = dialogButtonColors(), onClick = onConfirm) { Text("Empezar ahora") } },
+        confirmButton = {
+            TextButton(colors = dialogButtonColors(), onClick = onConfirm) {
+                Text(if (title == START_SOON) "Guardar igualmente" else "Empezar ahora")
+            }
+        },
         dismissButton = { TextButton(colors = dialogButtonColors(), onClick = onDismiss) { Text("Cancelar") } }
     )
 }

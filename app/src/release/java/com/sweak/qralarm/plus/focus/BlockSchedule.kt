@@ -98,6 +98,30 @@ object BlockSchedules {
         }
     }
 
+    /**
+     * When [schedule] next starts, if that is within [windowMs] after [now] (trusted millis), or
+     * null. The night routine's start is planned; the morning one starts with the alarm, whose
+     * own protection already covers the time before it.
+     */
+    fun startWithin(schedule: BlockSchedule, prefs: PlusPrefs, now: Long, windowMs: Long): Long? {
+        if (!schedule.enabled || windowMs <= 0) return null
+        if (schedule.isRoutine) {
+            if (schedule.trigger != BlockSchedule.NIGHT) return null
+            val at = prefs.nightScheduledAt
+            return if (at > now && at - now <= windowMs) at + prefs.clockOffset else null
+        }
+        if (schedule.startMinute == schedule.endMinute || schedule.days == 0) return null
+        val trusted = now + prefs.clockOffset
+        val today = Calendar.getInstance().apply { timeInMillis = trusted }
+        for (shift in 0..1) {
+            val day = (today.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, shift) }
+            if (!schedule.hasDay(BlockSchedule.dayIndex(day))) continue
+            val start = at(today, shift, schedule.startMinute)
+            if (start > trusted && start - trusted <= windowMs) return start
+        }
+        return null
+    }
+
     private fun at(base: Calendar, dayShift: Int, minuteOfDay: Int): Long =
         (base.clone() as Calendar).apply {
             add(Calendar.DAY_OF_YEAR, dayShift)
