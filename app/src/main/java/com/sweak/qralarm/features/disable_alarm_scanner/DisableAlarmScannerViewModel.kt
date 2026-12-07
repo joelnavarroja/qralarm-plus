@@ -8,6 +8,7 @@ import androidx.camera.core.CameraInfoUnavailableException
 import androidx.camera.core.CameraSelector.DEFAULT_BACK_CAMERA
 import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.InitializationException
 import androidx.camera.core.Preview
 import androidx.camera.core.SurfaceOrientedMeteringPointFactory
 import androidx.camera.core.resolutionselector.ResolutionSelector
@@ -84,6 +85,7 @@ class DisableAlarmScannerViewModel @AssistedInject constructor(
     fun onEvent(event: DisableAlarmScannerScreenUserEvent) {
         when (event) {
             is DisableAlarmScannerScreenUserEvent.InitializeCamera -> viewModelScope.launch {
+                val cameraPreviewUseCase = getCameraPreviewUseCase()
                 val imageAnalysisUseCase = getImageAnalysisUseCase()
                 val cameraExecutor = Executors.newSingleThreadExecutor()
 
@@ -94,14 +96,18 @@ class DisableAlarmScannerViewModel @AssistedInject constructor(
                 } catch (_: IllegalStateException) { /* no-op */
                 }
 
-                val processCameraProvider =
-                    ProcessCameraProvider.awaitInstance(event.appContext).also { it.unbindAll() }
+                var processCameraProvider: ProcessCameraProvider? = null
 
                 try {
-                    camera = processCameraProvider.bindToLifecycle(
+                    // Fails with InitializationException when CameraX finds no usable camera
+                    val provider = ProcessCameraProvider.awaitInstance(event.appContext)
+                        .also { it.unbindAll() }
+                    processCameraProvider = provider
+
+                    camera = provider.bindToLifecycle(
                         event.lifecycleOwner,
                         DEFAULT_BACK_CAMERA,
-                        getCameraPreviewUseCase(),
+                        cameraPreviewUseCase,
                         imageAnalysisUseCase
                     ).apply {
                         configureAutoFocus(event.windowInfo)
@@ -110,12 +116,14 @@ class DisableAlarmScannerViewModel @AssistedInject constructor(
                     if (exception !is IllegalStateException &&
                         exception !is IllegalArgumentException &&
                         exception !is UnsupportedOperationException &&
-                        exception !is CameraInfoUnavailableException
+                        exception !is CameraInfoUnavailableException &&
+                        exception !is InitializationException
                     ) {
                         throw exception
                     }
 
                     cleanUpCameraResources(
+                        cameraPreviewUseCase,
                         imageAnalysisUseCase,
                         processCameraProvider,
                         cameraExecutor
@@ -129,6 +137,7 @@ class DisableAlarmScannerViewModel @AssistedInject constructor(
                     awaitCancellation()
                 } finally {
                     cleanUpCameraResources(
+                        cameraPreviewUseCase,
                         imageAnalysisUseCase,
                         processCameraProvider,
                         cameraExecutor
@@ -153,13 +162,18 @@ class DisableAlarmScannerViewModel @AssistedInject constructor(
     }
 
     private fun cleanUpCameraResources(
+        cameraPreviewUseCase: Preview,
         imageAnalysisUseCase: ImageAnalysis,
-        processCameraProvider: ProcessCameraProvider,
+        processCameraProvider: ProcessCameraProvider?,
         cameraExecutor: ExecutorService?
     ) {
-        turnOffFlash()
+        // A newer scanner may have taken the camera over by now (its unbindAll() on start
+        // removed our use cases), so release only what is still ours to not stop its camera.
+        if (processCameraProvider?.isBound(imageAnalysisUseCase) == true) {
+            turnOffFlash()
+        }
         imageAnalysisUseCase.clearAnalyzer()
-        processCameraProvider.unbindAll()
+        processCameraProvider?.unbind(cameraPreviewUseCase, imageAnalysisUseCase)
         camera = null
         cameraExecutor?.let { if (!it.isShutdown) it.shutdownNow() }
     }
