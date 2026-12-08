@@ -58,6 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sweak.qralarm.core.domain.alarm.Alarm
+import com.sweak.qralarm.plus.sleep.Bedtime
 import com.sweak.qralarm.plus.PlusPrefs
 import com.sweak.qralarm.plus.Upstream
 import com.sweak.qralarm.plus.focus.AppBlocker
@@ -432,13 +433,8 @@ internal fun SoundScreen(scope: ModuleScope) {
                 }
                 RowDivider()
                 NotificationSoundRow("Hora de dormir", "El aviso para ir a la cama") {
-                    val manager = context.getSystemService(NotificationManager::class.java)
-                    if (manager.getNotificationChannel("despertar_bedtime") == null) {
-                        manager.createNotificationChannel(
-                            NotificationChannel("despertar_bedtime", "Aviso para dormir", NotificationManager.IMPORTANCE_DEFAULT)
-                        )
-                    }
-                    channelIntent(context, "despertar_bedtime")
+                    Bedtime.ensureAlertChannel(context)
+                    channelIntent(context, Bedtime.ALERT_CHANNEL_ID)
                 }
                 RowDivider()
                 NotificationSoundRow("¿Sigues despierto?", "La comprobación tras apagar la alarma") {

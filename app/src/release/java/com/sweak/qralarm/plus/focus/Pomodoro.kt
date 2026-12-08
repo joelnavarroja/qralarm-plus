@@ -270,6 +270,7 @@ object Pomodoro {
                 NOTIFICATION_RUNNING,
                 NotificationCompat.Builder(context, CHANNEL_RUNNING)
                     .setSmallIcon(R.drawable.ic_qralarm)
+                    .setColor(com.sweak.qralarm.plus.PlusNotify.ACCENT)
                     .setContentTitle(title)
                     .setContentText(text)
                     .setOngoing(true)
@@ -291,6 +292,7 @@ object Pomodoro {
         val prefs = PlusPrefs(context)
         val builder = NotificationCompat.Builder(context, CHANNEL_DONE)
             .setSmallIcon(R.drawable.ic_qralarm)
+            .setColor(com.sweak.qralarm.plus.PlusNotify.ACCENT)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))

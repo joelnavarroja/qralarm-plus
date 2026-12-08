@@ -448,7 +448,9 @@ private fun StepEditor(
                     Text("Volumen: ${volume.toInt()} %", style = MaterialTheme.typography.bodyMedium)
                     Slider(value = volume, onValueChange = { volume = it }, valueRange = 5f..100f)
                     Text(
-                        "Empieza sola y se pausa al acabar el paso.",
+                        if (mode == StepMode.SCAN) "Ojo: suena al llegar a este paso, antes de escanear. Para que empiece " +
+                            "después de escanear, ponla en el paso siguiente."
+                        else "Empieza sola al llegar a este paso (pulsa «Reproducir» en Spotify por ti) y se pausa al acabarlo.",
                         style = MaterialTheme.typography.bodySmall,
                         color = muted()
                     )

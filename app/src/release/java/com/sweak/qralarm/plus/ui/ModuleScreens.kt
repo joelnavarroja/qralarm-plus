@@ -62,6 +62,13 @@ internal fun RingingScreen(scope: ModuleScope) {
                 }
                 RowDivider()
                 SwitchSetting(
+                    "Parpadear el flash",
+                    prefs.alarmFlash,
+                    editable,
+                    "La linterna parpadea mientras suena. Se aparta sola al escanear el código."
+                ) { prefs.alarmFlash = it; scope.refresh() }
+                RowDivider()
+                SwitchSetting(
                     "Volver a sonar tras reiniciar",
                     prefs.resumeAfterReboot,
                     editable,

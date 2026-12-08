@@ -112,6 +112,10 @@
             android:exported="false" />
 
         <receiver
+            android:name=".plus.alert.QuietReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".plus.alert.RepeatReceiver"
             android:exported="false" />
 

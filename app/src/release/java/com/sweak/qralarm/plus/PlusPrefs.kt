@@ -22,6 +22,14 @@ class PlusPrefs(context: Context) {
     var blockPowerMenu: Boolean
         get() = sp.getBoolean("block_power", true)
         set(v) = sp.edit { putBoolean("block_power", v) }
+    /** The camera flash blinks while the alarm rings. */
+    var alarmFlash: Boolean
+        get() = sp.getBoolean("alarm_flash", true)
+        set(v) = sp.edit { putBoolean("alarm_flash", v) }
+    /** Alarms set to rise gradually once (Joel asked for it): not done again, so a later choice stays. */
+    var gentleRaised: Boolean
+        get() = sp.getBoolean("gentle_raised", false)
+        set(v) = sp.edit { putBoolean("gentle_raised", v) }
     var blockVolumeDown: Boolean
         get() = sp.getBoolean("block_volume", true)
         set(v) = sp.edit { putBoolean("block_volume", v) }

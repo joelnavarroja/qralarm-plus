@@ -235,6 +235,7 @@ object WakeCheck {
         )
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_qralarm)
+            .setColor(com.sweak.qralarm.plus.PlusNotify.ACCENT)
             .setContentTitle("¿Sigues despierto?")
             .setContentText("Pulsa «Estoy despierto» o la alarma volverá a sonar.")
             .setPriority(NotificationCompat.PRIORITY_MAX)

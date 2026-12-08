@@ -193,6 +193,7 @@ class GuardService : AccessibilityService() {
         prefs.bedtimeScheduledFor = -1L // reminders do not survive a reboot or an update
         prefs.planReminderAt = -1L
         UpdateScheduler.ensureScheduled(this)
+        raiseGentleWakeUp()
         ClockGuard.onTick(this, prefs)
         ContextCompat.registerReceiver(
             this,
@@ -286,6 +287,21 @@ class GuardService : AccessibilityService() {
         }
     }
 
+    /** Every alarm starts soft and rises to full volume over a minute (once; later choices stay). */
+    private fun raiseGentleWakeUp() {
+        if (prefs.gentleRaised) return
+        scope.launch {
+            if (Upstream.isAlarmRinging(this@GuardService)) return@launch
+            val longest = Upstream.gentleWakeUpSeconds.maxOrNull() ?: return@launch
+            val ok = runCatching {
+                Upstream.allAlarms(this@GuardService)
+                    .filter { it.gentleWakeUpDurationInSeconds < longest && !it.isAlarmRunning }
+                    .all { alarm -> Upstream.editAlarmSound(this@GuardService, alarm.alarmId) { it.copy(gentleWakeUpDurationInSeconds = longest) } }
+            }.getOrDefault(false)
+            if (ok) prefs.gentleRaised = true
+        }
+    }
+
     private fun guardsActive(now: Long) = now - ringingSince < prefs.maxGuardMinutes * 60_000L
 
     private fun onRingingStarted(now: Long) {
@@ -298,9 +314,11 @@ class GuardService : AccessibilityService() {
         WakeLog.onRing(prefs, now)
         if (prefs.wakeCheckDueAt > 0 || prefs.wakeCheckDeadline > 0) WakeCheck.cancel(this)
         RoutineEngine.pauseForAlarm(this)
+        if (prefs.alarmFlash) AlarmFlash.start(this)
     }
 
     private fun onRingingStopped() {
+        AlarmFlash.stop()
         ringing = false
         ringingSince = 0L
         prefs.ringingSince = 0L
@@ -590,17 +608,28 @@ class GuardService : AccessibilityService() {
 
     fun clickPlayButton(): Boolean {
         val root = rootInActiveWindow ?: return false
-        for (label in PLAY_LABELS) {
-            val nodes = root.findAccessibilityNodeInfosByText(label)
-            val exact = nodes.firstOrNull { node ->
-                val name = (node.contentDescription ?: node.text)?.toString()?.trim() ?: ""
-                name.equals(label, ignoreCase = true)
-            } ?: continue
-            var target: AccessibilityNodeInfo? = exact
-            while (target != null && !target.isClickable) target = target.parent
-            if (target?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) return true
+        // Walk the whole page (text searches miss Compose screens) and name each node.
+        val named = mutableListOf<Pair<String, AccessibilityNodeInfo>>()
+        val pending = ArrayDeque<AccessibilityNodeInfo>().apply { add(root) }
+        var budget = 2_000
+        while (pending.isNotEmpty() && budget-- > 0) {
+            val node = pending.removeFirst()
+            (node.contentDescription ?: node.text)?.toString()?.trim()?.lowercase()?.let { named += it to node }
+            for (i in 0 until node.childCount) node.getChild(i)?.let(pending::add)
         }
-        return false
+        fun click(node: AccessibilityNodeInfo): Boolean {
+            var target: AccessibilityNodeInfo? = node
+            while (target != null && !target.isClickable) target = target.parent
+            return target?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+        }
+        // The exact label first ("Reproducir"), then the longer ones ("Reproducir episodio…").
+        for (label in PLAY_LABELS) {
+            named.firstOrNull { it.first == label.lowercase() }?.let { if (click(it.second)) return true }
+        }
+        val prefixed = named.firstOrNull { (name, _) ->
+            PLAY_PREFIXES.any { name.startsWith(it) } && NOT_PLAY_WORDS.none { name.contains(it) }
+        }
+        return prefixed != null && click(prefixed.second)
     }
 
     private fun toast(text: String) {
@@ -657,6 +686,10 @@ class GuardService : AccessibilityService() {
         private val PLAY_LABELS = listOf(
             "Reproducir", "Play", "Reproducción aleatoria", "Reproducir aleatoriamente",
             "Shuffle play", "Shuffle"
+        )
+        private val PLAY_PREFIXES = listOf("reproducir ", "play ")
+        private val NOT_PLAY_WORDS = listOf(
+            "siguiente", "next", "cola", "queue", "pausa", "pause", "después", "later", "anterior", "previous"
         )
 
         /** Intent to the system accessibility settings, where the guard is switched on. */

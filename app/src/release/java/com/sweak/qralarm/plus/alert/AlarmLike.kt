@@ -117,6 +117,14 @@ object AlarmLike {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setContentIntent(open)
             .setFullScreenIntent(open, true)
+            .addAction(
+                0, "Silenciar",
+                PendingIntent.getBroadcast(
+                    context, requestCode, Intent(context, QuietReceiver::class.java),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            )
+            .addAction(0, "Abrir", open)
             .setDeleteIntent(
                 PendingIntent.getBroadcast(
                     context, requestCode, Intent(context, SilenceReceiver::class.java),
@@ -198,6 +206,7 @@ object AlarmLike {
         val text = intent.getStringExtra(EXTRA_TEXT).orEmpty()
         val builder = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_qralarm)
+            .setColor(com.sweak.qralarm.plus.PlusNotify.ACCENT)
             .setContentTitle(intent.getStringExtra(EXTRA_TITLE).orEmpty())
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
@@ -205,6 +214,11 @@ object AlarmLike {
             .setAutoCancel(true)
             .setTimeoutAfter(3 * 3_600_000L)
         show(context, intent.getIntExtra(EXTRA_ID, 0), builder, screen, intent.getIntExtra(EXTRA_REQUEST_CODE, 0), attempt)
+    }
+
+    /** "Silenciar" on the notification: quiet now, the reminder stays (and shows again on unlock). */
+    fun quiet() {
+        if (isRinging()) timeout.run()
     }
 
     /** The reminder was answered (or swiped away): stops ringing, and it will not come back. */
@@ -291,4 +305,9 @@ class SilenceReceiver : BroadcastReceiver() {
 /** An unanswered reminder's time to ring again. */
 class RepeatReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) = AlarmLike.repeat(context, intent)
+}
+
+/** "Silenciar" on a reminder's notification. */
+class QuietReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) = AlarmLike.quiet()
 }

@@ -103,6 +103,7 @@ class PlusInit : ContentProvider() {
         val app = context?.applicationContext as? Application ?: return true
         NightColors.register(app)
         GuardHeal.heal(app)
+        com.sweak.qralarm.plus.PlusNotify.organize(app)
         return true
     }
 

@@ -28,6 +28,7 @@ object GuardAlert {
         )
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_qralarm)
+            .setColor(com.sweak.qralarm.plus.PlusNotify.ACCENT)
             .setContentTitle("La protección de Despertar se ha apagado")
             .setContentText("Vuelve a activarla: sin ella no hay bloqueo de apps ni alarma blindada.")
             .setStyle(
@@ -38,6 +39,7 @@ object GuardAlert {
             )
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setContentIntent(open)
+            .addAction(0, "Activar", open)
             .setOngoing(true)
             .build()
         try {

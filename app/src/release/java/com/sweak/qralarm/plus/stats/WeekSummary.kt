@@ -135,6 +135,7 @@ object WeekSummary {
         ).joinToString(" · ").ifBlank { "Mira cómo ha ido y prepara la siguiente." }
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_qralarm)
+            .setColor(com.sweak.qralarm.plus.PlusNotify.ACCENT)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))

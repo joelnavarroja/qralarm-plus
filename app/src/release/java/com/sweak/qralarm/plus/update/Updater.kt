@@ -163,8 +163,10 @@ object Updater {
             NOTIFICATION_ID,
             NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_qralarm)
+                .setColor(com.sweak.qralarm.plus.PlusNotify.ACCENT)
                 .setContentTitle(title)
                 .setContentText(text)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
                 .setAutoCancel(true)
                 .apply { if (intent != null) setContentIntent(intent) }
                 .build()

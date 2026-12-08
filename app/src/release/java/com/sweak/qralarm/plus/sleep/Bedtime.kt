@@ -36,7 +36,18 @@ object Bedtime {
     private const val RC_HEADS_UP = 7_901
     private const val RC_BEDTIME = 7_902
     private const val RC_ALERT = 7_903
-    private const val ALERT_CHANNEL_ID = "plus_bedtime_alert"
+    const val ALERT_CHANNEL_ID = "plus_bedtime_alert"
+
+    /** The bedtime reminder's channel (its sound is chosen in Sonido). */
+    fun ensureAlertChannel(context: Context) {
+        val notificationManager = context.getSystemService(NotificationManager::class.java)
+        if (notificationManager.getNotificationChannel(ALERT_CHANNEL_ID) == null) {
+            notificationManager.createNotificationChannel(
+                NotificationChannel(ALERT_CHANNEL_ID, "Aviso para dormir", NotificationManager.IMPORTANCE_HIGH)
+            )
+            notificationManager.deleteNotificationChannel(CHANNEL_ID) // the old, quieter one
+        }
+    }
 
     const val MODE_ALARM = "alarm"
     const val MODE_FIXED = "fixed"
@@ -176,15 +187,10 @@ object Bedtime {
                 ". Baja la luz y deja las pantallas." + if (noPlan) " Antes, apunta tus 3 objetivos de mañana." else ""
         }
 
-        val notificationManager = context.getSystemService(NotificationManager::class.java)
-        if (notificationManager.getNotificationChannel(ALERT_CHANNEL_ID) == null) {
-            notificationManager.createNotificationChannel(
-                NotificationChannel(ALERT_CHANNEL_ID, "Aviso para dormir", NotificationManager.IMPORTANCE_HIGH)
-            )
-            notificationManager.deleteNotificationChannel(CHANNEL_ID) // the old, quieter one
-        }
+        ensureAlertChannel(context)
         val builder = NotificationCompat.Builder(context, ALERT_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_qralarm)
+            .setColor(com.sweak.qralarm.plus.PlusNotify.ACCENT)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))

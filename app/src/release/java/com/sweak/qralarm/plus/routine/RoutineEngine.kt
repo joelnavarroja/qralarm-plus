@@ -303,6 +303,7 @@ object RoutineEngine {
                 NOTIFICATION_ID,
                 NotificationCompat.Builder(context, CHANNEL_ID)
                     .setSmallIcon(R.drawable.ic_qralarm)
+                    .setColor(com.sweak.qralarm.plus.PlusNotify.ACCENT)
                     .setContentTitle(
                         if (kind == RoutineKind.NIGHT) "Buenas noches"
                         else context.getString(R.string.plus_routine_done_title)
@@ -331,24 +332,36 @@ object RoutineEngine {
             /* no-op */
         }
 
+        val uri = Uri.parse(step.mediaLink.trim())
+        val view = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        // Straight into the Spotify app (not a browser or a chooser) when it is installed:
+        val spotify = "com.spotify.music"
+        val isSpotify = uri.host?.endsWith("spotify.com") == true || uri.scheme == "spotify"
+        if (isSpotify && context.packageManager.getLaunchIntentForPackage(spotify) != null) view.setPackage(spotify)
         try {
-            context.startActivity(
-                Intent(Intent.ACTION_VIEW, Uri.parse(step.mediaLink.trim()))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
+            context.startActivity(view)
         } catch (_: ActivityNotFoundException) {
-            return
+            view.setPackage(null)
+            if (runCatching { context.startActivity(view) }.isFailure) return
         } catch (_: SecurityException) {
             return
         }
 
-        // Pressing the play button on the page that opened plays exactly that playlist;
-        // the media play key is the fallback, and resumes whatever was playing last.
-        handler.postDelayed({ GuardService.instance?.clickPlayButton() }, 3_500)
-        handler.postDelayed({
-            if (!audioManager.isMusicActive) sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PLAY)
-        }, 5_500)
-        handler.postDelayed({ openScreen(context) }, 9_000)
+        // Pressing the play button on the page that opened plays exactly that meditation or
+        // playlist. The page takes a while to load: try a few times until something plays.
+        val wasPlaying = audioManager.isMusicActive
+        var tries = 0
+        val press = object : Runnable {
+            override fun run() {
+                if (audioManager.isMusicActive && !wasPlaying) return
+                if (GuardService.instance?.clickPlayButton() == true) return
+                if (++tries < 6) handler.postDelayed(this, 1_500)
+                // Last resort: the play key (resumes what played last).
+                else if (!audioManager.isMusicActive) sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PLAY)
+            }
+        }
+        handler.postDelayed(press, 2_500)
+        handler.postDelayed({ openScreen(context) }, 14_000)
     }
 
     private fun sendMediaKey(context: Context, keyCode: Int) {
@@ -407,6 +420,7 @@ object RoutineEngine {
         }
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_qralarm)
+            .setColor(com.sweak.qralarm.plus.PlusNotify.ACCENT)
             .setContentTitle(
                 context.getString(R.string.plus_routine_step_title, index + 1, total, step.title)
             )
@@ -434,6 +448,7 @@ object RoutineEngine {
             builder.addAction(0, context.getString(R.string.plus_routine_stop), receiverIntent(context, ACTION_STOP, 2))
         }
 
+        builder.setProgress(total, index + 1, false)
         if (endsAt > 0) {
             builder.setUsesChronometer(true)
                 .setChronometerCountDown(true)
@@ -448,6 +463,7 @@ object RoutineEngine {
         val time = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(at))
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_qralarm)
+            .setColor(com.sweak.qralarm.plus.PlusNotify.ACCENT)
             .setContentTitle("A las $time: ${step.title}")
             .setContentText("Hasta entonces, tranquilo. Te aviso a su hora.")
             .setOngoing(true)

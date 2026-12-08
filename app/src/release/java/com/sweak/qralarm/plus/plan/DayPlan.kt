@@ -319,6 +319,7 @@ object DayPlans {
         }
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_qralarm)
+            .setColor(com.sweak.qralarm.plus.PlusNotify.ACCENT)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
@@ -408,6 +409,7 @@ object DayPlans {
         val quote = Quotes.pickIfOn(prefs, Quote.Tag.NIGHT, Quote.Tag.GROWTH, salt = 2)?.let { "\n\n«${it.text}» — ${it.author}" }.orEmpty()
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_qralarm)
+            .setColor(com.sweak.qralarm.plus.PlusNotify.ACCENT)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text + quote))
