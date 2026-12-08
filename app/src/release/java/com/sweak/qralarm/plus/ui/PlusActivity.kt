@@ -132,12 +132,14 @@ private fun PlusApp(refreshKey: Int, openRequest: String?, onOpened: () -> Unit)
     var tick by remember { mutableIntStateOf(0) }
     val version = refreshKey + tick
     val locked = remember(version) { prefs.isLocked() }
+    val alarmLocked = remember(version) { prefs.isAlarmLocked() }
     var current by rememberSaveable { mutableStateOf<String?>(null) }
 
     val scope = ModuleScope(
         context = context,
         prefs = prefs,
         locked = locked,
+        alarmLocked = alarmLocked,
         version = version,
         refresh = { tick++ },
         back = { current = null },
@@ -158,11 +160,11 @@ private fun PlusApp(refreshKey: Int, openRequest: String?, onOpened: () -> Unit)
     // The protection service may switch on or off while this screen is open (and the lock may end):
     LaunchedEffect(Unit) {
         var lastGuard = GuardService.isRunning()
-        var lastLocked = prefs.isLocked()
+        var lastLocked = prefs.isLocked() to prefs.isAlarmLocked()
         while (true) {
             delay(2_000)
             val guard = GuardService.isRunning()
-            val isLocked = prefs.isLocked()
+            val isLocked = prefs.isLocked() to prefs.isAlarmLocked()
             if (guard != lastGuard || isLocked != lastLocked) {
                 lastGuard = guard
                 lastLocked = isLocked
@@ -208,15 +210,20 @@ private fun HomeScreen(scope: ModuleScope) {
         item {
             Column(Modifier.padding(start = 4.dp)) {
                 Text("Despertar", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = if (guardOn) Modifier else Modifier.clickable { scope.open("setup") }
+                ) {
                     Box(
                         Modifier
                             .size(8.dp)
                             .background(if (guardOn) Ok else MaterialTheme.colorScheme.error, CircleShape)
                     )
                     Spacer(Modifier.width(8.dp))
+                    val hour = remember(scope.version) { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
+                    val greeting = when (hour) { in 6..13 -> "Buenos días"; in 14..20 -> "Buenas tardes"; else -> "Buenas noches" }
                     Text(
-                        if (guardOn) "Protección activa" else "Protección apagada",
+                        if (guardOn) "$greeting · todo en marcha" else "Falta activar el servicio: toca aquí",
                         style = MaterialTheme.typography.bodyMedium,
                         color = muted()
                     )

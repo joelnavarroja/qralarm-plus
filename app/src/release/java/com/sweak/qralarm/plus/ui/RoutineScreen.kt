@@ -79,7 +79,7 @@ internal fun RoutineScreen(scope: ModuleScope, kind: RoutineKind) {
     var menu by remember { mutableStateOf(false) }
     // Locked (near the alarm, during a block) only what helps escape it stays fixed: switching
     // the routine off, the example reset and, in the morning, the code steps. The rest is editable.
-    val locked = scope.locked
+    val locked = scope.alarmLocked
     val editable = !locked
     fun guarded(step: RoutineStep) = locked && kind == RoutineKind.MORNING && step.mode == StepMode.SCAN
 
@@ -110,8 +110,8 @@ internal fun RoutineScreen(scope: ModuleScope, kind: RoutineKind) {
     ) {
         if (locked) item {
             Note(
-                if (kind == RoutineKind.MORNING) "Ahora puedes cambiar y añadir pasos, pero no apagar la rutina ni tocar los pasos de escanear (${lockReason(prefs)})."
-                else "Ahora puedes cambiar y añadir pasos, pero no apagar la rutina (${lockReason(prefs)})."
+                if (kind == RoutineKind.MORNING) "Ahora puedes cambiar y añadir pasos, pero no apagar la rutina ni tocar los pasos de escanear (${alarmLockReason(prefs)})."
+                else "Ahora puedes cambiar y añadir pasos, pero no apagar la rutina (${alarmLockReason(prefs)})."
             )
         }
         item {

@@ -63,6 +63,8 @@ internal class ModuleScope(
     val prefs: PlusPrefs,
     /** True in the hours around the alarm: anything that could help escape it is read-only. */
     val locked: Boolean,
+    /** Only the alarm's hours (not a block of apps): for the alarm's and the routines' settings. */
+    val alarmLocked: Boolean,
     /** Changes after every edit; use it as a `remember` key for values read from settings. */
     val version: Int,
     val refresh: () -> Unit,

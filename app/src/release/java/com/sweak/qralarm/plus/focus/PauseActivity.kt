@@ -152,10 +152,10 @@ private fun Pause(
         )
         Text(
             when {
-                again && soft -> "Es tarde. ¿Lo dejas por hoy?"
-                again -> "¿Sigues porque quieres, o por inercia?"
-                soft -> "¿De verdad necesitas $label ahora, o mejor descansar?"
-                else -> "¿Para qué? ¿Es lo que quieres hacer ahora?"
+                again && soft -> "Es tarde: el día ya está ganado. Ciérralo tú."
+                again -> "Tú mandas en tu tiempo. ¿Esto te acerca a tu objetivo?"
+                soft -> "Descansar también es rendir: mañana vas a por todas."
+                else -> "Respira y decide tú: ¿esto te acerca a lo que quieres?"
             },
             style = MaterialTheme.typography.bodyLarge,
             color = Color.White.copy(alpha = 0.7f),
@@ -191,7 +191,7 @@ private fun Pause(
         }
         if (closedToday > 0) {
             Text(
-                "Hoy ya lo has dejado pasar $closedToday ${if (closedToday == 1) "vez" else "veces"}",
+                "Hoy has ganado $closedToday ${if (closedToday == 1) "vez" else "veces"}. Vas fuerte.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = Calm,
                 modifier = Modifier.padding(top = 12.dp)
@@ -203,7 +203,7 @@ private fun Pause(
             shape = RoundedCornerShape(18.dp),
             colors = ButtonDefaults.buttonColors(containerColor = Calm, contentColor = OnCalm),
             modifier = Modifier.fillMaxWidth().height(58.dp)
-        ) { Text("Mejor no", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) }
+        ) { Text("Me quedo con lo mío", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) }
         Spacer(Modifier.height(12.dp))
         OutlinedButton(
             onClick = onOpen,

@@ -162,7 +162,8 @@ private class Preview(private val context: Context) {
 internal fun SoundScreen(scope: ModuleScope) {
     val context = scope.context
     val prefs = scope.prefs
-    val editable = !scope.locked
+    // Near the alarm it can only get harder to sleep through: louder, sooner, shorter silence.
+    val editable = !scope.alarmLocked
     val coroutines = rememberCoroutineScope()
     var reload by remember { mutableIntStateOf(0) }
     val alarms by produceState<List<Alarm>?>(null, reload, scope.version) {
@@ -228,7 +229,7 @@ internal fun SoundScreen(scope: ModuleScope) {
     }
 
     PlusScreenScaffold("Sonido de la alarma", scope.back) {
-        if (scope.locked) item { LockedBanner() }
+        if (scope.alarmLocked) item { LockedBanner(alarm = true) }
 
         if (list == null) {
             item {
@@ -340,7 +341,7 @@ internal fun SoundScreen(scope: ModuleScope) {
                 SwitchSetting(
                     title = "Volumen fijo",
                     checked = percent != null,
-                    enabled = editable,
+                    enabled = editable || percent == null,
                     description = if (percent != null) "Al sonar, pone el volumen de alarma a este nivel aunque lo hayas bajado."
                     else "Suena con el volumen de alarma del móvil."
                 ) { on -> edit { it.copy(alarmVolumeMode = Upstream.volumeMode(if (on) 80 else null)) } }
@@ -349,9 +350,8 @@ internal fun SoundScreen(scope: ModuleScope) {
                     StepperSetting(
                         title = "Nivel",
                         value = "$percent %",
-                        enabled = editable,
                         description = "Mínimo $MIN_VOLUME %: más bajo no despierta a nadie.",
-                        canDecrease = percent > MIN_VOLUME,
+                        canDecrease = editable && percent > MIN_VOLUME,
                         canIncrease = percent < 100,
                         onDecrease = { edit { it.copy(alarmVolumeMode = Upstream.volumeMode((percent - 10).coerceAtLeast(MIN_VOLUME))) } },
                         onIncrease = { edit { it.copy(alarmVolumeMode = Upstream.volumeMode((percent + 10).coerceAtMost(100))) } }
@@ -362,26 +362,26 @@ internal fun SoundScreen(scope: ModuleScope) {
 
         item {
             SettingsGroup("Al sonar") {
-                SwitchSetting("Vibración", alarm.areVibrationsEnabled, editable) { on ->
+                SwitchSetting("Vibración", alarm.areVibrationsEnabled, editable || !alarm.areVibrationsEnabled) { on ->
                     edit { it.copy(areVibrationsEnabled = on) }
                 }
                 RowDivider()
                 ChoiceSetting(
                     title = "Subida gradual",
-                    options = Upstream.gentleWakeUpSeconds,
+                    options = Upstream.gentleWakeUpSeconds.filter { editable || it <= alarm.gentleWakeUpDurationInSeconds },
                     selected = alarm.gentleWakeUpDurationInSeconds,
                     label = ::secondsLabel,
-                    enabled = editable,
+                    enabled = editable || alarm.gentleWakeUpDurationInSeconds > 0,
                     description = "Empieza bajito y sube hasta el volumen en este tiempo."
                 ) { seconds -> edit { it.copy(gentleWakeUpDurationInSeconds = seconds) } }
                 if (alarm.isUsingCode) {
                     RowDivider()
                     ChoiceSetting(
                         title = "Silencio para ir a escanear",
-                        options = Upstream.temporaryMuteSeconds,
+                        options = Upstream.temporaryMuteSeconds.filter { editable || it <= alarm.temporaryMuteDurationInSeconds },
                         selected = alarm.temporaryMuteDurationInSeconds,
                         label = ::secondsLabel,
-                        enabled = editable,
+                        enabled = editable || alarm.temporaryMuteDurationInSeconds > Upstream.temporaryMuteSeconds.min(),
                         description = "Tras pulsar «Detener», calla este rato mientras vas a por el código. Después vuelve a sonar."
                     ) { seconds -> edit { it.copy(temporaryMuteDurationInSeconds = seconds) } }
                 }
@@ -447,7 +447,8 @@ internal fun SoundScreen(scope: ModuleScope) {
         item {
             Note(
                 "Se guarda al momento en la alarma: QRAlarm y Despertar ven lo mismo. Cerca de la hora de la alarma " +
-                    "no se puede cambiar, para que no la dejes en silencio la noche antes."
+                    "solo puedes hacerla más fuerte, para que no la dejes en silencio la noche antes. " +
+                    "Un bloqueo de apps no la toca."
             )
         }
     }

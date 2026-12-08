@@ -141,7 +141,7 @@ private fun Ask(
             textAlign = TextAlign.Center
         )
         Text(
-            if (today >= 60_000L) "Hoy llevas ${AppLimit.duration(today)}" else "Hoy aún no has entrado",
+            if (today >= 60_000L) "Hoy llevas ${AppLimit.duration(today)}" else "Hoy aún está a cero",
             style = MaterialTheme.typography.bodyLarge,
             color = Soft,
             modifier = Modifier.padding(top = 8.dp)
@@ -179,7 +179,7 @@ private fun Ask(
             shape = RoundedCornerShape(18.dp),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
             modifier = Modifier.fillMaxWidth().height(52.dp)
-        ) { Text("Mejor no", style = MaterialTheme.typography.titleSmall) }
+        ) { Text("Me quedo con lo mío", style = MaterialTheme.typography.titleSmall) }
     }
 }
 

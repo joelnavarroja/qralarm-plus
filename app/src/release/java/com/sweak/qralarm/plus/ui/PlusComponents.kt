@@ -360,9 +360,9 @@ internal fun Note(text: String) {
 
 /** Shown while settings that could be used to escape the alarm are locked. */
 @Composable
-internal fun LockedBanner() {
+internal fun LockedBanner(alarm: Boolean = false) {
     val context = LocalContext.current
-    val reason = remember { lockReason(PlusPrefs(context)) }
+    val reason = remember { PlusPrefs(context).let { if (alarm) alarmLockReason(it) else lockReason(it) } }
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
         shape = RoundedCornerShape(20.dp)
@@ -371,7 +371,7 @@ internal fun LockedBanner() {
             Icon(Icons.Rounded.Lock, contentDescription = null)
             Spacer(Modifier.width(12.dp))
             Column {
-                Text("Ajustes bloqueados", style = MaterialTheme.typography.titleSmall)
+                Text("Ajustes protegidos", style = MaterialTheme.typography.titleSmall)
                 Text(reason, style = MaterialTheme.typography.bodyMedium)
             }
         }
@@ -398,6 +398,15 @@ internal fun lockReason(prefs: PlusPrefs, now: Long = System.currentTimeMillis()
             "Los ajustes se bloquean un poco antes, para que no puedas quitarlo en el último momento."
     }
     else -> "Se acerca la alarma: así no puedes desactivarla medio dormido. Se desbloquean cuando la apagues."
+}
+
+/** Why the alarm's own settings are locked now (a block of apps does not lock them). */
+internal fun alarmLockReason(prefs: PlusPrefs, now: Long = System.currentTimeMillis()): String = when {
+    prefs.ringingSince > 0 && now - prefs.ringingSince < 3 * 3_600_000L ->
+        "La alarma está sonando o acaba de sonar. Se desbloquean al terminar."
+    prefs.isWakeCheckPending(now) -> "Falta responder a «¿Sigues despierto?»."
+    prefs.isRoutineLockActive(now) -> "Hay una rutina en marcha. Se desbloquean al acabarla."
+    else -> "Se acerca la alarma: puedes hacerla más fuerte, no más floja. Se desbloquean cuando la apagues."
 }
 
 /** An icon in a soft circle, for module rows. */

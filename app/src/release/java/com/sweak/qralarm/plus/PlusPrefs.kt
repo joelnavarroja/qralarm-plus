@@ -413,17 +413,27 @@ class PlusPrefs(context: Context) {
     var nextAlarmMillis: Long
         get() = sp.getLong("next_alarm", 0)
         set(v) = sp.edit { putLong("next_alarm", v) }
+    /** When an alarm was made to ring again (wake-up check, routine, reboot): capped. */
+    var reRings: List<Long>
+        get() = sp.getString("re_rings", "").orEmpty().split(',').mapNotNull { it.toLongOrNull() }
+        set(v) = sp.edit(commit = true) { putString("re_rings", v.joinToString(",")) }
     var ringingSince: Long
         get() = sp.getLong("ringing_since", 0)
         set(v) = sp.edit(commit = true) { putLong("ringing_since", v) }
 
     /** True while settings that could be used to escape the alarm must stay locked. */
-    fun isInProtectionWindow(now: Long = System.currentTimeMillis()): Boolean {
+    fun isInProtectionWindow(now: Long = System.currentTimeMillis()): Boolean =
+        isAlarmLocked(now) || (protectApp && isInBlockWindow(now))
+
+    /**
+     * Only the alarm's own hours (near it, ringing, the wake-up check, a locked routine): the
+     * alarm's settings lock then, not during a block of apps, which has nothing to do with them.
+     */
+    fun isAlarmLocked(now: Long = System.currentTimeMillis()): Boolean {
         if (!protectApp) return false
         if (ringingSince > 0 && now - ringingSince < 3 * 3_600_000L) return true
         if (isWakeCheckPending(now)) return true
         if (isRoutineLockActive(now)) return true
-        if (isInBlockWindow(now)) return true
         val next = nextAlarmMillis
         if (next <= 0 || protectHoursBefore <= 0) return false
         // The alarm is due at a real moment, so compare with the real time, not a clock set back:

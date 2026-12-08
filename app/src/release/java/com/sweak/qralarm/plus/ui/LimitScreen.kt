@@ -29,19 +29,17 @@ import java.util.Locale
 internal fun LimitScreen(scope: ModuleScope) {
     val context = scope.context
     val prefs = scope.prefs
-    val locked = scope.locked
     var picking by remember { mutableStateOf(false) }
     val apps = remember(scope.version) { prefs.limitPkgs }
     val busy = remember(scope.version) { AppLimit.busy(prefs) }
 
     PlusScreenScaffold(title = "Tiempo por app", onBack = scope.back) {
-        if (locked) item { LockedBanner() }
         item {
             SettingsGroup {
                 SwitchSetting(
                     title = "Tiempo por app",
                     checked = prefs.limitEnabled,
-                    enabled = !prefs.limitEnabled || (!locked && busy.isEmpty()),
+                    enabled = !prefs.limitEnabled || busy.isEmpty(),
                     description = "No se bloquean: al abrirlas te pregunta cuánto rato quieres. " +
                         "Cuando se acaba, la app se cierra y descansa un rato."
                 ) { prefs.limitEnabled = it; scope.refresh() }
@@ -58,7 +56,7 @@ internal fun LimitScreen(scope: ModuleScope) {
                     title = "Descanso al acabar",
                     value = "$rest min",
                     description = "Lo que la app queda cerrada cuando se acaba tu tiempo.",
-                    canDecrease = rest > 5 && !locked,
+                    canDecrease = rest > 5 && busy.isEmpty(),
                     canIncrease = rest < 120,
                     onDecrease = { prefs.limitRestMinutes = rest - 5; scope.refresh() },
                     onIncrease = { prefs.limitRestMinutes = rest + 5; scope.refresh() }
@@ -93,7 +91,7 @@ internal fun LimitScreen(scope: ModuleScope) {
     if (picking) {
         AppPicker(
             selected = apps,
-            fixed = if (locked) apps else apps intersect busy,
+            fixed = apps intersect busy,
             title = "Apps con tiempo",
             onDismiss = { picking = false },
             onSave = {

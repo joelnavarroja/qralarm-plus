@@ -30,7 +30,11 @@ class BootReceiver : BroadcastReceiver() {
                     } catch (_: Throwable) {
                         null // storage not unlocked yet; BOOT_COMPLETED will try again
                     }
-                    if (interrupted != null && !Upstream.isAlarmRinging(context)) {
+                    // Only if this app saw it ringing lately: an alarm left marked as running by
+                    // mistake must not start ringing after an update or a reboot.
+                    val since = prefs.ringingSince
+                    val sawIt = since > 0 && System.currentTimeMillis() - since in 0 until 3 * 3_600_000L
+                    if (interrupted != null && sawIt && !Upstream.isAlarmRinging(context)) {
                         Upstream.scheduleImmediateRing(context, interrupted.alarmId)
                     }
                 }

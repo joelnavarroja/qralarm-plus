@@ -476,7 +476,7 @@ internal fun PlanScreen(scope: ModuleScope) {
                     title = "Planificar mañana en la rutina de noche",
                     checked = inNight,
                     // Adding a step is always fine; taking it out waits until nothing is locked.
-                    enabled = !inNight || !scope.locked,
+                    enabled = !inNight || !scope.alarmLocked,
                     description = "Primer paso de la noche: escribes los objetivos de mañana antes de dejar el móvil." +
                         if (!prefs.nightRoutineEnabled) " (La rutina de noche está desactivada.)" else ""
                 ) { on ->
@@ -489,7 +489,7 @@ internal fun PlanScreen(scope: ModuleScope) {
                 SwitchSetting(
                     title = "Repasar el plan en la rutina de mañana",
                     checked = inMorning,
-                    enabled = !inMorning || !scope.locked,
+                    enabled = !inMorning || !scope.alarmLocked,
                     description = "Último paso de la mañana: repasas los objetivos de hoy y sus horas."
                 ) { on ->
                     val steps = if (on) morning + RoutineStore.planStep(RoutineKind.MORNING) else morning.filter { it.mode != StepMode.PLAN }

@@ -38,40 +38,40 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun RingingScreen(scope: ModuleScope) {
     val prefs = scope.prefs
-    val editable = !scope.locked
+    val editable = !scope.alarmLocked
     PlusScreenScaffold("Mientras suena", scope.back) {
-        if (scope.locked) item { LockedBanner() }
+        if (scope.alarmLocked) item { LockedBanner(alarm = true) }
         item {
             SettingsGroup {
                 SwitchSetting(
                     "No dejar salir de la alarma",
                     prefs.blockLeaveAlarm,
-                    editable,
+                    editable || !prefs.blockLeaveAlarm,
                     "Si abres otra app o vas al inicio, la alarma vuelve al frente."
                 ) { prefs.blockLeaveAlarm = it; scope.refresh() }
                 RowDivider()
                 SwitchSetting(
                     "Cerrar el menú de apagado",
                     prefs.blockPowerMenu,
-                    editable,
+                    editable || !prefs.blockPowerMenu,
                     "También el panel de ajustes rápidos."
                 ) { prefs.blockPowerMenu = it; scope.refresh() }
                 RowDivider()
-                SwitchSetting("No dejar bajar el volumen", prefs.blockVolumeDown, editable) {
+                SwitchSetting("No dejar bajar el volumen", prefs.blockVolumeDown, editable || !prefs.blockVolumeDown) {
                     prefs.blockVolumeDown = it; scope.refresh()
                 }
                 RowDivider()
                 SwitchSetting(
                     "Parpadear el flash",
                     prefs.alarmFlash,
-                    editable,
+                    editable || !prefs.alarmFlash,
                     "La linterna parpadea mientras suena. Se aparta sola al escanear el código."
                 ) { prefs.alarmFlash = it; scope.refresh() }
                 RowDivider()
                 SwitchSetting(
                     "Volver a sonar tras reiniciar",
                     prefs.resumeAfterReboot,
-                    editable,
+                    editable || !prefs.resumeAfterReboot,
                     "Si apagas el móvil mientras suena, sonará al encenderlo."
                 ) { prefs.resumeAfterReboot = it; scope.refresh() }
             }
@@ -80,10 +80,10 @@ internal fun RingingScreen(scope: ModuleScope) {
             SettingsGroup("Seguridad") {
                 ChoiceSetting(
                     "Liberar los bloqueos si suena más de",
-                    listOf(30, 60, 90),
+                    listOf(30, 60, 90).filter { editable || it >= prefs.maxGuardMinutes },
                     prefs.maxGuardMinutes,
                     { "$it min" },
-                    editable
+                    editable || prefs.maxGuardMinutes < 90
                 ) { prefs.maxGuardMinutes = it; scope.refresh() }
             }
         }
@@ -95,15 +95,15 @@ internal fun RingingScreen(scope: ModuleScope) {
 internal fun WakeCheckScreen(scope: ModuleScope) {
     val prefs = scope.prefs
     PlusScreenScaffold("¿Sigues despierto?", scope.back) {
-        if (scope.locked) item { LockedBanner() }
+        if (scope.alarmLocked) item { LockedBanner(alarm = true) }
         item {
             SettingsGroup {
                 ChoiceSetting(
                     "Preguntar después de apagarla",
-                    listOf(0, 3, 5, 10, 15),
+                    listOf(0, 3, 5, 10, 15).filter { !scope.alarmLocked || prefs.wakeCheckMinutes == 0 || it != 0 },
                     prefs.wakeCheckMinutes,
                     { if (it == 0) "No" else "$it min" },
-                    !scope.locked
+                    true
                 ) { prefs.wakeCheckMinutes = it; scope.refresh() }
             }
         }

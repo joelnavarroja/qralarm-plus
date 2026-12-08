@@ -180,7 +180,7 @@ internal fun CreedScreen(scope: ModuleScope) {
                 SwitchSetting(
                     title = "Leerlo en la rutina de mañana",
                     checked = inMorning,
-                    enabled = !inMorning || !scope.locked,
+                    enabled = !inMorning || !scope.alarmLocked,
                     description = "Un paso al empezar el día: lo lees (o lo retocas) antes de mirar nada más."
                 ) { on ->
                     val steps = if (on) listOf(RoutineStore.creedStep(RoutineKind.MORNING)) + morning else morning.filter { it.mode != StepMode.CREED }
@@ -192,7 +192,7 @@ internal fun CreedScreen(scope: ModuleScope) {
                 SwitchSetting(
                     title = "Leerlo en la rutina de noche",
                     checked = inNight,
-                    enabled = !inNight || !scope.locked,
+                    enabled = !inNight || !scope.alarmLocked,
                     description = "Antes de dormir: ¿has sido fiel a tu palabra hoy?" +
                         if (!prefs.nightRoutineEnabled) " (La rutina de noche está desactivada.)" else ""
                 ) { on ->

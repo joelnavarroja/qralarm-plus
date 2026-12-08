@@ -18,23 +18,20 @@ import com.sweak.qralarm.plus.focus.AppBlocker
 import com.sweak.qralarm.plus.focus.PauseGate
 import java.util.Calendar
 
-/** Settings of the pause before distracting apps. Locked: it can be made stricter, never looser. */
+/** Settings of the pause before distracting apps: always editable (a block or the alarm has nothing to do with it). */
 @Composable
 internal fun PauseScreen(scope: ModuleScope) {
     val context = scope.context
     val prefs = scope.prefs
-    val locked = scope.locked
     var picking by remember { mutableStateOf(false) }
     val apps = remember(scope.version) { prefs.pausePkgs }
 
     PlusScreenScaffold(title = "Pausa antes de abrir", onBack = scope.back) {
-        if (locked) item { LockedBanner() }
         item {
             SettingsGroup {
                 SwitchSetting(
                     title = "Pausa antes de abrir",
                     checked = prefs.pauseEnabled,
-                    enabled = !prefs.pauseEnabled || !locked,
                     description = "Fuera de los bloqueos: unos segundos para respirar y pensar para qué la abres. " +
                         "Si sigues, se abre libre un rato."
                 ) { prefs.pauseEnabled = it; scope.refresh() }
@@ -50,7 +47,7 @@ internal fun PauseScreen(scope: ModuleScope) {
                 StepperSetting(
                     title = "Duración de la pausa",
                     value = "$seconds s",
-                    canDecrease = seconds > 5 && !locked,
+                    canDecrease = seconds > 5,
                     canIncrease = seconds < 30,
                     onDecrease = { prefs.pauseSeconds = seconds - 5; scope.refresh() },
                     onIncrease = { prefs.pauseSeconds = seconds + 5; scope.refresh() }
@@ -62,7 +59,7 @@ internal fun PauseScreen(scope: ModuleScope) {
                     value = "$grace min",
                     description = "Pasado ese rato, si sigues dentro, vuelve a preguntarte.",
                     canDecrease = grace > 5,
-                    canIncrease = grace < 60 && !locked,
+                    canIncrease = grace < 60,
                     onDecrease = { prefs.pauseGraceMinutes = grace - 5; scope.refresh() },
                     onIncrease = { prefs.pauseGraceMinutes = grace + 5; scope.refresh() }
                 )
@@ -88,7 +85,7 @@ internal fun PauseScreen(scope: ModuleScope) {
     if (picking) {
         AppPicker(
             selected = apps,
-            fixed = if (locked) apps else emptySet(),
+            fixed = emptySet(),
             title = "Apps con pausa",
             onDismiss = { picking = false },
             onSave = {

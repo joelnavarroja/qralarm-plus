@@ -123,9 +123,9 @@ private fun BlockScreen(blockedPackage: String?, onLeave: () -> Unit, onUnlocked
                     val task = prefs.focusTask.takeIf { it.isNotBlank() }?.let { "Vuelve a «$it»" } ?: "Vuelve a lo tuyo"
                     "Estás en un pomodoro: quedan $left min. $task; el descanso llega enseguida."
                 }
-                AppBlocker.isNightBlock(prefs) -> "¿De verdad lo necesitas ahora, o es cansancio? Mejor deja el móvil y vete a dormir."
+                AppBlocker.isNightBlock(prefs) -> "Los que ganan mañana se acuestan hoy. Deja el móvil: tu descanso es parte del trabajo."
                 prefs.activeBlocks().any { it.schedule.isRoutine } -> "Acaba la rutina primero: después tendrás el móvil para ti."
-                else -> "¿De verdad lo necesitas ahora? Vuelve a lo que estabas haciendo."
+                else -> "Tú decides en qué va tu atención. Vuelve a lo tuyo y ciérralo."
             }
         }
         Text(

@@ -156,6 +156,12 @@ object Upstream {
      * snooze-type alarm with no snooze time, which upstream rings immediately.
      */
     fun scheduleImmediateRing(context: Context, alarmId: Long) {
+        // Safety net: never more than 3 re-rings in half an hour, whatever asked for them.
+        val prefs = com.sweak.qralarm.plus.PlusPrefs(context)
+        val now = System.currentTimeMillis()
+        val recent = prefs.reRings.filter { now - it in 0 until 30 * 60_000L }
+        if (recent.size >= 3) return
+        prefs.reRings = recent + now
         val alarmIntent = Intent(context, AlarmService::class.java).apply {
             putExtra(AlarmService.EXTRA_ALARM_ID, alarmId)
             putExtra(AlarmService.EXTRA_IS_SNOOZE_ALARM, true)
