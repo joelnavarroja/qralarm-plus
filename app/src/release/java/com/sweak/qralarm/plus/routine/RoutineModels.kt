@@ -36,7 +36,9 @@ data class RoutineStep(
     /** SCAN: the QR or bar code to scan. Empty until registered. */
     val code: String = "",
     /** Night routine: minute of the day the step starts (it waits until then), or -1 right after the previous one. */
-    val atMinute: Int = -1
+    val atMinute: Int = -1,
+    /** Minutes to wait (quietly) after the previous step before this one starts; 0 = right away. */
+    val waitMinutes: Int = 0
 ) {
     val isScan: Boolean get() = mode == StepMode.SCAN && code.isNotBlank()
 }

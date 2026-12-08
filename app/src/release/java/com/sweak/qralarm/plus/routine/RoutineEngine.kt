@@ -86,6 +86,7 @@ object RoutineEngine {
 
     /** When a step with its own time is due: tonight (after midnight counts as tonight), or 0 if due now. */
     private fun dueAt(step: RoutineStep, kind: RoutineKind, now: Long): Long {
+        if (step.waitMinutes > 0 && (kind != RoutineKind.NIGHT || step.atMinute < 0)) return now + step.waitMinutes * 60_000L
         if (kind != RoutineKind.NIGHT || step.atMinute < 0) return 0
         val at = Calendar.getInstance().apply {
             timeInMillis = now
@@ -251,9 +252,13 @@ object RoutineEngine {
             prefs.routineStepIndex = index
             prefs.routineStepEndsAt = due
             prefs.routineWaitUntil = due
+            prefs.routineLocked = kind == RoutineKind.MORNING && prefs.routineAlarmId >= 0 &&
+                steps.drop(index).any { it.isScan && it.minutes > 0 }
             scheduleStepEnd(context, index, due)
             showWaiting(context, step, due)
             _version.value = System.nanoTime()
+            // Show once what comes next and when ("Vale" closes it); it stays quiet until then.
+            openScreen(context)
             return
         }
         prefs.routineWaitUntil = 0

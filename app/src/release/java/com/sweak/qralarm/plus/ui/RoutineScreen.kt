@@ -1,5 +1,8 @@
 package com.sweak.qralarm.plus.ui
 
+import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -74,8 +77,11 @@ internal fun RoutineScreen(scope: ModuleScope, kind: RoutineKind) {
     var editing by remember { mutableStateOf<Pair<Int, RoutineStep>?>(null) }
     var picking by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
-    // Near the alarm, the steps (the QR chain above all) cannot be removed or switched off.
-    val editable = !scope.locked
+    // Locked (near the alarm, during a block) only what helps escape it stays fixed: switching
+    // the routine off, the example reset and, in the morning, the code steps. The rest is editable.
+    val locked = scope.locked
+    val editable = !locked
+    fun guarded(step: RoutineStep) = locked && kind == RoutineKind.MORNING && step.mode == StepMode.SCAN
 
     fun save(newSteps: List<RoutineStep>) {
         RoutineStore.save(prefs, newSteps, kind)
@@ -102,21 +108,26 @@ internal fun RoutineScreen(scope: ModuleScope, kind: RoutineKind) {
             }
         }
     ) {
-        if (scope.locked) item { LockedBanner() }
+        if (locked) item {
+            Note(
+                if (kind == RoutineKind.MORNING) "Ahora puedes cambiar y añadir pasos, pero no apagar la rutina ni tocar los pasos de escanear (${lockReason(prefs)})."
+                else "Ahora puedes cambiar y añadir pasos, pero no apagar la rutina (${lockReason(prefs)})."
+            )
+        }
         item {
             SettingsGroup {
                 if (kind == RoutineKind.MORNING) {
                     SwitchSetting(
                         "Empezar al apagar la alarma",
                         prefs.routineEnabled,
-                        enabled = editable,
+                        enabled = editable || !prefs.routineEnabled, // switching it on is always fine
                         description = "Al escanear el código de la alarma empieza el primer paso."
                     ) { prefs.routineEnabled = it; scope.refresh() }
                 } else {
                     SwitchSetting(
                         "Empezar cada noche",
                         prefs.nightRoutineEnabled,
-                        enabled = editable,
+                        enabled = editable || !prefs.nightRoutineEnabled,
                         description = if (prefs.nightRoutineEnabled && prefs.nightScheduledAt > 0) {
                             "Próxima: ${Bedtime.timeLabel(prefs.nightScheduledAt)}"
                         } else null
@@ -127,7 +138,7 @@ internal fun RoutineScreen(scope: ModuleScope, kind: RoutineKind) {
                         listOf(true, false),
                         prefs.nightStartMinute < 0,
                         { if (it) "Con el aviso de dormir" else "A una hora fija" },
-                        prefs.nightRoutineEnabled && editable
+                        prefs.nightRoutineEnabled
                     ) { auto ->
                         prefs.nightStartMinute = if (auto) -1 else 22 * 60 + 30
                         nightChanged()
@@ -137,7 +148,7 @@ internal fun RoutineScreen(scope: ModuleScope, kind: RoutineKind) {
                         ValueSetting(
                             "Hora",
                             com.sweak.qralarm.plus.focus.AppBlocker.minuteLabel(prefs.nightStartMinute),
-                            prefs.nightRoutineEnabled && editable
+                            prefs.nightRoutineEnabled
                         ) { picking = true }
                     }
                 }
@@ -160,7 +171,8 @@ internal fun RoutineScreen(scope: ModuleScope, kind: RoutineKind) {
                         index = index,
                         step = step,
                         kind = kind,
-                        editable = editable,
+                        editable = true,
+                        canDelete = !guarded(step),
                         canMoveUp = index > 0,
                         canMoveDown = index < steps.lastIndex,
                         onEdit = { editing = index to step },
@@ -178,21 +190,30 @@ internal fun RoutineScreen(scope: ModuleScope, kind: RoutineKind) {
                     onClick = {
                         editing = steps.size to RoutineStep(title = "Nuevo paso", mode = StepMode.MANUAL, minutes = 5)
                     },
-                    enabled = editable,
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Añadir paso")
                 }
+                val running = prefs.routineActive
                 FilledTonalButton(
-                    onClick = { RoutineEngine.start(context, kind) },
-                    enabled = steps.isNotEmpty() && !prefs.routineActive,
+                    onClick = {
+                        if (running) {
+                            context.startActivity(
+                                android.content.Intent(context, com.sweak.qralarm.plus.routine.RoutineActivity::class.java)
+                                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        } else {
+                            RoutineEngine.start(context, kind)
+                        }
+                    },
+                    enabled = steps.isNotEmpty(),
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Probar")
+                    Text(if (running) "En marcha" else "Probar")
                 }
             }
         }
@@ -214,6 +235,10 @@ internal fun RoutineScreen(scope: ModuleScope, kind: RoutineKind) {
         StepEditor(
             initial = step,
             kind = kind,
+            lockCode = guarded(step),
+            onDelete = if (index < steps.size && !guarded(step)) {
+                { save(steps.toMutableList().apply { removeAt(index) }); editing = null }
+            } else null,
             onDismiss = { editing = null },
             onSave = { edited ->
                 val list = steps.toMutableList()
@@ -254,7 +279,11 @@ private fun stepDetail(step: RoutineStep, kind: RoutineKind): String = buildList
     }
     if (step.mediaLink.isNotBlank()) add("con música")
 }.joinToString(" · ").let { detail ->
-    if (kind == RoutineKind.NIGHT && step.atMinute >= 0) "a las ${AppBlocker.minuteLabel(step.atMinute)} · $detail" else detail
+    when {
+        kind == RoutineKind.NIGHT && step.atMinute >= 0 -> "a las ${AppBlocker.minuteLabel(step.atMinute)} · $detail"
+        step.waitMinutes > 0 -> "tras ${step.waitMinutes} min · $detail"
+        else -> detail
+    }
 }
 
 @Composable
@@ -263,6 +292,7 @@ private fun StepRow(
     step: RoutineStep,
     kind: RoutineKind,
     editable: Boolean,
+    canDelete: Boolean,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
     onEdit: () -> Unit,
@@ -270,7 +300,6 @@ private fun StepRow(
     onMoveDown: () -> Unit,
     onDelete: () -> Unit
 ) {
-    var menu by remember { mutableStateOf(false) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -298,13 +327,12 @@ private fun StepRow(
                 Text(stepDetail(step, kind), style = MaterialTheme.typography.bodySmall, color = muted())
             }
         }
-        if (editable) Box {
-            IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "Opciones del paso") }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(text = { Text("Editar") }, onClick = { menu = false; onEdit() })
-                if (canMoveUp) DropdownMenuItem(text = { Text("Subir") }, onClick = { menu = false; onMoveUp() })
-                if (canMoveDown) DropdownMenuItem(text = { Text("Bajar") }, onClick = { menu = false; onMoveDown() })
-                DropdownMenuItem(text = { Text("Borrar") }, onClick = { menu = false; onDelete() })
+        if (editable) {
+            IconButton(onClick = onMoveUp, enabled = canMoveUp) {
+                Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Subir", tint = if (canMoveUp) LocalContentColor.current else muted().copy(alpha = 0.3f))
+            }
+            IconButton(onClick = onMoveDown, enabled = canMoveDown) {
+                Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Bajar", tint = if (canMoveDown) LocalContentColor.current else muted().copy(alpha = 0.3f))
             }
         }
     }
@@ -315,6 +343,10 @@ private fun StepRow(
 private fun StepEditor(
     initial: RoutineStep,
     kind: RoutineKind,
+    /** Near the alarm: a code step keeps its mode, code and time limit (name, notes, music can change). */
+    lockCode: Boolean = false,
+    /** Null for a new step, or one that cannot be taken out now. */
+    onDelete: (() -> Unit)? = null,
     onDismiss: () -> Unit,
     onSave: (RoutineStep) -> Unit
 ) {
@@ -333,6 +365,9 @@ private fun StepEditor(
     var link by remember { mutableStateOf(initial.mediaLink) }
     var volume by remember { mutableStateOf(initial.volumePercent.toFloat()) }
     var atMinute by remember { mutableStateOf(initial.atMinute) }
+    var wait by remember { mutableStateOf(initial.waitMinutes) }
+    // 0 right after the previous step, 1 after a wait, 2 at its own time (night)
+    var start by remember { mutableStateOf(if (kind == RoutineKind.NIGHT && initial.atMinute >= 0) 2 else if (initial.waitMinutes > 0) 1 else 0) }
     var pickingTime by remember { mutableStateOf(false) }
     val modes = listOf(StepMode.TIMER to "Tiempo", StepMode.MANUAL to "Hecho", StepMode.SCAN to "Código", StepMode.PLAN to "Plan")
 
@@ -356,10 +391,18 @@ private fun StepEditor(
                     modes.forEachIndexed { i, (value, label) ->
                         SegmentedButton(
                             selected = mode == value,
+                            enabled = !lockCode,
                             onClick = { mode = value },
                             shape = SegmentedButtonDefaults.itemShape(index = i, count = modes.size),
                             icon = {}
-                        ) { Text(label, maxLines = 1) }
+                        ) {
+                            Text(
+                                label,
+                                maxLines = 1,
+                                softWrap = false,
+                                style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.sp)
+                            )
+                        }
                     }
                 }
                 Text(
@@ -377,6 +420,13 @@ private fun StepEditor(
                     style = MaterialTheme.typography.bodySmall,
                     color = muted()
                 )
+                if (lockCode) {
+                    Text(
+                        "Cerca de la alarma, el código y su tiempo no se cambian. El nombre, las notas y la música, sí.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = muted()
+                    )
+                }
                 if (mode == StepMode.SCAN) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
@@ -384,7 +434,7 @@ private fun StepEditor(
                             modifier = Modifier.weight(1f),
                             style = MaterialTheme.typography.bodyMedium
                         )
-                        OutlinedButton(onClick = { registerCode.launch(null to "Escanea el código de este paso") }) {
+                        if (!lockCode) OutlinedButton(onClick = { registerCode.launch(null to "Escanea el código de este paso") }) {
                             Text(if (code.isBlank()) "Registrar" else "Cambiar")
                         }
                     }
@@ -393,6 +443,7 @@ private fun StepEditor(
                     OutlinedTextField(
                         value = minutes,
                         onValueChange = { minutes = it.filter(Char::isDigit).take(3) },
+                        enabled = !lockCode,
                         label = { Text(if (mode == StepMode.SCAN) "Minutos para escanearlo (0 = sin límite)" else "Minutos") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -406,29 +457,39 @@ private fun StepEditor(
                         )
                     }
                 }
-                if (kind == RoutineKind.NIGHT) {
-                    Text("Cuándo empieza", style = MaterialTheme.typography.labelLarge)
-                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                Text("Cuándo empieza", style = MaterialTheme.typography.labelLarge)
+                val starts = if (kind == RoutineKind.NIGHT) listOf("Seguido", "Tras esperar", "A su hora") else listOf("Seguido", "Tras esperar")
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    starts.forEachIndexed { i, label ->
                         SegmentedButton(
-                            selected = atMinute < 0,
-                            onClick = { atMinute = -1 },
-                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                            selected = start == i,
+                            onClick = {
+                                start = i
+                                if (i == 1 && wait <= 0) wait = 10
+                                if (i == 2) pickingTime = true
+                            },
+                            shape = SegmentedButtonDefaults.itemShape(index = i, count = starts.size),
                             icon = {}
-                        ) { Text("Seguido", maxLines = 1) }
-                        SegmentedButton(
-                            selected = atMinute >= 0,
-                            onClick = { pickingTime = true },
-                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                            icon = {}
-                        ) { Text(if (atMinute >= 0) "A las ${AppBlocker.minuteLabel(atMinute)}" else "A su hora", maxLines = 1) }
+                        ) { Text(if (i == 2 && atMinute >= 0) AppBlocker.minuteLabel(atMinute) else label, maxLines = 1) }
                     }
-                    Text(
-                        if (atMinute >= 0) "Espera tranquilo hasta esa hora y entonces te avisa con la pantalla y vibración."
-                        else "Empieza en cuanto acabas el paso anterior.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = muted()
-                    )
                 }
+                if (start == 1) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Esperar", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                        TextButton(colors = dialogButtonColors(), enabled = wait > 1, onClick = { wait = if (wait > 10) wait - 5 else wait - 1 }) { Text("−", fontSize = 22.sp) }
+                        Text("$wait min", style = MaterialTheme.typography.titleMedium)
+                        TextButton(colors = dialogButtonColors(), enabled = wait < 180, onClick = { wait = if (wait >= 10) wait + 5 else wait + 1 }) { Text("+", fontSize = 22.sp) }
+                    }
+                }
+                Text(
+                    when (start) {
+                        1 -> "Al acabar el paso anterior, espera $wait min sin molestarte y entonces te avisa con la pantalla y vibración."
+                        2 -> "Espera tranquilo hasta esa hora y entonces te avisa con la pantalla y vibración."
+                        else -> "Empieza en cuanto acabas el paso anterior."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = muted()
+                )
                 OutlinedTextField(
                     value = instructions,
                     onValueChange = { instructions = it },
@@ -477,19 +538,25 @@ private fun StepEditor(
                             code = code,
                             mediaLink = link.trim(),
                             volumePercent = volume.toInt(),
-                            atMinute = if (kind == RoutineKind.NIGHT) atMinute else -1
+                            atMinute = if (kind == RoutineKind.NIGHT && start == 2) atMinute else -1,
+                            waitMinutes = if (start == 1) wait.coerceIn(1, 180) else 0
                         )
                     )
                 }
             ) { Text("Guardar") }
         },
-        dismissButton = { TextButton(colors = dialogButtonColors(), onClick = onDismiss) { Text("Cancelar") } }
+        dismissButton = {
+            Row {
+                if (onDelete != null) TextButton(colors = dialogButtonColors(), onClick = onDelete) { Text("Borrar", color = ErrorText) }
+                TextButton(colors = dialogButtonColors(), onClick = onDismiss) { Text("Cancelar") }
+            }
+        }
     )
     if (pickingTime) {
         TimeDialog(
             initialMinute = if (atMinute >= 0) atMinute else 22 * 60,
             onDismiss = { pickingTime = false },
-            onSave = { atMinute = it; pickingTime = false }
+            onSave = { atMinute = it; start = 2; pickingTime = false }
         )
     }
 }
