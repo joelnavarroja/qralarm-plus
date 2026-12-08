@@ -472,6 +472,30 @@ class PlusPrefs(context: Context) {
         get() = sp.getString("pause_log", null)
         set(v) = sp.edit { putString("pause_log", v) }
 
+    // Apps with a time limit (focus/AppLimit.kt)
+    var limitEnabled: Boolean
+        get() = sp.getBoolean("limit_enabled", false)
+        set(v) = sp.edit { putBoolean("limit_enabled", v) }
+    var limitPkgs: Set<String>
+        get() = sp.getStringSet("limit_pkgs", emptySet()) ?: emptySet()
+        set(v) = sp.edit { putStringSet("limit_pkgs", v) }
+    /** When the chosen time is over, the app stays closed this long. */
+    var limitRestMinutes: Int
+        get() = sp.getInt("limit_rest_min", 10)
+        set(v) = sp.edit { putInt("limit_rest_min", v) }
+    /** The time picked last, offered first next time. */
+    var limitLastMinutes: Int
+        get() = sp.getInt("limit_last_min", 10)
+        set(v) = sp.edit { putInt("limit_last_min", v) }
+    /** JSON {pkg: [free until, rest until]} by the trusted clock. */
+    var limitSessions: String?
+        get() = sp.getString("limit_sessions", null)
+        set(v) = sp.edit(commit = true) { putString("limit_sessions", v) }
+    /** JSON {"yyyy-MM-dd": {pkg: millis in front}}, last 14 days. */
+    var limitUsage: String?
+        get() = sp.getString("limit_usage", null)
+        set(v) = sp.edit { putString("limit_usage", v) }
+
     // Weekly summary (stats/WeekSummary.kt)
     var weekSummary: Boolean
         get() = sp.getBoolean("week_summary", true)

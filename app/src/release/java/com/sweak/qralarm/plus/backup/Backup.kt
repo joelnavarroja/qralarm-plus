@@ -45,7 +45,7 @@ object Backup {
         "clock_offset", "clock_anchor_wall", "clock_anchor_elapsed", "last_user_action",
         "wake_check_alarm", "wake_check_due", "wake_check_deadline",
         "update_exempt_until", "update_status", "next_alarm", "ringing_since", "bedtime_for",
-        "restore_pending", "backup_at"
+        "restore_pending", "backup_at", "limit_sessions"
     )
 
     fun fileName(): String = "despertar-copia-${SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date())}.zip"

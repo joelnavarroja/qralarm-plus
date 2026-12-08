@@ -84,8 +84,19 @@ class GuardService : AccessibilityService() {
     /** Unlocked: an unanswered reminder (its screen went dark) shows again. */
     private val unlockReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_SCREEN_OFF) {
+                com.sweak.qralarm.plus.focus.AppLimit.onScreenOff(this@GuardService)
+                return
+            }
             AlarmLike.reopenPending(this@GuardService)
         }
+    }
+
+    /** The app in front, as the accessibility service sees it. */
+    fun frontPackage(): String? = try {
+        rootInActiveWindow?.packageName?.toString()
+    } catch (_: Throwable) {
+        null
     }
 
     private val tick = object : Runnable {
@@ -204,7 +215,7 @@ class GuardService : AccessibilityService() {
         ContextCompat.registerReceiver(
             this,
             unlockReceiver,
-            IntentFilter(Intent.ACTION_USER_PRESENT),
+            IntentFilter(Intent.ACTION_USER_PRESENT).apply { addAction(Intent.ACTION_SCREEN_OFF) },
             ContextCompat.RECEIVER_EXPORTED // a system broadcast
         )
         GuardAlert.clear(this)
@@ -254,6 +265,7 @@ class GuardService : AccessibilityService() {
         ClockGuard.onTick(this, prefs)
         Pomodoro.checkDue(this) // a pomodoro whose alarm came late (or never) still ends on time
         enforceBlockOnForeground()
+        if (!ringing) frontPackage()?.let { com.sweak.qralarm.plus.focus.AppLimit.check(this, prefs, it) }
         // Safety net for a protected page that loaded too slowly to be caught when it opened:
         rootInActiveWindow?.packageName?.toString()?.let { protectAppIfNeeded(it, now, force = true, retries = 0) }
         if (!ringing && snoozedAlarmId != null && now - lastSnoozeCheck > 10_000L) {
@@ -427,6 +439,7 @@ class GuardService : AccessibilityService() {
                 if (ringing && guardsActive(now)) handleWindowWhileRinging(pkg, cls, now)
                 if (cover != null) onWindowWhileCovered(pkg, cls)
                 if (!ringing && !cls.contains("Toast")) AppBlocker.enforce(this, prefs, pkg)
+                if (!ringing && !cls.contains("Toast")) com.sweak.qralarm.plus.focus.AppLimit.check(this, prefs, pkg)
                 if (!ringing && !cls.contains("Toast")) com.sweak.qralarm.plus.focus.PauseGate.check(this, prefs, pkg)
                 protectAppIfNeeded(pkg, now, force = true)
                 checkSite(pkg, now, force = true)

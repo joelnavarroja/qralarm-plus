@@ -26,6 +26,7 @@ object PauseGate {
         val soft = !listed && softBlockOn(prefs, now) && pkg != context.packageName &&
             context.packageManager.getLaunchIntentForPackage(pkg) != null
         if (!listed && !soft) return
+        if (AppLimit.handles(prefs, pkg)) return // its own question: how long
         if (AppBlocker.isAlwaysAllowed(context, pkg)) return // phone, keyboard, home: never a pause
         if (AppBlocker.isBlocked(context, prefs, pkg, now)) return // the block screen takes it
         val until = passedUntil[pkg] ?: 0L

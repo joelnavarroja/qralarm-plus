@@ -13,6 +13,7 @@ import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material.icons.rounded.SelfImprovement
+import androidx.compose.material.icons.rounded.HourglassBottom
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Block
@@ -308,6 +309,22 @@ internal val plusModules: List<PlusModule> = listOf(
             }
         },
         screen = { PauseScreen(it) }
+    ),
+    PlusModule(
+        key = "limit",
+        group = ModuleGroup.DAY,
+        title = "Tiempo por app",
+        icon = Icons.Rounded.HourglassBottom,
+        isActive = { _, prefs -> prefs.limitEnabled && prefs.limitPkgs.isNotEmpty() },
+        summary = { _, prefs ->
+            when {
+                !prefs.limitEnabled -> "Eliges cuánto rato; al acabar, la app descansa"
+                prefs.limitPkgs.isEmpty() -> "Elige las apps"
+                else -> "${prefs.limitPkgs.size} ${if (prefs.limitPkgs.size == 1) "app" else "apps"} · hoy " +
+                    com.sweak.qralarm.plus.focus.AppLimit.duration(com.sweak.qralarm.plus.focus.AppLimit.todayTotal(prefs))
+            }
+        },
+        screen = { LimitScreen(it) }
     ),
     PlusModule(
         key = "week",

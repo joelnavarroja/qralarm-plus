@@ -192,6 +192,16 @@
             android:taskAffinity="com.sweak.qralarm.plus.pause"
             android:theme="@style/Theme.Despertar" />
 
+        <activity
+            android:name=".plus.focus.LimitActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="Tiempo"
+            android:launchMode="singleTask"
+            android:screenOrientation="portrait"
+            android:taskAffinity="com.sweak.qralarm.plus.limit"
+            android:theme="@style/Theme.Despertar" />
+
         <service
             android:name=".plus.guard.GuardService"
             android:exported="true"
