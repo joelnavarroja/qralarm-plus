@@ -26,6 +26,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -662,21 +664,40 @@ internal fun AppPicker(
                         modifier = Modifier.padding(top = 8.dp)
                     )
                 }
-                if (shown.isNotEmpty()) {
-                    val names = shown.map { it.packageName }
-                    val all = chosen.containsAll(names)
-                    TextButton(
-                        colors = dialogButtonColors(),
-                        onClick = { chosen = if (all) chosen - (names.toSet() - fixed) else chosen + names }
-                    ) {
-                        Text(
-                            when {
-                                all && query.isBlank() -> "Quitar todas"
-                                all -> "Quitar estas"
-                                query.isBlank() -> "Seleccionar todas"
-                                else -> "Seleccionar estas (${names.size})"
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (shown.isNotEmpty()) {
+                        val names = shown.map { it.packageName }
+                        val all = chosen.containsAll(names)
+                        TextButton(
+                            colors = dialogButtonColors(),
+                            onClick = { chosen = if (all) chosen - (names.toSet() - fixed) else chosen + names }
+                        ) {
+                            Text(
+                                when {
+                                    all && query.isBlank() -> "Quitar todas"
+                                    all -> "Quitar estas"
+                                    query.isBlank() -> "Seleccionar todas"
+                                    else -> "Seleccionar estas (${names.size})"
+                                }
+                            )
+                        }
+                    }
+                    // Reuse a list already made elsewhere: its apps are added to these.
+                    val sources = remember { appListsElsewhere(context) }
+                    val useful = sources.filter { !chosen.containsAll(it.second) }
+                    if (useful.isNotEmpty()) {
+                        var menu by remember { mutableStateOf(false) }
+                        Box {
+                            TextButton(colors = dialogButtonColors(), onClick = { menu = true }) { Text("Copiar de…") }
+                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                useful.forEach { (name, pkgs) ->
+                                    DropdownMenuItem(
+                                        text = { Text("$name (${pkgs.size})") },
+                                        onClick = { chosen = chosen + pkgs; menu = false }
+                                    )
+                                }
                             }
-                        )
+                        }
                     }
                 }
                 if (apps == null) {
@@ -717,6 +738,14 @@ internal fun AppPicker(
         confirmButton = { TextButton(colors = dialogButtonColors(), onClick = { onSave(chosen + fixed) }) { Text("Guardar") } },
         dismissButton = { TextButton(colors = dialogButtonColors(), onClick = onDismiss) { Text("Cancelar") } }
     )
+}
+
+/** App lists made in other places (each block, the pause, the time limits), to copy from. */
+private fun appListsElsewhere(context: android.content.Context): List<Pair<String, Set<String>>> {
+    val prefs = com.sweak.qralarm.plus.PlusPrefs(context)
+    val lists = prefs.blockSchedules.filter { !it.blockAll && it.packages.isNotEmpty() }.map { "Bloqueo «${it.name}»" to it.packages } +
+        listOf("Pausa antes de abrir" to prefs.pausePkgs, "Tiempo por app" to prefs.limitPkgs)
+    return lists.filter { it.second.isNotEmpty() }
 }
 
 private val iconCache = LruCache<String, ImageBitmap>(200)

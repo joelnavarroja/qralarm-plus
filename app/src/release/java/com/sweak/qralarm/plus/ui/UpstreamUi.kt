@@ -30,12 +30,17 @@ import com.sweak.qralarm.core.designsystem.theme.isQRAlarmTheme
 @Composable
 internal fun PlusTheme(content: @Composable () -> Unit) {
     QRAlarmTheme {
-        val colors = if (MaterialTheme.isQRAlarmTheme) {
-            listOf(Jacarta, BlueZodiac)
+        // QRAlarm's purple by day; warm at dawn and sunset, no blue at night (ui/Sky.kt).
+        val sky = if (MaterialTheme.isQRAlarmTheme) rememberSky(Sky.Colors(Jacarta, BlueZodiac)) else null
+        val colors = if (sky != null) {
+            listOf(sky.top, sky.bottom)
         } else {
             listOf(MaterialTheme.colorScheme.background, MaterialTheme.colorScheme.background)
         }
-        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
+        CompositionLocalProvider(
+            LocalContentColor provides MaterialTheme.colorScheme.onBackground,
+            LocalSkyTop provides sky?.top
+        ) {
             Box(
                 Modifier
                     .fillMaxSize()
@@ -48,7 +53,7 @@ internal fun PlusTheme(content: @Composable () -> Unit) {
 /** Top bars: the colour at the top of the gradient, so content scrolls under it unseen. */
 @Composable
 internal fun plusTopBarColor(): Color =
-    if (MaterialTheme.isQRAlarmTheme) Jacarta else MaterialTheme.colorScheme.background
+    if (MaterialTheme.isQRAlarmTheme) LocalSkyTop.current ?: Jacarta else MaterialTheme.colorScheme.background
 
 /** Cards: a soft glass over the gradient, or the theme's own container colour. */
 @Composable
