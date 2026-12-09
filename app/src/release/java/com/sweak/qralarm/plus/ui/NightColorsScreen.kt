@@ -35,6 +35,26 @@ internal fun NightColorsScreen(scope: ModuleScope) {
             }
         }
         item {
+            SettingsGroup("Cuánto") {
+                val strength = prefs.nightColorsStrength
+                StepperSetting(
+                    "Intensidad",
+                    "$strength %",
+                    prefs.nightColors,
+                    when {
+                        strength <= 40 -> "Suave: casi todos los colores, solo menos azul."
+                        strength <= 70 -> "Media: tonos cálidos, aún distingues los colores."
+                        strength < 100 -> "Fuerte: casi todo ámbar."
+                        else -> "Total: nada de azul, todo en ámbar."
+                    },
+                    canDecrease = strength > 20,
+                    canIncrease = strength < 100,
+                    onDecrease = { prefs.nightColorsStrength = (strength - 10).coerceAtLeast(20); changed() },
+                    onIncrease = { prefs.nightColorsStrength = (strength + 10).coerceAtMost(100); changed() }
+                )
+            }
+        }
+        item {
             SettingsGroup("Cuándo") {
                 ValueSetting("Desde", AppBlocker.minuteLabel(prefs.nightColorsFrom), enabled = prefs.nightColors) { picking = 0 }
                 RowDivider()

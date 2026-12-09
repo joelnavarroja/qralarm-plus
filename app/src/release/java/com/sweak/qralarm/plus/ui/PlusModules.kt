@@ -565,7 +565,11 @@ internal fun progressPage(scope: ModuleScope, tab: Int) = when (tab) {
     else -> WinsScreen(scope)
 }
 
-internal val APPS_TABS = listOf("Pausa para pensar", "Rato con tiempo")
+internal val APPS_TABS = listOf("Pausa", "Con tiempo", "Qué abres")
 
 @Composable
-internal fun appsPage(scope: ModuleScope, tab: Int) = if (tab == 1) LimitScreen(scope) else PauseScreen(scope)
+internal fun appsPage(scope: ModuleScope, tab: Int) = when (tab) {
+    1 -> LimitScreen(scope)
+    2 -> UsageScreen(scope)
+    else -> PauseScreen(scope)
+}

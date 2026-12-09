@@ -23,18 +23,20 @@ import java.util.Calendar
  */
 object NightColors {
 
-    /** No blue at all; red and green kept, so colours still read (white turns amber). */
-    private val paint = Paint().apply {
-        colorFilter = ColorMatrixColorFilter(
-            ColorMatrix(
-                floatArrayOf(
-                    0.80f, 0.30f, 0.20f, 0f, 0f,
-                    0.08f, 0.55f, 0.12f, 0f, 0f,
-                    0f, 0f, 0f, 0f, 0f,
-                    0f, 0f, 0f, 1f, 0f
-                )
-            )
-        )
+    /** At full strength: no blue at all; red and green kept, so colours still read (white turns amber). */
+    private val warm = floatArrayOf(
+        0.80f, 0.30f, 0.20f, 0f, 0f,
+        0.08f, 0.55f, 0.12f, 0f, 0f,
+        0f, 0f, 0f, 0f, 0f,
+        0f, 0f, 0f, 1f, 0f
+    )
+    private val identity = ColorMatrix().array
+
+    /** The filter at [percent] strength: a mix of the real colours and the warm ones. */
+    private fun paint(percent: Int): Paint {
+        val s = percent.coerceIn(0, 100) / 100f
+        val mixed = FloatArray(20) { identity[it] * (1 - s) + warm[it] * s }
+        return Paint().apply { colorFilter = ColorMatrixColorFilter(ColorMatrix(mixed)) }
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -62,11 +64,13 @@ object NightColors {
 
     fun apply(activity: Activity) {
         val decor = activity.window?.peekDecorView() ?: return
-        val night = isNight(PlusPrefs(activity))
-        val on = decor.layerType == View.LAYER_TYPE_HARDWARE && decor.getTag(TAG) == true
-        if (night == on) return
-        if (night) decor.setLayerType(View.LAYER_TYPE_HARDWARE, paint) else decor.setLayerType(View.LAYER_TYPE_NONE, null)
-        decor.setTag(TAG, night)
+        val prefs = PlusPrefs(activity)
+        // The strength in force (0 = off), so a new strength applies at once too.
+        val wanted = if (isNight(prefs)) prefs.nightColorsStrength else 0
+        val current = (decor.getTag(TAG) as? Int)?.takeIf { decor.layerType == View.LAYER_TYPE_HARDWARE } ?: 0
+        if (wanted == current) return
+        if (wanted > 0) decor.setLayerType(View.LAYER_TYPE_HARDWARE, paint(wanted)) else decor.setLayerType(View.LAYER_TYPE_NONE, null)
+        decor.setTag(TAG, wanted)
     }
 
     internal fun register(app: Application) = app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {

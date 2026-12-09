@@ -543,6 +543,10 @@ class PlusPrefs(context: Context) {
     var limitUsage: String?
         get() = sp.getString("limit_usage", null)
         set(v) = sp.edit { putString("limit_usage", v) }
+    /** JSON {"yyyy-MM-dd": {pkg: [millis in front, opens]}}, every app with an icon, last 14 days. */
+    var appUsage: String?
+        get() = sp.getString("app_usage", null)
+        set(v) = sp.edit { putString("app_usage", v) }
 
     // Weekly summary (stats/WeekSummary.kt)
     var weekSummary: Boolean
@@ -563,6 +567,10 @@ class PlusPrefs(context: Context) {
     var nightColorsTo: Int
         get() = sp.getInt("night_colors_to", 7 * 60)
         set(v) = sp.edit { putInt("night_colors_to", v) }
+    /** How much blue goes, 20–100 %: at 100 % none is left (everything amber); lower keeps more colours. */
+    var nightColorsStrength: Int
+        get() = sp.getInt("night_colors_strength", 60)
+        set(v) = sp.edit { putInt("night_colors_strength", v) }
 
     /** Everything stored, for the backup. */
     internal fun snapshot(): Map<String, *> = sp.all

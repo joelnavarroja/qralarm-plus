@@ -86,6 +86,7 @@ class GuardService : AccessibilityService() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action == Intent.ACTION_SCREEN_OFF) {
                 com.sweak.qralarm.plus.focus.AppLimit.onScreenOff(this@GuardService)
+                com.sweak.qralarm.plus.focus.AppUsage.onWindow(this@GuardService, null)
                 return
             }
             AlarmLike.reopenPending(this@GuardService)
@@ -446,6 +447,7 @@ class GuardService : AccessibilityService() {
                 if (!ringing && !cls.contains("Toast")) AppBlocker.enforce(this, prefs, pkg)
                 if (!ringing && !cls.contains("Toast")) com.sweak.qralarm.plus.focus.AppLimit.check(this, prefs, pkg)
                 if (!ringing && !cls.contains("Toast")) com.sweak.qralarm.plus.focus.PauseGate.check(this, prefs, pkg)
+                if (!cls.contains("Toast")) com.sweak.qralarm.plus.focus.AppUsage.onWindow(this, pkg)
                 protectAppIfNeeded(pkg, now, force = true)
                 checkSite(pkg, now, force = true)
             }

@@ -62,7 +62,7 @@ object NightRoutine {
         // A morning routine left open all day (a manual step never tapped) gives way to the night one.
         val free = !prefs.routineActive || RoutineEngine.isStale(prefs)
         if (prefs.nightRoutineEnabled && free && !Upstream.isAlarmRinging(context)) {
-            RoutineEngine.start(context, RoutineKind.NIGHT)
+            RoutineEngine.start(context, RoutineKind.NIGHT, alert = true)
         }
         // A fixed time (or fixed bedtime) repeats tomorrow; one counted from the alarm waits for the next alarm.
         prefs.nightScheduledAt = 0

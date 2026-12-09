@@ -437,6 +437,11 @@ internal fun SoundScreen(scope: ModuleScope) {
                     channelIntent(context, Bedtime.ALERT_CHANNEL_ID)
                 }
                 RowDivider()
+                NotificationSoundRow("Rutina de noche", "Cuando empieza y cuando llega cada paso") {
+                    com.sweak.qralarm.plus.routine.RoutineEngine.ensureAlertChannel(context)
+                    channelIntent(context, com.sweak.qralarm.plus.routine.RoutineEngine.ALERT_CHANNEL_ID)
+                }
+                RowDivider()
                 NotificationSoundRow("¿Sigues despierto?", "La comprobación tras apagar la alarma") {
                     WakeCheck.ensureChannel(context)
                     channelIntent(context, "despertar_wake_check")

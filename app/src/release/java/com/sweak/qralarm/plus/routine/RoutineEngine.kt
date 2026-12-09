@@ -24,6 +24,8 @@ import android.view.KeyEvent
 import androidx.core.app.NotificationCompat
 import com.sweak.qralarm.R
 import com.sweak.qralarm.plus.PlusPrefs
+import com.sweak.qralarm.plus.alert.AlarmLike
+import com.sweak.qralarm.plus.alert.ReminderActivity
 import com.sweak.qralarm.plus.Upstream
 import com.sweak.qralarm.plus.guard.GuardService
 import com.sweak.qralarm.plus.stats.WakeLog
@@ -48,6 +50,10 @@ object RoutineEngine {
     private const val CHANNEL_ID = "despertar_routine"
     private const val NOTIFICATION_ID = 7_700
     private const val STEP_END_REQUEST_CODE = 7_701
+    private const val ALERT_ID = 7_710
+    private const val ALERT_REQUEST_CODE = 7_711
+    /** The night routine's alarm-like reminders (its sound is chosen in Sonido). */
+    const val ALERT_CHANNEL_ID = "plus_night_routine_alert"
 
     private val handler = Handler(Looper.getMainLooper())
 
@@ -133,8 +139,11 @@ object RoutineEngine {
         _version.value = System.nanoTime()
     }
 
-    /** Starts a routine, ending one already running unless it still has a code to scan. */
-    fun start(context: Context, kind: RoutineKind = RoutineKind.MORNING, alarmId: Long = -1): Boolean {
+    /**
+     * Starts a routine, ending one already running unless it still has a code to scan. [alert]:
+     * it starts on its own (the night routine at its time), so it comes like an alarm.
+     */
+    fun start(context: Context, kind: RoutineKind = RoutineKind.MORNING, alarmId: Long = -1, alert: Boolean = false): Boolean {
         val prefs = PlusPrefs(context)
         val steps = RoutineStore.load(prefs, kind)
         if (steps.isEmpty() || prefs.isRoutineLockActive()) return false
@@ -144,7 +153,7 @@ object RoutineEngine {
         prefs.routineStartedAt = System.currentTimeMillis()
         prefs.routineAlarmId = alarmId
         prefs.routineActive = true
-        goTo(context, 0, previous = null)
+        goTo(context, 0, previous = null, alert = alert && kind == RoutineKind.NIGHT)
         return true
     }
 
@@ -188,7 +197,7 @@ object RoutineEngine {
         if (prefs.routineWaitUntil > 0) {
             // A step waiting for its time: "Empezar ya".
             if (byUser) prefs.lastUserActionAt = System.currentTimeMillis()
-            goTo(context, index, previous = null, now = true)
+            goTo(context, index, previous = null, now = true, alert = !byUser && kind(prefs) == RoutineKind.NIGHT)
             return
         }
         val current = steps(prefs).getOrNull(index)
@@ -197,7 +206,8 @@ object RoutineEngine {
             return
         }
         if (byUser) prefs.lastUserActionAt = System.currentTimeMillis()
-        goTo(context, index + 1, previous = current)
+        // A night step that comes after a timer, with nobody looking: like an alarm.
+        goTo(context, index + 1, previous = current, alert = !byUser && kind(prefs) == RoutineKind.NIGHT)
     }
 
     /** A step timer or scan deadline ran out. */
@@ -206,7 +216,7 @@ object RoutineEngine {
         if (!prefs.routineActive) return
         if (prefs.routineWaitUntil > 0) {
             // Its time has come.
-            goTo(context, prefs.routineStepIndex, previous = null, now = true)
+            goTo(context, prefs.routineStepIndex, previous = null, now = true, alert = kind(prefs) == RoutineKind.NIGHT)
             return
         }
         val current = steps(prefs).getOrNull(prefs.routineStepIndex)
@@ -249,11 +259,13 @@ object RoutineEngine {
         return true
     }
 
-    private fun goTo(context: Context, index: Int, previous: RoutineStep?, now: Boolean = false) {
+    private fun goTo(context: Context, index: Int, previous: RoutineStep?, now: Boolean = false, alert: Boolean = false) {
         val prefs = PlusPrefs(context)
         val kind = kind(prefs)
         val steps = steps(prefs)
         handler.removeCallbacksAndMessages(null)
+        // Moved on by hand: an alert still ringing for the previous step is answered.
+        if (!alert) dismissAlert(context)
 
         if (index >= steps.size) {
             finish(context, previous, completed = true)
@@ -275,7 +287,7 @@ object RoutineEngine {
             showWaiting(context, step, due)
             _version.value = System.nanoTime()
             // Show once what comes next and when ("Vale" closes it); it stays quiet until then.
-            openScreen(context)
+            if (alert) alert(context, step, index, steps.size, waitingUntil = due) else openScreen(context)
             return
         }
         prefs.routineWaitUntil = 0
@@ -291,11 +303,79 @@ object RoutineEngine {
             steps.drop(index).any { it.isScan && it.minutes > 0 }
         if (endsAt > 0) scheduleStepEnd(context, index, endsAt) else cancelStepEnd(context)
 
-        vibrate(context)
         showNotification(context, step, index, steps.size, endsAt, canStop = !prefs.isRoutineLockActive())
-        openScreen(context)
-        if (step.mediaLink.isNotBlank()) startMedia(context, step)
+        if (alert) {
+            // Rings until answered; the music or guide starts with "Empezar".
+            alert(context, step, index, steps.size, waitingUntil = 0)
+        } else {
+            vibrate(context)
+            openScreen(context)
+            if (step.mediaLink.isNotBlank()) startMedia(context, step)
+        }
         _version.value = System.nanoTime()
+    }
+
+    /** "Empezar" on a night routine alert: the routine screen, and the step's music or guide. */
+    fun answerAlert(context: Context) {
+        val prefs = PlusPrefs(context)
+        if (prefs.routineActive && prefs.routineWaitUntil <= 0) {
+            prefs.lastUserActionAt = System.currentTimeMillis()
+            steps(prefs).getOrNull(prefs.routineStepIndex)?.let { if (it.mediaLink.isNotBlank()) startMedia(context, it) }
+        }
+        openScreen(context)
+    }
+
+    fun ensureAlertChannel(context: Context) {
+        val notificationManager = context.getSystemService(NotificationManager::class.java)
+        if (notificationManager.getNotificationChannel(ALERT_CHANNEL_ID) != null) return
+        notificationManager.createNotificationChannel(
+            NotificationChannel(ALERT_CHANNEL_ID, "Rutina de noche", NotificationManager.IMPORTANCE_HIGH)
+        )
+    }
+
+    /** The night routine's step comes like the bedtime reminder: full screen, ringing until answered. */
+    private fun alert(context: Context, step: RoutineStep, index: Int, total: Int, waitingUntil: Long) {
+        val prefs = PlusPrefs(context)
+        val time = { at: Long -> java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(at)) }
+        // Started with the bedtime heads-up: this alert says it too (one screen, not two).
+        val bedtime = if (index == 0 && prefs.nightStartMinute < 0) {
+            com.sweak.qralarm.plus.sleep.Bedtime.nextBedtime(prefs, prefs.nextAlarmMillis)
+                .takeIf { it > 0 }?.let { " A las ${time(it)} en la cama." }.orEmpty()
+        } else ""
+        val title = if (index == 0) "Empieza tu rutina de noche" else step.title
+        val text = when {
+            waitingUntil > 0 -> (if (index == 0) "Lo primero, a las ${time(waitingUntil)}: ${step.title}." else "A las ${time(waitingUntil)}.") + bedtime
+            index == 0 -> "Paso 1 de $total: ${step.title}." + step.instructions.takeIf { it.isNotBlank() }?.let { " $it" }.orEmpty() + bedtime
+            else -> "Paso ${index + 1} de $total de tu rutina de noche." + step.instructions.takeIf { it.isNotBlank() }?.let { " $it" }.orEmpty()
+        }
+        ensureAlertChannel(context)
+        val builder = NotificationCompat.Builder(context, ALERT_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_qralarm)
+            .setColor(com.sweak.qralarm.plus.PlusNotify.ACCENT)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setAutoCancel(true)
+            .setTimeoutAfter(3 * 3_600_000L)
+        val screen = ReminderActivity.intent(
+            context,
+            ReminderActivity.KIND_ROUTINE,
+            ALERT_CHANNEL_ID,
+            ALERT_ID,
+            title,
+            text,
+            primary = ReminderActivity.Answer(if (waitingUntil > 0) "Ver la rutina" else "Empezar", ReminderActivity.ACTION_ROUTINE),
+            close = "Vale"
+        )
+        AlarmLike.show(context, ALERT_ID, builder, screen, ALERT_REQUEST_CODE)
+    }
+
+    /** Stops a night routine alert that is still ringing or waiting to ring again. */
+    private fun dismissAlert(context: Context) {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        if (manager.activeNotifications.none { it.id == ALERT_ID }) return
+        manager.cancel(ALERT_ID)
+        AlarmLike.silence(context)
     }
 
     private fun finish(context: Context, previous: RoutineStep?, completed: Boolean) {
@@ -309,6 +389,7 @@ object RoutineEngine {
         prefs.routineStepEndsAt = 0
         prefs.routineWaitUntil = 0
         prefs.routineRunningJson = null
+        dismissAlert(context)
         val notificationManager = context.getSystemService(NotificationManager::class.java)
         notificationManager.cancel(NOTIFICATION_ID)
         if (completed) {

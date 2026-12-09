@@ -186,14 +186,17 @@ internal fun BlockAppsScreen(scope: ModuleScope) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable(enabled = editable) { choosingTemplate = true }
+                        // Also during a block: a new period only blocks more.
+                        .clickable { choosingTemplate = true }
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val tint = if (editable) LocalContentColor.current else muted().copy(alpha = 0.5f)
-                    Icon(Icons.Rounded.Add, contentDescription = null, tint = tint)
+                    Icon(Icons.Rounded.Add, contentDescription = null)
                     Spacer(Modifier.width(12.dp))
-                    Text("Añadir horario", style = MaterialTheme.typography.bodyLarge, color = tint)
+                    Column {
+                        Text("Añadir horario", style = MaterialTheme.typography.bodyLarge)
+                        if (!editable) Text("Durante el bloqueo puedes añadir horarios, no quitarlos.", style = MaterialTheme.typography.bodySmall, color = muted())
+                    }
                 }
             }
         }
@@ -386,7 +389,8 @@ private fun ScheduleEditor(
     onClose: () -> Unit
 ) {
     val context = scope.context
-    val editable = !scope.locked
+    // A new period can be set up freely even during a block: it can only block more.
+    val editable = !scope.locked || isNew
     var schedule by remember(original.id) { mutableStateOf(original) }
     val onChange: (BlockSchedule) -> Unit = { schedule = it }
     val changed = isNew || schedule != original
@@ -419,7 +423,7 @@ private fun ScheduleEditor(
             ) { Text("Guardar") }
         }
     ) {
-        if (scope.locked) item { LockedBanner() }
+        if (scope.locked && !isNew) item { LockedBanner() }
         item {
             SettingsGroup {
                 SwitchSetting("Activo", schedule.enabled, editable) { onChange(schedule.copy(enabled = it)) }

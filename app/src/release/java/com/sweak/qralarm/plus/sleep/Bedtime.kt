@@ -174,6 +174,11 @@ object Bedtime {
         val alarmAt = prefs.nextAlarmMillis
         val expected = nextBedtime(prefs, alarmAt, now - 5 * 60_000L)
         if (bedtime <= 0 || kotlin.math.abs(expected - bedtime) > 60_000L) return
+        // The night routine starts with this heads-up and its alert already says it: one screen, not two.
+        if (!atBedtime && prefs.nightRoutineEnabled && prefs.nightStartMinute < 0) {
+            val routineNow = prefs.routineActive && prefs.routineKind == com.sweak.qralarm.plus.routine.RoutineKind.NIGHT.key
+            if (routineNow || kotlin.math.abs(prefs.nightScheduledAt - now) < 2 * 60_000L) return
+        }
         val sleep = sleepUntilAlarm(prefs, bedtime, alarmAt)?.let { sleepLabel(it) }
 
         val title = if (atBedtime) "Hora de dormir" else "En ${prefs.bedtimeLeadMinutes} min, a la cama"

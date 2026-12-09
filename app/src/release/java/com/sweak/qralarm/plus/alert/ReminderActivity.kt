@@ -115,6 +115,7 @@ class ReminderActivity : ComponentActivity() {
                 DayPlans.carry(this)
                 open(DayPlans.PLAN_TOMORROW)
             }
+            action == ACTION_ROUTINE -> com.sweak.qralarm.plus.routine.RoutineEngine.answerAlert(this)
             action != null && action.startsWith(ACTION_OPEN) -> open(action.removePrefix(ACTION_OPEN))
         }
         close()
@@ -143,9 +144,12 @@ class ReminderActivity : ComponentActivity() {
         const val KIND_REVIEW = "review"
         const val KIND_BEDTIME = "bedtime"
         const val KIND_WEEK = "week"
+        const val KIND_ROUTINE = "routine"
 
         const val ACTION_FOCUS = "focus"
         const val ACTION_CARRY = "carry"
+        /** Opens the running routine and starts its step's music or guide. */
+        const val ACTION_ROUTINE = "routine"
         private const val ACTION_OPEN = "open:"
 
         fun open(key: String) = ACTION_OPEN + key
