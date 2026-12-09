@@ -278,7 +278,9 @@ private fun stepDetail(step: RoutineStep, kind: RoutineKind): String = buildList
             if (kind == RoutineKind.MORNING && step.minutes > 0) add("${step.minutes} min o vuelve a sonar")
         }
     }
-    if (step.mediaLink.isNotBlank()) add("con música")
+    val guide = com.sweak.qralarm.plus.mind.Guide.of(step.mediaLink)
+    if (guide != null) add("guía: ${guide.title.lowercase()}")
+    else if (step.mediaLink.isNotBlank()) add("con música")
 }.joinToString(" · ").let { detail ->
     when {
         kind == RoutineKind.NIGHT && step.atMinute >= 0 -> "a las ${AppBlocker.minuteLabel(step.atMinute)} · $detail"
