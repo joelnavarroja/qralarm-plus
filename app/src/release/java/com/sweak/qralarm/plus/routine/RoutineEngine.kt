@@ -128,6 +128,8 @@ object RoutineEngine {
         prefs.routineStepEndsAt = endsAt
         scheduleStepEnd(context, index, endsAt)
         showNotification(context, step, index, steps.size, endsAt, canStop = !prefs.isRoutineLockActive())
+        // A guided practice follows the new length too.
+        com.sweak.qralarm.plus.mind.Guide.of(step.mediaLink)?.let { com.sweak.qralarm.plus.mind.PracticeActivity.launch(context, it, minutes) }
         _version.value = System.nanoTime()
     }
 
@@ -343,6 +345,10 @@ object RoutineEngine {
     // --- Music -----------------------------------------------------------------------------
 
     private fun startMedia(context: Context, step: RoutineStep) {
+        com.sweak.qralarm.plus.mind.Guide.of(step.mediaLink)?.let { guide ->
+            com.sweak.qralarm.plus.mind.PracticeActivity.launch(context, guide, step.minutes.takeIf { step.mode == StepMode.TIMER && it > 0 })
+            return
+        }
         val audioManager = context.getSystemService(AudioManager::class.java)
         val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
         val volume = (max * step.volumePercent / 100).coerceIn(1, max)

@@ -10,6 +10,9 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Alarm
+import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.SelfImprovement
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material.icons.rounded.SelfImprovement
@@ -149,6 +152,19 @@ internal val plusModules: List<PlusModule> = listOf(
             }
         },
         screen = { CreedScreen(it) }
+    ),
+    PlusModule(
+        key = "mind",
+        group = ModuleGroup.DAY,
+        title = "Entrena tu mente",
+        icon = Icons.Rounded.Psychology,
+        isActive = { _, _ -> true },
+        summary = { _, prefs ->
+            val done = com.sweak.qralarm.plus.mind.Guide.entries.filter { practicedToday(prefs, it) }
+            if (done.isEmpty()) "Meditación, respiración, visualización, afirmaciones…"
+            else "Hoy: " + done.joinToString(", ") { it.title.lowercase() }
+        },
+        screen = { MindScreen(it) }
     ),
     PlusModule(
         key = "plan",
@@ -299,8 +315,26 @@ internal val plusModules: List<PlusModule> = listOf(
         screen = { BackupScreen(it) }
     ),
     PlusModule(
-        key = "pause",
+        key = "apps",
         group = ModuleGroup.FOCUS,
+        title = "Control de apps",
+        icon = Icons.Rounded.HourglassBottom,
+        isActive = { _, prefs ->
+            (prefs.pauseEnabled && prefs.pausePkgs.isNotEmpty()) || (prefs.limitEnabled && prefs.limitPkgs.isNotEmpty())
+        },
+        summary = { _, prefs ->
+            val parts = listOfNotNull(
+                prefs.pausePkgs.size.takeIf { prefs.pauseEnabled && it > 0 }?.let { "pausa en $it" },
+                prefs.limitPkgs.size.takeIf { prefs.limitEnabled && it > 0 }?.let { "tiempo en $it" }
+            )
+            if (parts.isEmpty()) "Una pausa para pensar o un rato con tiempo: tú eliges por app"
+            else parts.joinToString(" · ").replaceFirstChar { it.uppercase() }
+        },
+        screen = { TabbedScreen("Control de apps", APPS_TABS, 0) { t -> appsPage(it, t) } }
+    ),
+    PlusModule(
+        key = "pause",
+        group = null,
         title = "Pausa antes de abrir",
         icon = Icons.Rounded.SelfImprovement,
         isActive = { _, prefs -> prefs.pauseEnabled && prefs.pausePkgs.isNotEmpty() },
@@ -311,11 +345,11 @@ internal val plusModules: List<PlusModule> = listOf(
                 else -> "${prefs.pausePkgs.size} ${if (prefs.pausePkgs.size == 1) "app" else "apps"} · " + com.sweak.qralarm.plus.focus.PauseGate.todayLabel(prefs)
             }
         },
-        screen = { PauseScreen(it) }
+        screen = { TabbedScreen("Control de apps", APPS_TABS, 0) { t -> appsPage(it, t) } }
     ),
     PlusModule(
         key = "limit",
-        group = ModuleGroup.FOCUS,
+        group = null,
         title = "Tiempo por app",
         icon = Icons.Rounded.HourglassBottom,
         isActive = { _, prefs -> prefs.limitEnabled && prefs.limitPkgs.isNotEmpty() },
@@ -327,16 +361,27 @@ internal val plusModules: List<PlusModule> = listOf(
                     com.sweak.qralarm.plus.focus.AppLimit.duration(com.sweak.qralarm.plus.focus.AppLimit.todayTotal(prefs))
             }
         },
-        screen = { LimitScreen(it) }
+        screen = { TabbedScreen("Control de apps", APPS_TABS, 1) { t -> appsPage(it, t) } }
+    ),
+    PlusModule(
+        key = "progress",
+        group = ModuleGroup.DAY,
+        title = "Progreso",
+        icon = Icons.Rounded.EmojiEvents,
+        isActive = { _, _ -> true },
+        summary = { _, prefs ->
+            "Racha: ${com.sweak.qralarm.plus.stats.Wins.streak(prefs)} · " + com.sweak.qralarm.plus.stats.WeekSummary.headline(prefs)
+        },
+        screen = { TabbedScreen("Progreso", PROGRESS_TABS, 0) { t -> progressPage(it, t) } }
     ),
     PlusModule(
         key = "week",
-        group = ModuleGroup.DAY,
+        group = null,
         title = "Tu semana",
         icon = Icons.Rounded.DateRange,
         isActive = { _, prefs -> prefs.weekSummary },
         summary = { _, prefs -> com.sweak.qralarm.plus.stats.WeekSummary.headline(prefs) },
-        screen = { WeekScreen(it) }
+        screen = { TabbedScreen("Progreso", PROGRESS_TABS, 1) { t -> progressPage(it, t) } }
     ),
     PlusModule(
         key = "wins",
@@ -345,7 +390,7 @@ internal val plusModules: List<PlusModule> = listOf(
         icon = Icons.Rounded.Insights,
         isActive = { _, _ -> true },
         summary = { _, prefs -> "Racha: ${com.sweak.qralarm.plus.stats.Wins.streak(prefs)}" },
-        screen = { WinsScreen(it) }
+        screen = { TabbedScreen("Progreso", PROGRESS_TABS, 0) { t -> progressPage(it, t) } }
     ),
     PlusModule(
         key = "mornings",
@@ -354,7 +399,7 @@ internal val plusModules: List<PlusModule> = listOf(
         icon = Icons.Rounded.Insights,
         isActive = { _, _ -> true },
         summary = { _, prefs -> "Racha: ${WakeLog.streak(WakeLog.load(prefs))}" },
-        screen = { MorningsScreen(it) }
+        screen = { TabbedScreen("Progreso", PROGRESS_TABS, 2) { t -> progressPage(it, t) } }
     )
 )
 
@@ -510,3 +555,17 @@ internal val setupItems: List<SetupItem> = listOf(
 
 internal fun pendingSetup(context: Context, prefs: PlusPrefs): Int =
     setupItems.count { it.required && it.visible(context) && it.ok(context, prefs) == false }
+
+internal val PROGRESS_TABS = listOf("Victorias", "Semana", "Mañanas")
+
+@Composable
+internal fun progressPage(scope: ModuleScope, tab: Int) = when (tab) {
+    1 -> WeekScreen(scope)
+    2 -> MorningsScreen(scope)
+    else -> WinsScreen(scope)
+}
+
+internal val APPS_TABS = listOf("Pausa para pensar", "Rato con tiempo")
+
+@Composable
+internal fun appsPage(scope: ModuleScope, tab: Int) = if (tab == 1) LimitScreen(scope) else PauseScreen(scope)

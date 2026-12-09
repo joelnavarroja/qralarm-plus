@@ -26,6 +26,14 @@ class PlusPrefs(context: Context) {
     var alarmFlash: Boolean
         get() = sp.getBoolean("alarm_flash", true)
         set(v) = sp.edit { putBoolean("alarm_flash", v) }
+    /** While it rings the screen brightens like a sunrise, then pulses. */
+    var alarmBrightness: Boolean
+        get() = sp.getBoolean("alarm_brightness", true)
+        set(v) = sp.edit { putBoolean("alarm_brightness", v) }
+    /** While it rings the volume swells and ebbs (never below 70 %). */
+    var alarmVolumeWaves: Boolean
+        get() = sp.getBoolean("alarm_volume_waves", true)
+        set(v) = sp.edit { putBoolean("alarm_volume_waves", v) }
     /** Alarms set to rise gradually once (Joel asked for it): not done again, so a later choice stays. */
     var gentleRaised: Boolean
         get() = sp.getBoolean("gentle_raised", false)
@@ -254,6 +262,28 @@ class PlusPrefs(context: Context) {
     var creedJson: String?
         get() = sp.getString("creed_json", null)
         set(v) = sp.edit { putString("creed_json", v) }
+    var guidesMigrated: Boolean
+        get() = sp.getBoolean("guides_migrated", false)
+        set(v) = sp.edit(commit = true) { putBoolean("guides_migrated", v) }
+    /** Affirmations (mind/Practice.kt): one per line. */
+    var affirmationsText: String
+        get() = sp.getString("affirmations", "").orEmpty()
+        set(v) = sp.edit { putString("affirmations", v) }
+    /** Gratitude journal (mind/Practice.kt), as JSON. */
+    var gratitudeJson: String?
+        get() = sp.getString("gratitude_json", null)
+        set(v) = sp.edit(commit = true) { putString("gratitude_json", v) }
+    /** Last breathing pattern and practice length chosen. */
+    var breathPattern: Int
+        get() = sp.getInt("breath_pattern", 0)
+        set(v) = sp.edit { putInt("breath_pattern", v) }
+    var practiceMinutes: Int
+        get() = sp.getInt("practice_min", 5)
+        set(v) = sp.edit { putInt("practice_min", v) }
+    /** Practices done: "yyyy-MM-dd/key". */
+    var practiceDays: Set<String>
+        get() = sp.getStringSet("practice_days", null) ?: emptySet()
+        set(v) = sp.edit { putStringSet("practice_days", v) }
     /** "Palabra dada": the commitments (mind/Word.kt), as JSON. */
     var wordJson: String?
         get() = sp.getString("word_json", null)

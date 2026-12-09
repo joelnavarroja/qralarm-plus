@@ -40,6 +40,7 @@ interface UpstreamEntryPoint {
     fun alarmsRepository(): AlarmsRepository
     fun addOrEditAlarm(): AddOrEditAlarm
     fun rescheduleAlarms(): RescheduleAlarms
+    fun codesRepository(): com.sweak.qralarm.core.domain.alarm.CodesRepository
 }
 
 object Upstream {
@@ -123,6 +124,20 @@ object Upstream {
             context.startActivity(intent)
         } catch (_: Throwable) {
             /* no-op */
+        }
+    }
+
+    /** Codes saved in QRAlarm (the ones its alarms use or used): name (if any) and value. */
+    suspend fun savedCodes(context: Context): List<Pair<String?, String>> = runCatching {
+        entryPoint(context).codesRepository().getCodesFlow().first().map { it.name to it.value }
+    }.getOrDefault(emptyList())
+
+    /** Saves a code (a routine's) in QRAlarm's list, so an alarm can pick it too. */
+    suspend fun rememberCode(context: Context, value: String, name: String?) {
+        runCatching {
+            val repo = entryPoint(context).codesRepository()
+            val id = repo.findOrCreateCode(value)
+            if (!name.isNullOrBlank() && repo.getCode(id)?.name.isNullOrBlank()) repo.updateCodeName(id, name)
         }
     }
 

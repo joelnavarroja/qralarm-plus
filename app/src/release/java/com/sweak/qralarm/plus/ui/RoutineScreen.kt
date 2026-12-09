@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -338,7 +339,7 @@ private fun StepRow(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun StepEditor(
     initial: RoutineStep,
@@ -363,6 +364,18 @@ private fun StepEditor(
         if (scanned != null) code = scanned
     }
     var link by remember { mutableStateOf(initial.mediaLink) }
+    val editorContext = androidx.compose.ui.platform.LocalContext.current
+    val coroutines = androidx.compose.runtime.rememberCoroutineScope()
+    var pickingCode by remember { mutableStateOf(false) }
+    // Every code already in use: QRAlarm's saved ones and the other routine steps'.
+    val savedCodes by androidx.compose.runtime.produceState(emptyList<Pair<String, String>>()) {
+        val prefs = com.sweak.qralarm.plus.PlusPrefs(editorContext)
+        val fromSteps = RoutineKind.entries.flatMap { k -> RoutineStore.load(prefs, k) }
+            .filter { it.code.isNotBlank() }.map { it.title to it.code }
+        val fromAlarms = com.sweak.qralarm.plus.Upstream.savedCodes(editorContext)
+            .map { (name, value) -> (name?.takeIf { it.isNotBlank() } ?: "Código de alarma ···${value.takeLast(4)}") to value }
+        value = (fromSteps + fromAlarms).distinctBy { it.second }
+    }
     var volume by remember { mutableStateOf(initial.volumePercent.toFloat()) }
     var atMinute by remember { mutableStateOf(initial.atMinute) }
     var wait by remember { mutableStateOf(initial.waitMinutes) }
@@ -438,6 +451,14 @@ private fun StepEditor(
                             Text(if (code.isBlank()) "Registrar" else "Cambiar")
                         }
                     }
+                    if (!lockCode && savedCodes.any { it.second != code }) Box {
+                        TextButton(colors = dialogButtonColors(), onClick = { pickingCode = true }) { Text("Usar uno que ya tienes") }
+                        DropdownMenu(expanded = pickingCode, onDismissRequest = { pickingCode = false }) {
+                            savedCodes.filter { it.second != code }.forEach { (name, value) ->
+                                DropdownMenuItem(text = { Text(name) }, onClick = { code = value; pickingCode = false })
+                            }
+                        }
+                    }
                 }
                 if (mode == StepMode.TIMER || (mode == StepMode.SCAN && kind == RoutineKind.MORNING)) {
                     OutlinedTextField(
@@ -497,7 +518,22 @@ private fun StepEditor(
                     minLines = 2,
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(
+                Text("Guía de Despertar", style = MaterialTheme.typography.labelLarge)
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    androidx.compose.material3.FilterChip(
+                        selected = !com.sweak.qralarm.plus.mind.Guide.isGuide(link),
+                        onClick = { if (com.sweak.qralarm.plus.mind.Guide.isGuide(link)) link = "" },
+                        label = { Text("Ninguna") }
+                    )
+                    com.sweak.qralarm.plus.mind.Guide.entries.forEach { g ->
+                        androidx.compose.material3.FilterChip(
+                            selected = link == g.link,
+                            onClick = { link = g.link },
+                            label = { Text(g.title) }
+                        )
+                    }
+                }
+                if (!com.sweak.qralarm.plus.mind.Guide.isGuide(link)) OutlinedTextField(
                     value = link,
                     onValueChange = { link = it },
                     label = { Text("Música (enlace de Spotify, opcional)") },
@@ -505,7 +541,7 @@ private fun StepEditor(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                if (link.isNotBlank()) {
+                if (link.isNotBlank() && !com.sweak.qralarm.plus.mind.Guide.isGuide(link)) {
                     Text("Volumen: ${volume.toInt()} %", style = MaterialTheme.typography.bodyMedium)
                     Slider(value = volume, onValueChange = { volume = it }, valueRange = 5f..100f)
                     Text(
@@ -522,6 +558,10 @@ private fun StepEditor(
             TextButton(
                 colors = dialogButtonColors(),
                 onClick = {
+                    if (mode == StepMode.SCAN && code.isNotBlank()) {
+                        val name = title.trim()
+                        coroutines.launch { com.sweak.qralarm.plus.Upstream.rememberCode(editorContext.applicationContext, code, name) }
+                    }
                     onSave(
                         initial.copy(
                             title = when {

@@ -233,6 +233,8 @@ class GuardService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        AlarmGlow.stop()
+        AlarmFlash.stop()
         cover?.let { view -> runCatching { getSystemService(WindowManager::class.java).removeView(view) } }
         cover = null
         try {
@@ -327,10 +329,12 @@ class GuardService : AccessibilityService() {
         if (prefs.wakeCheckDueAt > 0 || prefs.wakeCheckDeadline > 0) WakeCheck.cancel(this)
         RoutineEngine.pauseForAlarm(this)
         if (prefs.alarmFlash) AlarmFlash.start(this)
+        AlarmGlow.start(this, prefs)
     }
 
     private fun onRingingStopped() {
         AlarmFlash.stop()
+        AlarmGlow.stop()
         ringing = false
         ringingSince = 0L
         prefs.ringingSince = 0L
@@ -362,6 +366,7 @@ class GuardService : AccessibilityService() {
         WakeLog.onDismiss(prefs)
         if (alarmId != null) WakeCheck.schedule(this, alarmId)
         if (prefs.routineEnabled || prefs.routineActive) RoutineEngine.resumeOrStart(this, alarmId)
+        else com.sweak.qralarm.plus.wake.GoodMorningActivity.launch(this)
     }
 
     private fun checkSnoozedAlarm() {
@@ -383,7 +388,7 @@ class GuardService : AccessibilityService() {
     }
 
     private fun enforceWhileRinging(now: Long) {
-        if (prefs.blockVolumeDown) {
+        if (prefs.blockVolumeDown && !AlarmGlow.wavesActive) {
             val current = audioManager.getStreamVolume(AudioManager.STREAM_ALARM)
             if (alarmVolumeFloor < 0) {
                 // Upstream sets its own alarm volume when ringing starts, so read it a bit later:

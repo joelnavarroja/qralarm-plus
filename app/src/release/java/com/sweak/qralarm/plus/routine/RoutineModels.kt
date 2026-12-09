@@ -53,6 +53,7 @@ object RoutineStore {
             instructions = "Sentado, fuera de la cama y con la luz encendida.",
             mode = StepMode.TIMER,
             minutes = 5,
+            mediaLink = "despertar:meditation",
             volumePercent = 40
         ),
         RoutineStep(
@@ -118,11 +119,27 @@ object RoutineStore {
         if (kind == RoutineKind.NIGHT) prefs.nightRoutineJson else prefs.routineJson
 
     fun load(prefs: PlusPrefs, kind: RoutineKind = RoutineKind.MORNING): List<RoutineStep> {
+        if (!prefs.guidesMigrated) migrateGuides(prefs)
         val raw = raw(prefs, kind) ?: return defaults(kind)
         return try {
             json.decodeFromString<List<RoutineStep>>(raw)
         } catch (_: Throwable) {
             defaults(kind)
+        }
+    }
+
+    /** Once: a meditation step with no music gets Despertar's own guided meditation. */
+    private fun migrateGuides(prefs: PlusPrefs) {
+        prefs.guidesMigrated = true
+        RoutineKind.entries.forEach { kind ->
+            val raw = raw(prefs, kind) ?: return@forEach
+            val steps = runCatching { json.decodeFromString<List<RoutineStep>>(raw) }.getOrNull() ?: return@forEach
+            val changed = steps.map { s ->
+                if (s.mode == StepMode.TIMER && s.mediaLink.isBlank() && s.title.trim().lowercase().startsWith("medita")) {
+                    s.copy(mediaLink = "despertar:meditation")
+                } else s
+            }
+            if (changed != steps) save(prefs, changed, kind)
         }
     }
 

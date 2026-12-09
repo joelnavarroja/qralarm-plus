@@ -99,11 +99,14 @@ internal fun PlusScreenScaffold(
     actions: @Composable RowScope.() -> Unit = {},
     content: LazyListScope.() -> Unit
 ) {
+    // Inside a tabbed screen (Progreso, Control de apps): its title, and the tabs on top.
+    val tabbed = LocalTabbedScreen.current
+    val shownTitle = tabbed?.first ?: title
     Scaffold(
         containerColor = Color.Transparent,
         topBar = {
             CenterAlignedTopAppBar(
-                title = { Text(title, style = MaterialTheme.typography.titleLarge) },
+                title = { Text(shownTitle, style = MaterialTheme.typography.titleLarge) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Atrás")
@@ -125,9 +128,37 @@ internal fun PlusScreenScaffold(
                 top = padding.calculateTopPadding() + 4.dp,
                 bottom = padding.calculateBottomPadding() + 32.dp
             ),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            content = content
-        )
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            tabbed?.let { (_, tabs) -> item(key = "tabs") { tabs() } }
+            content()
+        }
+    }
+}
+
+/** Set by a tabbed screen: its title and its tab row, shown by the screen inside. */
+internal val LocalTabbedScreen =
+    androidx.compose.runtime.staticCompositionLocalOf<Pair<String, @Composable () -> Unit>?> { null }
+
+/** One screen made of several, chosen with tabs on top (they keep their own content). */
+@Composable
+internal fun TabbedScreen(title: String, tabs: List<String>, initial: Int, page: @Composable (Int) -> Unit) {
+    val tabState = androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(initial) }
+    val tab = tabState.intValue
+    val row: @Composable () -> Unit = {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            tabs.forEachIndexed { i, label ->
+                androidx.compose.material3.FilterChip(
+                    selected = tab == i,
+                    onClick = { tabState.intValue = i },
+                    label = { Text(label) }
+                )
+            }
+        }
+    }
+    androidx.compose.runtime.CompositionLocalProvider(LocalTabbedScreen provides (title to row)) {
+        // A new key per tab so each page starts clean (its own state, scroll at the top).
+        androidx.compose.runtime.key(tab) { page(tab) }
     }
 }
 

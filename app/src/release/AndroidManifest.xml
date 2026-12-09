@@ -148,6 +148,27 @@
             android:turnScreenOn="true" />
 
         <activity
+            android:name=".plus.mind.PracticeActivity"
+            android:exported="false"
+            android:label="Entrena tu mente"
+            android:launchMode="singleTop"
+            android:screenOrientation="portrait"
+            android:taskAffinity="com.sweak.qralarm.plus.practice"
+            android:theme="@style/Theme.Despertar"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".plus.wake.GoodMorningActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="Buenos días"
+            android:screenOrientation="portrait"
+            android:showWhenLocked="true"
+            android:taskAffinity="com.sweak.qralarm.plus.goodmorning"
+            android:theme="@style/Theme.Despertar"
+            android:turnScreenOn="true" />
+
+        <activity
             android:name=".plus.mind.CelebrateActivity"
             android:excludeFromRecents="true"
             android:exported="false"

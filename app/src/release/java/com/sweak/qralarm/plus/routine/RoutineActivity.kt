@@ -188,9 +188,12 @@ private fun RoutineScreen(onClose: () -> Unit) {
 
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             if (step.mediaLink.isNotBlank()) {
+                val guide = com.sweak.qralarm.plus.mind.Guide.of(step.mediaLink)
                 OutlinedButton(
                     onClick = {
-                        runCatching {
+                        if (guide != null) {
+                            com.sweak.qralarm.plus.mind.PracticeActivity.launch(context, guide, ((snapshot.endsAt - System.currentTimeMillis()) / 60_000L).toInt().takeIf { it > 0 })
+                        } else runCatching {
                             context.startActivity(
                                 Intent(Intent.ACTION_VIEW, Uri.parse(step.mediaLink.trim()))
                                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -198,7 +201,7 @@ private fun RoutineScreen(onClose: () -> Unit) {
                         }
                     },
                     modifier = Modifier.fillMaxWidth()
-                ) { Text("Abrir la música") }
+                ) { Text(if (guide != null) "Abrir: ${guide.title}" else "Abrir la música") }
                 Spacer(Modifier.height(12.dp))
             }
             Button(

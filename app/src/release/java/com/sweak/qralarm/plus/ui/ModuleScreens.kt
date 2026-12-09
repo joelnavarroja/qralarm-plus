@@ -69,6 +69,20 @@ internal fun RingingScreen(scope: ModuleScope) {
                 ) { prefs.alarmFlash = it; scope.refresh() }
                 RowDivider()
                 SwitchSetting(
+                    "Brillo como un amanecer",
+                    prefs.alarmBrightness,
+                    editable || !prefs.alarmBrightness,
+                    "La pantalla pasa de tenue a todo el brillo en 45 s y luego late."
+                ) { prefs.alarmBrightness = it; scope.refresh() }
+                RowDivider()
+                SwitchSetting(
+                    "Volumen en oleadas",
+                    prefs.alarmVolumeWaves,
+                    editable || !prefs.alarmVolumeWaves,
+                    "Sube y baja entre el 70 % y el máximo, para que el oído no se acostumbre."
+                ) { prefs.alarmVolumeWaves = it; scope.refresh() }
+                RowDivider()
+                SwitchSetting(
                     "Volver a sonar tras reiniciar",
                     prefs.resumeAfterReboot,
                     editable || !prefs.resumeAfterReboot,
