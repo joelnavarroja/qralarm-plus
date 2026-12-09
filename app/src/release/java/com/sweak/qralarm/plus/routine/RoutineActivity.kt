@@ -12,6 +12,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -158,6 +159,19 @@ private fun RoutineScreen(onClose: () -> Unit) {
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Light
             )
+            if (step.mode == StepMode.TIMER) {
+                // Short on time? The same step, shorter: what counts is doing it.
+                var chosen by remember(step.id) { mutableStateOf(step.minutes) }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    (listOf(5, 10) + step.minutes).distinct().sorted().forEach { m ->
+                        androidx.compose.material3.FilterChip(
+                            selected = chosen == m,
+                            onClick = { chosen = m; RoutineEngine.setDuration(context, m) },
+                            label = { Text(if (m == 5) "Exprés 5 min" else "$m min") }
+                        )
+                    }
+                }
+            }
         } else if (step.isScan) {
             Text(
                 "Ve hasta el código y escanéalo para seguir",
@@ -306,8 +320,12 @@ private fun CreedStep(snapshot: RoutineEngine.Snapshot, step: RoutineStep, isLas
         )
         Spacer(Modifier.height(20.dp))
         CreedPart.entries.forEach { part ->
-            SettingsGroup(if (part == CreedPart.TESTAMENT) "${part.title} · ${Creed.year()}" else part.title) {
-                CreedEditor(part)
+            if (part == CreedPart.WORD) {
+                com.sweak.qralarm.plus.ui.WordBlock()
+            } else {
+                SettingsGroup(if (part == CreedPart.TESTAMENT) "${part.title} · ${Creed.year()}" else part.title) {
+                    CreedEditor(part)
+                }
             }
             Spacer(Modifier.height(12.dp))
         }

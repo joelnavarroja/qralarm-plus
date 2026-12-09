@@ -254,6 +254,14 @@ class PlusPrefs(context: Context) {
     var creedJson: String?
         get() = sp.getString("creed_json", null)
         set(v) = sp.edit { putString("creed_json", v) }
+    /** "Palabra dada": the commitments (mind/Word.kt), as JSON. */
+    var wordJson: String?
+        get() = sp.getString("word_json", null)
+        set(v) = sp.edit(commit = true) { putString("word_json", v) }
+    /** Commitments done: "yyyy-MM-dd/id" (daily) or "wyyyy-MM-dd/id" (weekly, its Monday). */
+    var wordDone: Set<String>
+        get() = sp.getStringSet("word_done", null) ?: emptySet()
+        set(v) = sp.edit(commit = true) { putStringSet("word_done", v) }
     /** Times "Mi código" was read or written: "yyyy-MM-dd/m" (morning) or "/n" (night). */
     var creedDays: Set<String>
         get() = sp.getStringSet("creed_days", null) ?: emptySet()

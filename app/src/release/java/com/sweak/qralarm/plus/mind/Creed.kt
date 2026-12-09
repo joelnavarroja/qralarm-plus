@@ -64,7 +64,7 @@ object Creed {
         return true
     }
 
-    fun isEmpty(prefs: PlusPrefs) = CreedPart.entries.all { current(prefs, it).isBlank() }
+    fun isEmpty(prefs: PlusPrefs) = CreedPart.entries.all { current(prefs, it).isBlank() } && Word.items(prefs).isEmpty()
 
     /** Read or written now: counts for this morning or tonight. */
     fun markRead(prefs: PlusPrefs) {
@@ -95,9 +95,12 @@ object Creed {
     /** Everything, as plain text: to keep a copy outside the phone. */
     fun export(prefs: PlusPrefs): String = buildString {
         append("MI CÓDIGO\n\n")
-        listOf(CreedPart.PRINCIPLES, CreedPart.WORD).forEach { part ->
-            append(part.title.uppercase()).append('\n').append(current(prefs, part).ifBlank { "(vacío)" }).append("\n\n")
-        }
+        append(CreedPart.PRINCIPLES.title.uppercase()).append('\n')
+            .append(current(prefs, CreedPart.PRINCIPLES).ifBlank { "(vacío)" }).append("\n\n")
+        append(CreedPart.WORD.title.uppercase()).append('\n')
+        Word.export(prefs).takeIf { it.isNotBlank() }?.let { append(it).append('\n') }
+        current(prefs, CreedPart.WORD).takeIf { it.isNotBlank() }?.let { append(it).append('\n') }
+        append('\n')
         testamentYears(prefs).forEach { y ->
             append("TESTAMENTO $y\n").append(current(prefs, CreedPart.TESTAMENT, y)).append("\n\n")
         }

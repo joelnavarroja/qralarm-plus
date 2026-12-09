@@ -30,17 +30,34 @@ object AlarmFlash {
     }
 
     /** Strobe: bursts of fast flashes with a short break between them. */
-    private const val BURST = 8
+    private const val BURST = 6
     private var step = 0
+
+    /** Failed switches in a row: many phones refuse a torch switched too fast, now and then. */
+    private var failures = 0
 
     private val blink = object : Runnable {
         override fun run() {
             if (!running) return
+            if (!available) {
+                // The camera is busy (the scanner): try again a bit later.
+                on = false
+                handler.postDelayed(this, 500L)
+                return
+            }
             on = !on
-            if (available) set(on) else on = false
+            val ok = set(on)
+            if (!ok) {
+                on = false
+                failures++
+                // Never give up while it rings: just slow down for a moment.
+                handler.postDelayed(this, if (failures < 5) 150L else 600L)
+                return
+            }
+            failures = 0
             if (!on) step++
             val pause = !on && step % BURST == 0
-            handler.postDelayed(this, if (pause) 350L else 70L)
+            handler.postDelayed(this, if (pause) 400L else 90L)
         }
     }
 
@@ -57,6 +74,8 @@ object AlarmFlash {
         manager = cameras
         cameraId = id
         available = true
+        failures = 0
+        step = 0
         running = true
         runCatching { cameras.registerTorchCallback(callback, handler) }
         handler.post(blink)
@@ -66,14 +85,15 @@ object AlarmFlash {
         if (!running) return
         running = false
         handler.removeCallbacks(blink)
-        if (on) set(false)
+        set(false)
         on = false
         manager?.let { runCatching { it.unregisterTorchCallback(callback) } }
         manager = null
     }
 
-    private fun set(enabled: Boolean) {
-        val id = cameraId ?: return
-        runCatching { manager?.setTorchMode(id, enabled) }.onFailure { available = false }
+    private fun set(enabled: Boolean): Boolean {
+        val id = cameraId ?: return false
+        val cameras = manager ?: return false
+        return runCatching { cameras.setTorchMode(id, enabled) }.isSuccess
     }
 }

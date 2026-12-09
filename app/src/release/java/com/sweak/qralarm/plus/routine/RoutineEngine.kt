@@ -116,6 +116,21 @@ object RoutineEngine {
         )
     }
 
+    /** A timed step (the meditation, say) runs [minutes] from now instead: "exprés 5" or "10". */
+    fun setDuration(context: Context, minutes: Int) {
+        val prefs = PlusPrefs(context)
+        if (!prefs.routineActive || prefs.routineWaitUntil > 0) return
+        val steps = steps(prefs)
+        val index = prefs.routineStepIndex
+        val step = steps.getOrNull(index) ?: return
+        if (step.mode != StepMode.TIMER || minutes <= 0) return
+        val endsAt = System.currentTimeMillis() + minutes * 60_000L
+        prefs.routineStepEndsAt = endsAt
+        scheduleStepEnd(context, index, endsAt)
+        showNotification(context, step, index, steps.size, endsAt, canStop = !prefs.isRoutineLockActive())
+        _version.value = System.nanoTime()
+    }
+
     /** Starts a routine, ending one already running unless it still has a code to scan. */
     fun start(context: Context, kind: RoutineKind = RoutineKind.MORNING, alarmId: Long = -1): Boolean {
         val prefs = PlusPrefs(context)

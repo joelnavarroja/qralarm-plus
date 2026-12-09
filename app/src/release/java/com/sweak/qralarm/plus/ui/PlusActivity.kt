@@ -210,34 +210,20 @@ private fun HomeScreen(scope: ModuleScope) {
         item {
             Column(Modifier.padding(start = 4.dp)) {
                 Text("Despertar", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = if (guardOn) Modifier else Modifier.clickable { scope.open("setup") }
-                ) {
-                    Box(
-                        Modifier
-                            .size(8.dp)
-                            .background(if (guardOn) Ok else MaterialTheme.colorScheme.error, CircleShape)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    val hour = remember(scope.version) { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
-                    val greeting = when (hour) { in 6..13 -> "Buenos días"; in 14..20 -> "Buenas tardes"; else -> "Buenas noches" }
-                    Text(
-                        if (guardOn) "$greeting · todo en marcha" else "Falta activar el servicio: toca aquí",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = muted()
-                    )
+                val greeting = remember(scope.version) { greetingLine() }
+                Text(greeting, style = MaterialTheme.typography.bodyMedium, color = muted())
+                if (!guardOn) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(top = 4.dp).clickable { scope.open("setup") }
+                    ) {
+                        Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.error, CircleShape))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Falta activar el servicio: toca aquí", style = MaterialTheme.typography.bodyMedium)
+                    }
                 }
             }
         }
-
-        item { NextAlarmCard(scope) }
-
-        item { TodayCard(scope) }
-
-        item { WinsCard(scope) }
-
-        if (scope.locked) item { LockedBanner() }
 
         if (pending > 0) {
             item {
@@ -260,7 +246,7 @@ private fun HomeScreen(scope: ModuleScope) {
                                 if (pending == 1) "Falta 1 paso de configuración" else "Faltan $pending pasos de configuración",
                                 style = MaterialTheme.typography.titleMedium
                             )
-                            Text(if (pending == 1) "Sin él la alarma puede fallar." else "Sin ellos la alarma puede fallar.", style = MaterialTheme.typography.bodySmall)
+                            Text("Hazlo y la alarma no te fallará nunca.", style = MaterialTheme.typography.bodySmall)
                         }
                         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null)
                     }
@@ -268,23 +254,33 @@ private fun HomeScreen(scope: ModuleScope) {
             }
         }
 
+        item(key = "now") { NowCard(scope) }
+
+        // What matters at this hour goes first: the day by day, the alarm at night.
+        if (dayPart() == DayPart.NIGHT) {
+            item { NextAlarmCard(scope) }
+            item { TodayCard(scope) }
+        } else {
+            item { TodayCard(scope) }
+            item { NextAlarmCard(scope) }
+        }
+
+        item { WinsCard(scope) }
+
         ModuleGroup.entries.forEach { group ->
             val modules = plusModules.filter { it.group == group }
-            if (modules.isNotEmpty()) {
-                item(key = group.name) {
+            if (modules.isEmpty()) return@forEach
+            item(key = group.name) {
+                if (group == ModuleGroup.APP) {
                     SettingsGroup(group.title) {
                         modules.forEachIndexed { index, module ->
                             if (index > 0) RowDivider()
                             val (summary, active) = states.getValue(module.key)
-                            ModuleRow(
-                                icon = module.icon,
-                                title = module.title,
-                                summary = summary,
-                                active = active,
-                                onClick = { scope.open(module.key) }
-                            )
+                            ModuleRow(module.icon, module.title, summary, active) { scope.open(module.key) }
                         }
                     }
+                } else {
+                    ModuleGrid(group.title, modules, states, scope.open)
                 }
             }
         }

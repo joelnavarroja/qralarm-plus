@@ -52,7 +52,8 @@ import com.sweak.qralarm.plus.update.Updater
 
 internal enum class ModuleGroup(val title: String) {
     WAKE("Al despertar"),
-    DAY("Durante el día"),
+    FOCUS("Enfoque"),
+    DAY("Tu día"),
     NIGHT("Por la noche"),
     APP("La app")
 }
@@ -171,7 +172,7 @@ internal val plusModules: List<PlusModule> = listOf(
     ),
     PlusModule(
         key = "focus",
-        group = ModuleGroup.DAY,
+        group = ModuleGroup.FOCUS,
         title = "Pomodoro",
         icon = Icons.Rounded.Timer,
         isActive = { _, prefs -> Pomodoro.isRunning(prefs) },
@@ -226,7 +227,7 @@ internal val plusModules: List<PlusModule> = listOf(
     ),
     PlusModule(
         key = "block",
-        group = ModuleGroup.DAY,
+        group = ModuleGroup.FOCUS,
         title = "Bloquear apps",
         icon = Icons.Rounded.Block,
         isActive = { _, prefs -> prefs.blockEnabled },
@@ -299,7 +300,7 @@ internal val plusModules: List<PlusModule> = listOf(
     ),
     PlusModule(
         key = "pause",
-        group = ModuleGroup.DAY,
+        group = ModuleGroup.FOCUS,
         title = "Pausa antes de abrir",
         icon = Icons.Rounded.SelfImprovement,
         isActive = { _, prefs -> prefs.pauseEnabled && prefs.pausePkgs.isNotEmpty() },
@@ -314,7 +315,7 @@ internal val plusModules: List<PlusModule> = listOf(
     ),
     PlusModule(
         key = "limit",
-        group = ModuleGroup.DAY,
+        group = ModuleGroup.FOCUS,
         title = "Tiempo por app",
         icon = Icons.Rounded.HourglassBottom,
         isActive = { _, prefs -> prefs.limitEnabled && prefs.limitPkgs.isNotEmpty() },

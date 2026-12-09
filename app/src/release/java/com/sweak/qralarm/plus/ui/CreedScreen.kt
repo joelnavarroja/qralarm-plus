@@ -160,7 +160,7 @@ internal fun CreedScreen(scope: ModuleScope) {
             }
         }
         item { SettingsGroup(CreedPart.PRINCIPLES.title) { CreedEditor(CreedPart.PRINCIPLES) { refresh++ } } }
-        item { SettingsGroup(CreedPart.WORD.title) { CreedEditor(CreedPart.WORD) { refresh++ } } }
+        item { WordBlock { refresh++; scope.refresh() } }
         item {
             SettingsGroup("${CreedPart.TESTAMENT.title} · $year") {
                 if (years.size > 1) {
@@ -240,6 +240,28 @@ internal fun CreedScreen(scope: ModuleScope) {
                     "queda una versión con su fecha: puedes ver cómo han cambiado tus principios y tus testamentos año a año."
             )
         }
+    }
+}
+
+/** "Palabra dada": the checklist, and the old free text (if any) as notes under it. */
+@Composable
+internal fun WordBlock(onChange: () -> Unit = {}) {
+    val context = LocalContext.current
+    val hasNotes = remember { Creed.current(PlusPrefs(context), CreedPart.WORD).isNotBlank() }
+    Column {
+        Text(
+            CreedPart.WORD.title,
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
+        )
+        Text(
+            "Acciones a las que te has comprometido. Márcalas al cumplirlas.",
+            style = MaterialTheme.typography.bodySmall,
+            color = muted(),
+            modifier = Modifier.padding(start = 4.dp, bottom = 10.dp)
+        )
+        WordSection(onChange)
+        if (hasNotes) SettingsGroup("Notas") { CreedEditor(CreedPart.WORD) }
     }
 }
 
