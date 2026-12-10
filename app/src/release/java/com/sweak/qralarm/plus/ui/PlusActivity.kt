@@ -95,6 +95,7 @@ class PlusActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         UpdateScheduler.ensureScheduled(this)
         com.sweak.qralarm.plus.stats.WeekSummary.schedule(this)
+        com.sweak.qralarm.plus.stats.Rewards.schedule(this)
         if (PlusPrefs(this).restorePending) {
             val app = applicationContext
             kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { com.sweak.qralarm.plus.backup.Backup.afterRestore(app) }

@@ -172,3 +172,65 @@ class SquatDetector(private val onRep: () -> Unit) {
         }
     }
 }
+
+/**
+ * The sound of a MOVE step: it plays until the sensors count a rep, keeps quiet while reps keep
+ * coming, and plays again after [IDLE_MS] without one. The step's own song if it has one from the
+ * phone, otherwise the alarm tone.
+ */
+class MoveNudge(private val context: Context, private val step: RoutineStep) {
+
+    private val local = StepPlayer.isLocal(step.mediaLink)
+    private var tone: android.media.MediaPlayer? = null
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val replay = Runnable { play() }
+    private var stopped = false
+
+    companion object {
+        const val IDLE_MS = 12_000L
+    }
+
+    fun play() {
+        if (stopped) return
+        if (local) {
+            StepPlayer.play(context, step.mediaLink, step.volumePercent)
+            return
+        }
+        if (!step.nudge) return
+        tone?.let { runCatching { if (!it.isPlaying) it.start() }; return }
+        val uri = android.media.RingtoneManager.getActualDefaultRingtoneUri(context, android.media.RingtoneManager.TYPE_ALARM)
+            ?: android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM)
+            ?: android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION)
+            ?: return
+        val mp = android.media.MediaPlayer()
+        val ok = runCatching {
+            mp.setAudioAttributes(
+                android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_ALARM)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            )
+            mp.setDataSource(context.applicationContext, uri)
+            mp.isLooping = true
+            val v = (step.volumePercent / 100f).coerceIn(0.2f, 1f)
+            mp.setVolume(v, v)
+            mp.setOnPreparedListener { if (!stopped) it.start() }
+            mp.prepareAsync()
+        }.isSuccess
+        if (ok) tone = mp else mp.release()
+    }
+
+    /** A rep was counted: quiet now, and again in [IDLE_MS] if no other one comes. */
+    fun onRep() {
+        if (local) StepPlayer.pause() else runCatching { tone?.takeIf { it.isPlaying }?.pause() }
+        handler.removeCallbacks(replay)
+        handler.postDelayed(replay, IDLE_MS)
+    }
+
+    fun stop() {
+        stopped = true
+        handler.removeCallbacks(replay)
+        tone?.let { runCatching { it.stop() }; it.release() }
+        tone = null
+    }
+}

@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.DateRange
+import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Button
@@ -145,6 +146,7 @@ class ReminderActivity : ComponentActivity() {
         const val KIND_BEDTIME = "bedtime"
         const val KIND_WEEK = "week"
         const val KIND_ROUTINE = "routine"
+        const val KIND_KEY_DAY = "keyday"
 
         const val ACTION_FOCUS = "focus"
         const val ACTION_CARRY = "carry"
@@ -223,6 +225,7 @@ private fun Reminder(
                     ReminderActivity.KIND_FOCUS -> Icons.Rounded.Timer
                     ReminderActivity.KIND_BEDTIME -> Icons.Rounded.Bedtime
                     ReminderActivity.KIND_WEEK -> Icons.Rounded.DateRange
+                    ReminderActivity.KIND_KEY_DAY -> Icons.Rounded.EmojiEvents
                     else -> Icons.Rounded.NightsStay
                 },
                 contentDescription = null,

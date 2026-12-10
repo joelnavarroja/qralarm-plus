@@ -459,6 +459,25 @@ class PlusPrefs(context: Context) {
         get() = sp.getString("wake_medals", null)
         set(v) = sp.edit(commit = true) { putString("wake_medals", v) }
 
+    /** Rewards promised for days won (stats/Rewards). */
+    var rewardsJson: String?
+        get() = sp.getString("rewards_json", null)
+        set(v) = sp.edit(commit = true) { putString("rewards_json", v) }
+
+    /** Each settled day: W won, M missed, - nothing counted. */
+    var dayLedgerJson: String?
+        get() = sp.getString("day_ledger", null)
+        set(v) = sp.edit { putString("day_ledger", v) }
+
+    /** Rewards already enjoyed (text, euros, when). */
+    var rewardsHistoryJson: String?
+        get() = sp.getString("rewards_history", null)
+        set(v) = sp.edit(commit = true) { putString("rewards_history", v) }
+
+    var bestRun: Int
+        get() = sp.getInt("best_run", 0)
+        set(v) = sp.edit { putInt("best_run", v) }
+
     // Updates
     var autoUpdate: Boolean
         get() = sp.getBoolean("auto_update", true)

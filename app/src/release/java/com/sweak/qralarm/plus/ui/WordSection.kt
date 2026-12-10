@@ -1,5 +1,8 @@
 package com.sweak.qralarm.plus.ui
 
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,7 +16,6 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -50,6 +52,8 @@ internal fun WordSection(onChange: () -> Unit = {}) {
     var editing by remember { mutableStateOf<WordItem?>(null) }
     fun changed() { version++; onChange() }
 
+    Note("Toca el círculo para marcar que lo has cumplido (también desde «Hoy»). Los diarios se reinician cada día; los semanales, cada lunes.")
+    Spacer(Modifier.padding(top = 8.dp))
     listOf(false to "Cada día", true to "Esta semana").forEach { (weekly, title) ->
         val group = items.filter { it.weekly == weekly }.sortedBy { if (it.minute < 0) Int.MAX_VALUE else it.minute }
         val done = remember(version) { group.count { Word.isDone(prefs, it) } }
@@ -144,9 +148,16 @@ private fun WordDialog(item: WordItem, isNew: Boolean, onDismiss: () -> Unit, on
                     }
                     if (minute >= 0) TextButton(colors = dialogButtonColors(), onClick = { minute = -1 }) { Text("Quitar") }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = !weekly, onClick = { weekly = false }, label = { Text("Diario") })
-                    FilterChip(selected = weekly, onClick = { weekly = true }, label = { Text("Semanal") })
+                Text("Cada cuánto", style = MaterialTheme.typography.labelLarge)
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    listOf(false to "Cada día", true to "Cada semana").forEachIndexed { i, (w, label) ->
+                        SegmentedButton(
+                            selected = weekly == w,
+                            onClick = { weekly = w },
+                            shape = SegmentedButtonDefaults.itemShape(index = i, count = 2),
+                            label = { Text(label) }
+                        )
+                    }
                 }
             }
         },

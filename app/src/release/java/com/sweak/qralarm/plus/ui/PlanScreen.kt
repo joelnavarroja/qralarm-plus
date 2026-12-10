@@ -621,40 +621,44 @@ internal fun TodayCard(scope: ModuleScope) {
     }
 }
 
-/** Today's commitments of "Palabra dada", to tick right here. */
+/** The commitments of "Palabra dada" (today's and this week's), to tick right here. */
 @Composable
 private fun WordLines(scope: ModuleScope) {
     val prefs = scope.prefs
-    val items = remember(scope.version) { com.sweak.qralarm.plus.mind.Word.items(prefs).filter { !it.weekly } }
-    if (items.isEmpty()) return
-    val done = remember(scope.version) { items.count { com.sweak.qralarm.plus.mind.Word.isDone(prefs, it) } }
-    Text(
-        "Tu palabra · $done de ${items.size}",
-        style = MaterialTheme.typography.labelLarge,
-        color = muted(),
-        modifier = Modifier.padding(top = 8.dp)
-    )
-    items.sortedBy { if (it.minute < 0) Int.MAX_VALUE else it.minute }.forEach { item ->
-        val checked = remember(scope.version) { com.sweak.qralarm.plus.mind.Word.isDone(prefs, item) }
-        Row(
-            Modifier.fillMaxWidth().clickable { com.sweak.qralarm.plus.mind.Word.toggle(prefs, item); scope.refresh() },
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Checkbox(checked = checked, onCheckedChange = { com.sweak.qralarm.plus.mind.Word.toggle(prefs, item); scope.refresh() })
-            Text(
-                item.text,
-                style = MaterialTheme.typography.bodyLarge.copy(textDecoration = if (checked) TextDecoration.LineThrough else null),
-                color = if (checked) muted() else LocalContentColor.current,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            if (item.minute >= 0) Text(
-                com.sweak.qralarm.plus.focus.AppBlocker.minuteLabel(item.minute),
-                style = MaterialTheme.typography.bodyMedium,
-                color = muted(),
-                modifier = Modifier.padding(start = 4.dp, end = 12.dp)
-            )
+    val all = remember(scope.version) { com.sweak.qralarm.plus.mind.Word.items(prefs) }
+    if (all.isEmpty()) return
+    listOf(false to "Tu palabra hoy", true to "Tu palabra esta semana").forEach { (weekly, label) ->
+        val items = all.filter { it.weekly == weekly }
+        if (items.isEmpty()) return@forEach
+        val done = remember(scope.version) { items.count { com.sweak.qralarm.plus.mind.Word.isDone(prefs, it) } }
+        Text(
+            "$label · $done de ${items.size}" + if (done == items.size) " ✓" else " · toca para marcar",
+            style = MaterialTheme.typography.labelLarge,
+            color = if (done == items.size) Ok else muted(),
+            modifier = Modifier.padding(top = 8.dp)
+        )
+        items.sortedBy { if (it.minute < 0) Int.MAX_VALUE else it.minute }.forEach { item ->
+            val checked = remember(scope.version) { com.sweak.qralarm.plus.mind.Word.isDone(prefs, item) }
+            Row(
+                Modifier.fillMaxWidth().clickable { com.sweak.qralarm.plus.mind.Word.toggle(prefs, item); scope.refresh() },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Checkbox(checked = checked, onCheckedChange = { com.sweak.qralarm.plus.mind.Word.toggle(prefs, item); scope.refresh() })
+                Text(
+                    item.text,
+                    style = MaterialTheme.typography.bodyLarge.copy(textDecoration = if (checked) TextDecoration.LineThrough else null),
+                    color = if (checked) muted() else LocalContentColor.current,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (item.minute >= 0) Text(
+                    com.sweak.qralarm.plus.focus.AppBlocker.minuteLabel(item.minute),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = muted(),
+                    modifier = Modifier.padding(start = 4.dp, end = 12.dp)
+                )
+            }
         }
     }
 }

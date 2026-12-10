@@ -6,6 +6,7 @@ import com.sweak.qralarm.plus.PlusPrefs
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -146,7 +147,10 @@ internal fun TabbedScreen(title: String, tabs: List<String>, initial: Int, page:
     val tabState = androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(initial) }
     val tab = tabState.intValue
     val row: @Composable () -> Unit = {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             tabs.forEachIndexed { i, label ->
                 androidx.compose.material3.FilterChip(
                     selected = tab == i,

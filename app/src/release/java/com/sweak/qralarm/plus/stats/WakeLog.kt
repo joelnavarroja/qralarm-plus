@@ -15,10 +15,18 @@ data class Morning(
     val wakeChecksFailed: Int = 0,
     val routineDone: Boolean = false,
     /** Why it was not a clean morning, as the user put it. */
-    val reason: String = ""
+    val reason: String = "",
+    /** The last scan after the alarm rang again (back asleep): the real moment you got up. */
+    val upAgainAt: Long = 0
 ) {
-    /** Seconds from the first ring until the code was scanned, or null if it never was. */
-    val secondsToGetUp: Long? get() = if (dismissedAt > 0) ((dismissedAt - ringAt) / 1000L).coerceAtLeast(0) else null
+    /** When you were really up: the first scan, or the last one if it had to ring again. */
+    val upAt: Long get() = if (upAgainAt > dismissedAt) upAgainAt else dismissedAt
+
+    /** It had to ring again after the first scan (a wake-up check or a routine step missed). */
+    val rangAgain: Boolean get() = upAgainAt > 0
+
+    /** Seconds from the first ring until you were really up, or null if the code was never scanned. */
+    val secondsToGetUp: Long? get() = if (dismissedAt > 0) ((upAt - ringAt) / 1000L).coerceAtLeast(0) else null
 
     /** Minutes from the first ring until the code was scanned, or null if it never was. */
     val minutesToGetUp: Long? get() = secondsToGetUp?.div(60)
@@ -76,11 +84,17 @@ object WakeLog {
     }
 
     /**
-     * Only the first dismissal counts as getting up; later ones come from failed wake-up checks.
-     * Returns true for that first one: the moment to celebrate.
+     * The first dismissal is getting up. A later one comes after the alarm rang again (you went
+     * back to sleep): then the time to get up runs until that last scan.
+     * Returns true for the first one: the moment to celebrate.
      */
-    fun onDismiss(prefs: PlusPrefs, now: Long = System.currentTimeMillis()): Boolean =
-        updateCurrent(prefs, now) { if (it.dismissedAt == 0L) it.copy(dismissedAt = now) else it }
+    fun onDismiss(prefs: PlusPrefs, now: Long = System.currentTimeMillis()): Boolean {
+        var first = false
+        updateCurrent(prefs, now) {
+            if (it.dismissedAt == 0L) { first = true; it.copy(dismissedAt = now) } else it.copy(upAgainAt = now)
+        }
+        return first
+    }
 
     fun onWakeCheck(prefs: PlusPrefs, passed: Boolean, now: Long = System.currentTimeMillis()) {
         updateCurrent(prefs, now) {

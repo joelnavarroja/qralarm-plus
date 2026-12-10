@@ -60,7 +60,9 @@ data class RoutineStep(
     val waitMinutes: Int = 0,
     /** MOVE: which exercise, and how many the sensors must count. */
     val exercise: String = Exercise.SQUATS.key,
-    val reps: Int = 10
+    val reps: Int = 10,
+    /** MOVE: sounds until you start moving, goes quiet while you do them, and sounds again if you stop. */
+    val nudge: Boolean = true
 ) {
     val isScan: Boolean get() = mode == StepMode.SCAN && code.isNotBlank()
     val isMove: Boolean get() = mode == StepMode.MOVE && reps > 0

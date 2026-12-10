@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Alarm
+import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.LocalFireDepartment
@@ -107,7 +108,9 @@ private fun WinBadge(win: Win, size: Int = 40) {
 internal fun WinsCard(scope: ModuleScope) {
     val prefs = scope.prefs
     val today = remember(scope.version) { Wins.forDay(prefs, com.sweak.qralarm.plus.plan.DayPlans.dayKey(prefs, 0)) }
-    val streak = remember(scope.version) { Wins.streak(prefs) }
+    val run = remember(scope.version) { com.sweak.qralarm.plus.stats.Rewards.status(prefs) }
+    val streak = run.won
+    val prize = remember(scope.version) { com.sweak.qralarm.plus.stats.Rewards.next(prefs) }
     SettingsGroup {
         Column(
             Modifier
@@ -148,6 +151,35 @@ internal fun WinsCard(scope: ModuleScope) {
                 color = if (today.won) Ok else muted(),
                 modifier = Modifier.padding(top = 12.dp)
             )
+            if (run.keyDay) {
+                Text(
+                    if (run.todayWon) "¡Rescatado! Ayer se escapó y hoy has respondido"
+                    else "Día clave: ayer se escapó, hoy toca ganarlo",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (run.todayWon) Ok else Fire,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
+            if (prize != null) {
+                Row(
+                    Modifier.padding(top = 10.dp).clickable { scope.open("rewards") },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (prize.reward.photo.isNotBlank()) {
+                        RewardPhoto(prize.reward.photo, prize.fraction, Modifier.size(40.dp), rounded = 10)
+                    } else {
+                        Icon(Icons.Rounded.CardGiftcard, contentDescription = null, tint = Gold, modifier = Modifier.size(18.dp))
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "«${prize.reward.text}» · " + if (prize.left == 1) "¡te falta 1!" else "te faltan ${prize.left}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
     }
 }
@@ -168,38 +200,12 @@ private fun letter(day: String): String = try {
 internal fun WinsScreen(scope: ModuleScope) {
     val prefs = scope.prefs
     val week = remember(scope.version) { Wins.lastDays(prefs, 7) }
-    val month = remember(scope.version) { Wins.lastDays(prefs, 60) }
-    val streak = remember(scope.version) { Wins.streak(prefs) }
-    val best = remember(month) {
-        var run = 0
-        var max = 0
-        month.forEach { if (it.won) { run++; max = maxOf(max, run) } else run = 0 }
-        maxOf(max, streak)
-    }
+    val run = remember(scope.version) { com.sweak.qralarm.plus.stats.Rewards.status(prefs) }
     val today = week.last()
     val mornings = remember(scope.version) { WakeLog.load(prefs) }
 
     PlusScreenScaffold("Victorias", scope.back) {
-        item {
-            SettingsGroup {
-                Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.LocalFireDepartment, contentDescription = null, tint = Fire, modifier = Modifier.size(40.dp))
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("$streak", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
-                        Text(
-                            if (streak == 1) "día ganado seguido" else "días ganados seguidos",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = muted()
-                        )
-                    }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text("$best", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Text("tu mejor racha", style = MaterialTheme.typography.bodySmall, color = muted())
-                    }
-                }
-            }
-        }
+        item { RunCard(run) }
 
         item {
             SettingsGroup("Hoy") {

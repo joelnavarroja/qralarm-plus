@@ -162,34 +162,35 @@ internal fun ModuleGrid(
 @Composable
 private fun ModuleTile(icon: ImageVector, title: String, summary: String, active: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Card(
-        modifier = modifier.heightIn(min = 124.dp),
-        shape = RoundedCornerShape(20.dp),
+        modifier = modifier.heightIn(min = 92.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = plusCardColor(), contentColor = LocalContentColor.current)
     ) {
         Column(
             Modifier
                 .fillMaxWidth()
-                .heightIn(min = 124.dp)
+                .heightIn(min = 92.dp)
                 .clickable(onClick = onClick)
-                .padding(14.dp)
+                .padding(12.dp)
         ) {
-            IconBadge(icon, active, size = 36)
-            Spacer(Modifier.weight(1f, fill = false))
-            Text(
-                title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 10.dp)
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconBadge(icon, active, size = 30)
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             Text(
                 summary,
                 style = MaterialTheme.typography.bodySmall,
                 color = if (active) muted() else muted().copy(alpha = 0.55f),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 2.dp)
+                modifier = Modifier.padding(top = 8.dp)
             )
         }
     }

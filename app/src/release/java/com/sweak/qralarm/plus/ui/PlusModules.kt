@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Insights
+import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Shield
@@ -89,8 +90,23 @@ internal class PlusModule(
 
 internal val plusModules: List<PlusModule> = listOf(
     PlusModule(
-        key = "ringing",
+        key = "alarm",
         group = ModuleGroup.WAKE,
+        title = "La alarma",
+        icon = Icons.Rounded.Alarm,
+        isActive = { _, prefs -> GuardService.isRunning() && guardsOn(prefs) > 0 },
+        summary = { _, prefs ->
+            listOfNotNull(
+                prefs.alarmSoundSummary.substringBefore(" · ").ifBlank { null },
+                if (GuardService.isRunning()) "${guardsOn(prefs)}/4 bloqueos" else "protección apagada",
+                if (prefs.wakeCheckMinutes > 0) "comprueba a los ${prefs.wakeCheckMinutes} min" else null
+            ).joinToString(" · ")
+        },
+        screen = { TabbedScreen("La alarma", ALARM_TABS, 0) { t -> alarmPage(it, t) } }
+    ),
+    PlusModule(
+        key = "ringing",
+        group = null,
         title = "Mientras suena",
         icon = Icons.Rounded.Alarm,
         isActive = { _, prefs -> GuardService.isRunning() && guardsOn(prefs) > 0 },
@@ -98,20 +114,20 @@ internal val plusModules: List<PlusModule> = listOf(
             if (!GuardService.isRunning()) "Protección apagada: actívala en «Configuración inicial»"
             else "${guardsOn(prefs)} de 4 bloqueos activos"
         },
-        screen = { RingingScreen(it) }
+        screen = { TabbedScreen("La alarma", ALARM_TABS, 1) { t -> alarmPage(it, t) } }
     ),
     PlusModule(
         key = "sound",
-        group = ModuleGroup.WAKE,
+        group = null,
         title = "Sonido de la alarma",
         icon = Icons.Rounded.MusicNote,
         isActive = { _, _ -> true },
         summary = { _, prefs -> prefs.alarmSoundSummary.ifBlank { "Tono, volumen, vibración y subida gradual" } },
-        screen = { SoundScreen(it) }
+        screen = { TabbedScreen("La alarma", ALARM_TABS, 0) { t -> alarmPage(it, t) } }
     ),
     PlusModule(
         key = "wake_check",
-        group = ModuleGroup.WAKE,
+        group = null,
         title = "¿Sigues despierto?",
         icon = Icons.Rounded.Visibility,
         isActive = { _, prefs -> prefs.wakeCheckMinutes > 0 },
@@ -119,7 +135,7 @@ internal val plusModules: List<PlusModule> = listOf(
             if (prefs.wakeCheckMinutes > 0) "Te lo pregunta ${prefs.wakeCheckMinutes} min después de apagarla"
             else "Desactivado"
         },
-        screen = { WakeCheckScreen(it) }
+        screen = { TabbedScreen("La alarma", ALARM_TABS, 2) { t -> alarmPage(it, t) } }
     ),
     PlusModule(
         key = "morning",
@@ -132,6 +148,15 @@ internal val plusModules: List<PlusModule> = listOf(
                 if (prefs.routineEnabled) " · empieza al apagar la alarma" else " · desactivada"
         },
         screen = { RoutineScreen(it, RoutineKind.MORNING) }
+    ),
+    PlusModule(
+        key = "tips",
+        group = ModuleGroup.WAKE,
+        title = "Trucos para despertar",
+        icon = Icons.Rounded.Lightbulb,
+        isActive = { _, _ -> true },
+        summary = { _, _ -> "Lo que funciona: moverte, luz, agua fría y un premio" },
+        screen = { TipsScreen(it) }
     ),
     PlusModule(
         key = "creed",
@@ -218,7 +243,7 @@ internal val plusModules: List<PlusModule> = listOf(
                 else -> "Dormir ${Bedtime.sleepLabel(prefs.sleepMinutes)} · sin alarma próxima"
             }
         },
-        screen = { BedtimeScreen(it) }
+        screen = { TabbedScreen("Hora de dormir", BED_TABS, 0) { t -> bedPage(it, t) } }
     ),
     PlusModule(
         key = "night",
@@ -234,16 +259,16 @@ internal val plusModules: List<PlusModule> = listOf(
     ),
     PlusModule(
         key = "night_colors",
-        group = ModuleGroup.NIGHT,
+        group = null,
         title = "Colores de noche",
         icon = Icons.Rounded.Brightness4,
         isActive = { _, prefs -> prefs.nightColors },
         summary = { _, prefs -> nightColorsSummary(prefs) },
-        screen = { NightColorsScreen(it) }
+        screen = { TabbedScreen("Hora de dormir", BED_TABS, 1) { t -> bedPage(it, t) } }
     ),
     PlusModule(
         key = "block",
-        group = ModuleGroup.FOCUS,
+        group = null,
         title = "Bloquear apps",
         icon = Icons.Rounded.Block,
         isActive = { _, prefs -> prefs.blockEnabled },
@@ -260,11 +285,26 @@ internal val plusModules: List<PlusModule> = listOf(
                 else -> "Desactivado"
             }
         },
-        screen = { BlockAppsScreen(it) }
+        screen = { TabbedScreen("Control de apps", APPS_TABS, 0) { t -> appsPage(it, t) } }
+    ),
+    PlusModule(
+        key = "settings",
+        group = ModuleGroup.APP,
+        title = "Ajustes de la app",
+        icon = Icons.Rounded.Checklist,
+        isActive = { context, prefs -> pendingSetup(context, prefs) == 0 },
+        summary = { context, prefs ->
+            when (val pending = pendingSetup(context, prefs)) {
+                0 -> "Todo listo"
+                1 -> "Falta 1 paso"
+                else -> "Faltan $pending pasos"
+            } + " · protección, actualizaciones y copia"
+        },
+        screen = { TabbedScreen("Ajustes de la app", SETTINGS_TABS, 0) { t -> settingsPage(it, t) } }
     ),
     PlusModule(
         key = "setup",
-        group = ModuleGroup.APP,
+        group = null,
         title = "Configuración inicial",
         icon = Icons.Rounded.Checklist,
         isActive = { context, prefs -> pendingSetup(context, prefs) == 0 },
@@ -275,11 +315,11 @@ internal val plusModules: List<PlusModule> = listOf(
                 else -> "Faltan $pending pasos"
             }
         },
-        screen = { SetupScreen(it) }
+        screen = { TabbedScreen("Ajustes de la app", SETTINGS_TABS, 0) { t -> settingsPage(it, t) } }
     ),
     PlusModule(
         key = "protect",
-        group = ModuleGroup.APP,
+        group = null,
         title = "Proteger la app",
         icon = Icons.Rounded.Shield,
         isActive = { _, prefs -> prefs.protectApp },
@@ -291,11 +331,11 @@ internal val plusModules: List<PlusModule> = listOf(
                 else -> "Desde ${prefs.protectHoursBefore} h antes de la alarma"
             }
         },
-        screen = { ProtectScreen(it) }
+        screen = { TabbedScreen("Ajustes de la app", SETTINGS_TABS, 1) { t -> settingsPage(it, t) } }
     ),
     PlusModule(
         key = "updates",
-        group = ModuleGroup.APP,
+        group = null,
         title = "Actualizaciones",
         icon = Icons.Rounded.SystemUpdate,
         isActive = { _, prefs -> prefs.autoUpdate },
@@ -303,16 +343,16 @@ internal val plusModules: List<PlusModule> = listOf(
             "Versión ${Updater.installedVersionName(context)} · " +
                 if (prefs.autoUpdate) "automáticas" else "manuales"
         },
-        screen = { UpdatesScreen(it) }
+        screen = { TabbedScreen("Ajustes de la app", SETTINGS_TABS, 2) { t -> settingsPage(it, t) } }
     ),
     PlusModule(
         key = "backup",
-        group = ModuleGroup.APP,
+        group = null,
         title = "Copia de seguridad",
         icon = Icons.Rounded.Backup,
         isActive = { _, prefs -> prefs.lastBackupAt > 0 },
         summary = { _, prefs -> backupSummary(prefs.lastBackupAt) },
-        screen = { BackupScreen(it) }
+        screen = { TabbedScreen("Ajustes de la app", SETTINGS_TABS, 3) { t -> settingsPage(it, t) } }
     ),
     PlusModule(
         key = "apps",
@@ -320,14 +360,16 @@ internal val plusModules: List<PlusModule> = listOf(
         title = "Control de apps",
         icon = Icons.Rounded.HourglassBottom,
         isActive = { _, prefs ->
-            (prefs.pauseEnabled && prefs.pausePkgs.isNotEmpty()) || (prefs.limitEnabled && prefs.limitPkgs.isNotEmpty())
+            prefs.blockEnabled || (prefs.pauseEnabled && prefs.pausePkgs.isNotEmpty()) || (prefs.limitEnabled && prefs.limitPkgs.isNotEmpty())
         },
         summary = { _, prefs ->
             val parts = listOfNotNull(
+                if (prefs.blockEnabled && prefs.isInBlockWindow()) "bloqueo en marcha"
+                else prefs.blockSchedules.count { it.enabled }.takeIf { prefs.blockEnabled && it > 0 }?.let { "$it ${if (it == 1) "bloqueo" else "bloqueos"}" },
                 prefs.pausePkgs.size.takeIf { prefs.pauseEnabled && it > 0 }?.let { "pausa en $it" },
                 prefs.limitPkgs.size.takeIf { prefs.limitEnabled && it > 0 }?.let { "tiempo en $it" }
             )
-            if (parts.isEmpty()) "Una pausa para pensar o un rato con tiempo: tú eliges por app"
+            if (parts.isEmpty()) "Bloqueos, pausa antes de abrir y tiempo por app"
             else parts.joinToString(" · ").replaceFirstChar { it.uppercase() }
         },
         screen = { TabbedScreen("Control de apps", APPS_TABS, 0) { t -> appsPage(it, t) } }
@@ -345,7 +387,7 @@ internal val plusModules: List<PlusModule> = listOf(
                 else -> "${prefs.pausePkgs.size} ${if (prefs.pausePkgs.size == 1) "app" else "apps"} · " + com.sweak.qralarm.plus.focus.PauseGate.todayLabel(prefs)
             }
         },
-        screen = { TabbedScreen("Control de apps", APPS_TABS, 0) { t -> appsPage(it, t) } }
+        screen = { TabbedScreen("Control de apps", APPS_TABS, 1) { t -> appsPage(it, t) } }
     ),
     PlusModule(
         key = "limit",
@@ -361,7 +403,7 @@ internal val plusModules: List<PlusModule> = listOf(
                     com.sweak.qralarm.plus.focus.AppLimit.duration(com.sweak.qralarm.plus.focus.AppLimit.todayTotal(prefs))
             }
         },
-        screen = { TabbedScreen("Control de apps", APPS_TABS, 1) { t -> appsPage(it, t) } }
+        screen = { TabbedScreen("Control de apps", APPS_TABS, 2) { t -> appsPage(it, t) } }
     ),
     PlusModule(
         key = "progress",
@@ -370,7 +412,7 @@ internal val plusModules: List<PlusModule> = listOf(
         icon = Icons.Rounded.EmojiEvents,
         isActive = { _, _ -> true },
         summary = { _, prefs ->
-            "Racha: ${com.sweak.qralarm.plus.stats.Wins.streak(prefs)} · " + com.sweak.qralarm.plus.stats.WeekSummary.headline(prefs)
+            "Racha: ${com.sweak.qralarm.plus.stats.Rewards.status(prefs).won} · " + com.sweak.qralarm.plus.stats.WeekSummary.headline(prefs)
         },
         screen = { TabbedScreen("Progreso", PROGRESS_TABS, 0) { t -> progressPage(it, t) } }
     ),
@@ -389,7 +431,7 @@ internal val plusModules: List<PlusModule> = listOf(
         title = "Victorias",
         icon = Icons.Rounded.Insights,
         isActive = { _, _ -> true },
-        summary = { _, prefs -> "Racha: ${com.sweak.qralarm.plus.stats.Wins.streak(prefs)}" },
+        summary = { _, prefs -> "Racha: ${com.sweak.qralarm.plus.stats.Rewards.status(prefs).won}" },
         screen = { TabbedScreen("Progreso", PROGRESS_TABS, 0) { t -> progressPage(it, t) } }
     ),
     PlusModule(
@@ -403,6 +445,15 @@ internal val plusModules: List<PlusModule> = listOf(
             "Nivel ${level.number} · ${level.points} pts"
         },
         screen = { TabbedScreen("Progreso", PROGRESS_TABS, 2) { t -> progressPage(it, t) } }
+    ),
+    PlusModule(
+        key = "rewards",
+        group = null,
+        title = "Premios",
+        icon = Icons.Rounded.EmojiEvents,
+        isActive = { _, _ -> true },
+        summary = { _, prefs -> "${com.sweak.qralarm.plus.stats.Rewards.load(prefs).count { !it.earned }} en marcha" },
+        screen = { TabbedScreen("Progreso", PROGRESS_TABS, 3) { t -> progressPage(it, t) } }
     )
 )
 
@@ -559,20 +610,49 @@ internal val setupItems: List<SetupItem> = listOf(
 internal fun pendingSetup(context: Context, prefs: PlusPrefs): Int =
     setupItems.count { it.required && it.visible(context) && it.ok(context, prefs) == false }
 
-internal val PROGRESS_TABS = listOf("Victorias", "Semana", "Mañanas")
+internal val PROGRESS_TABS = listOf("Victorias", "Semana", "Mañanas", "Premios")
 
 @Composable
 internal fun progressPage(scope: ModuleScope, tab: Int) = when (tab) {
     1 -> WeekScreen(scope)
     2 -> MorningsScreen(scope)
+    3 -> RewardsScreen(scope)
     else -> WinsScreen(scope)
 }
 
-internal val APPS_TABS = listOf("Pausa", "Con tiempo", "Qué abres")
+internal val APPS_TABS = listOf("Bloqueos", "Pausa", "Con tiempo", "Qué abres")
 
 @Composable
 internal fun appsPage(scope: ModuleScope, tab: Int) = when (tab) {
-    1 -> LimitScreen(scope)
-    2 -> UsageScreen(scope)
-    else -> PauseScreen(scope)
+    1 -> PauseScreen(scope)
+    2 -> LimitScreen(scope)
+    3 -> UsageScreen(scope)
+    else -> BlockAppsScreen(scope)
+}
+
+internal val ALARM_TABS = listOf("Sonido", "Mientras suena", "¿Sigues despierto?")
+
+@Composable
+internal fun alarmPage(scope: ModuleScope, tab: Int) = when (tab) {
+    1 -> RingingScreen(scope)
+    2 -> WakeCheckScreen(scope)
+    else -> SoundScreen(scope)
+}
+
+internal val BED_TABS = listOf("Hora", "Colores de noche")
+
+@Composable
+internal fun bedPage(scope: ModuleScope, tab: Int) = when (tab) {
+    1 -> NightColorsScreen(scope)
+    else -> BedtimeScreen(scope)
+}
+
+internal val SETTINGS_TABS = listOf("Configuración", "Protección", "Actualizaciones", "Copia")
+
+@Composable
+internal fun settingsPage(scope: ModuleScope, tab: Int) = when (tab) {
+    1 -> ProtectScreen(scope)
+    2 -> UpdatesScreen(scope)
+    3 -> BackupScreen(scope)
+    else -> SetupScreen(scope)
 }

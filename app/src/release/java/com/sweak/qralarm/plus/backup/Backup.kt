@@ -31,6 +31,7 @@ object Backup {
     private const val INFO = "despertar.json"
     private const val MOMENTS = "moments/"
     private const val VISION = "vision/"
+    private const val REWARDS = "rewards/"
 
     /**
      * Settings that belong to this phone or to what is happening right now: never copied (a clock
@@ -74,6 +75,8 @@ object Backup {
             upstream.forEach { (name, file) -> zip.add(name, file) }
             photos.forEach { zip.add(MOMENTS + it.name, it) }
             com.sweak.qralarm.plus.mind.VisionBoard.photos(context).forEach { zip.add(VISION + it.name, it) }
+            com.sweak.qralarm.plus.stats.Rewards.photoDir(context).listFiles().orEmpty().filter { it.isFile }
+                .forEach { zip.add(REWARDS + it.name, it) }
         }
         prefs.lastBackupAt = System.currentTimeMillis()
         return info.toInfo()
@@ -121,6 +124,7 @@ object Backup {
             val entry = file.relativeTo(scratch).invariantSeparatorsPath
             when {
                 entry.startsWith(MOMENTS) -> file.copyTo(Moments.photoFile(context, entry.removePrefix(MOMENTS)), overwrite = true)
+                entry.startsWith(REWARDS) -> file.copyTo(File(com.sweak.qralarm.plus.stats.Rewards.photoDir(context), entry.removePrefix(REWARDS).substringAfterLast('/')), overwrite = true)
                 entry.startsWith(VISION) -> file.copyTo(File(File(context.filesDir, "vision").apply { mkdirs() }, entry.removePrefix(VISION).substringAfterLast('/')), overwrite = true)
                 else -> Upstream.storageFile(context, entry)?.let { file.copyTo(it, overwrite = true) }
             }

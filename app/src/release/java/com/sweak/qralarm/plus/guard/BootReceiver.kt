@@ -48,6 +48,7 @@ class BootReceiver : BroadcastReceiver() {
                     Pomodoro.restore(context)
                     DayPlans.reschedule(context)
                     com.sweak.qralarm.plus.stats.WeekSummary.schedule(context)
+                    com.sweak.qralarm.plus.stats.Rewards.schedule(context)
                 }
             } finally {
                 pending.finish()

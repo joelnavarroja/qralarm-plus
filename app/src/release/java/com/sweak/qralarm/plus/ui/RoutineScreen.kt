@@ -370,6 +370,7 @@ private fun StepEditor(
     var code by remember { mutableStateOf(initial.code) }
     var exercise by remember { mutableStateOf(com.sweak.qralarm.plus.routine.Exercise.of(initial.exercise)) }
     var reps by remember { mutableStateOf(initial.reps.coerceAtLeast(1)) }
+    var nudge by remember { mutableStateOf(initial.nudge) }
     val registerCode = rememberLauncherForActivityResult(CodeScanActivity.Contract()) { scanned ->
         if (scanned != null) code = scanned
     }
@@ -518,6 +519,23 @@ private fun StepEditor(
                         TextButton(colors = dialogButtonColors(), enabled = reps < most, onClick = { reps = (reps + stepSize).coerceAtMost(most) }) { Text("+", fontSize = 22.sp) }
                     }
                     Text(exercise.how, style = MaterialTheme.typography.bodySmall, color = muted())
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Suena hasta que empiezas", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                "Se calla mientras detecta que las haces y vuelve a sonar si paras. Usa tu canción del paso o el tono de alarma.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = muted()
+                            )
+                        }
+                        androidx.compose.material3.Switch(
+                            checked = nudge,
+                            // Near the alarm it can be turned on, not off.
+                            enabled = !(lockCode && nudge),
+                            onCheckedChange = { nudge = it },
+                            colors = plusSwitchColors()
+                        )
+                    }
                 }
                 if (mode == StepMode.TIMER || ((mode == StepMode.SCAN || mode == StepMode.MOVE) && kind == RoutineKind.MORNING)) {
                     OutlinedTextField(
@@ -683,6 +701,7 @@ private fun StepEditor(
                             mode = mode,
                             exercise = exercise.key,
                             reps = reps,
+                            nudge = nudge,
                             minutes = if (mode == StepMode.SCAN || mode == StepMode.MOVE) {
                                 minutes.toIntOrNull()?.coerceIn(0, 240) ?: 0
                             } else {

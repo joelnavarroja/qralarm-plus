@@ -1,5 +1,16 @@
 package com.sweak.qralarm.plus.ui
 
+import androidx.compose.material.icons.rounded.RocketLaunch
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.AccessAlarm
+import androidx.compose.material.icons.rounded.WbTwilight
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
+import androidx.compose.material.icons.rounded.Today
+import androidx.compose.material.icons.rounded.Stars
+import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Whatshot
+import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -73,11 +84,13 @@ internal fun MorningsScreen(scope: ModuleScope) {
     val mornings = remember(scope.version) { WakeLog.load(prefs) }
     val medals = remember(scope.version) { WakeGame.medals(prefs, mornings) }
     val scores = remember(mornings) { WakeGame.scores(mornings) }
+    val dayStats = remember(scope.version) { com.sweak.qralarm.plus.stats.Rewards.dayStats(prefs) }
     var asking by remember { mutableStateOf<Morning?>(null) }
     var showing by remember { mutableStateOf<MedalState?>(null) }
 
     PlusScreenScaffold("Tus mañanas", scope.back) {
         item { MorningsSummary(mornings, onClick = null) }
+        item { ImprovementCard(mornings, dayStats, medals) }
         item {
             SettingsGroup("Medallas · ${medals.count { it.tier != null }} de ${medals.size}") {
                 MedalGrid(medals, Modifier.padding(12.dp)) { showing = it }
@@ -326,6 +339,18 @@ internal fun medalIcon(medal: Medal): ImageVector = when (medal) {
     Medal.RECORD -> Icons.Rounded.EmojiEvents
     Medal.FULL -> Icons.Rounded.SelfImprovement
     Medal.WEEKEND -> Icons.Rounded.CalendarMonth
+    Medal.SUPER_FAST -> Icons.Rounded.RocketLaunch
+    Medal.AWAKE -> Icons.Rounded.Visibility
+    Medal.EARLY -> Icons.Rounded.AccessAlarm
+    Medal.DAWN -> Icons.Rounded.WbTwilight
+    Medal.BETTER -> Icons.AutoMirrored.Rounded.TrendingUp
+    Medal.MONDAY -> Icons.Rounded.Today
+    Medal.PERFECT_WEEK -> Icons.Rounded.Stars
+    Medal.IRON_MONTH -> Icons.Rounded.MilitaryTech
+    Medal.DAYS_WON -> Icons.Rounded.Verified
+    Medal.NEVER_TWICE -> Icons.Rounded.Link
+    Medal.PHOENIX -> Icons.Rounded.Whatshot
+    Medal.PRIZE -> Icons.Rounded.CardGiftcard
 }
 
 /** A round medal in its tier's metal; grey and faint until it is won. */
@@ -378,6 +403,7 @@ private fun MorningRow(morning: Morning, points: Int?, record: Boolean, onNote: 
             val parts = buildList {
                 add(morning.secondsToGetUp?.let { "en pie en ${WakeLog.timeLabel(it)}" } ?: "sin escanear")
                 if (record) add("¡récord!")
+                if (morning.rangAgain || morning.wakeChecksFailed > 0) add("volvió a sonar")
                 if (morning.routineDone) add("rutina hecha")
             }
             Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = muted())

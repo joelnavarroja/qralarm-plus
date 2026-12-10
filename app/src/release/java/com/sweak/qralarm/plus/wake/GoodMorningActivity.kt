@@ -121,6 +121,8 @@ private fun GoodMorning(withRoutine: Boolean, onClose: () -> Unit) {
     val levelUp = remember { score != null && WakeGame.level(total - score.points).number < level.number }
     val newMedals = remember { WakeGame.claimNew(prefs, mornings) }
     val run = remember { WakeGame.currentRun(mornings) }
+    val dayRun = remember { runCatching { com.sweak.qralarm.plus.stats.Rewards.status(prefs) }.getOrNull() }
+    val prize = remember { runCatching { com.sweak.qralarm.plus.stats.Rewards.next(prefs) }.getOrNull() }
     val goals = remember { DayPlans.today(prefs).written }
     val word = remember { Word.items(prefs).filter { !it.weekly } }
     val line = remember {
@@ -231,6 +233,31 @@ private fun GoodMorning(withRoutine: Boolean, onClose: () -> Unit) {
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
+            }
+        }
+        if (prize != null) {
+            Column {
+                if (prize.reward.photo.isNotBlank()) {
+                    com.sweak.qralarm.plus.ui.RewardPhoto(
+                        prize.reward.photo, prize.fraction,
+                        Modifier.fillMaxWidth().height(160.dp).padding(bottom = 8.dp)
+                    )
+                }
+                Text("Hacia tu premio", style = MaterialTheme.typography.labelLarge)
+                Text(
+                    "«${prize.reward.text}»: ${prize.won} de ${prize.reward.days} · " +
+                        if (prize.left == 1) "¡te falta 1!" else "te faltan ${prize.left}",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Sun
+                )
+            }
+        }
+        if (dayRun != null && (dayRun.keyDay || dayRun.freshStart)) {
+            val (title, text) = com.sweak.qralarm.plus.ui.runLine(dayRun)
+            Column {
+                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Sun)
+                Text(text, style = MaterialTheme.typography.bodyMedium)
             }
         }
         if (goals.isNotEmpty()) {

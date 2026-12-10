@@ -474,17 +474,24 @@ private fun MoveStep(snapshot: RoutineEngine.Snapshot, step: RoutineStep, now: L
     var available by remember(step.id) { mutableStateOf(true) }
     androidx.compose.runtime.DisposableEffect(step.id) {
         var done = false
+        val nudge = MoveNudge(context, step)
         val counter = MoveCounter(context, exercise) { n ->
             count = n
             view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
+            nudge.onRep()
             if (n >= step.reps && !done) {
                 done = true
+                nudge.stop()
                 RoutineEngine.next(context, scanned = true)
             }
         }
         available = counter.available
         counter.start()
-        onDispose { counter.stop() }
+        if (available) nudge.play()
+        onDispose {
+            counter.stop()
+            nudge.stop()
+        }
     }
     val bounce by androidx.compose.animation.core.animateFloatAsState(
         if (count % 2 == 0) 1f else 1.12f,
@@ -538,7 +545,12 @@ private fun MoveStep(snapshot: RoutineEngine.Snapshot, step: RoutineStep, now: L
                     Text("Hecho", fontSize = 22.sp)
                 }
             } else {
-                Text("Sin ruido: solo una vibración corta por cada una.", style = MaterialTheme.typography.bodySmall)
+                Text(
+                    if (step.nudge || StepPlayer.isLocal(step.mediaLink)) "Suena hasta que empiezas: mientras las haces, silencio y una vibración por cada una."
+                    else "Sin ruido: solo una vibración corta por cada una.",
+                    style = MaterialTheme.typography.bodySmall,
+                    textAlign = TextAlign.Center
+                )
             }
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

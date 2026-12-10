@@ -124,6 +124,10 @@
             android:exported="false" />
 
         <receiver
+            android:name=".plus.stats.KeyDayReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".plus.plan.PlanWidget"
             android:exported="false"
             android:label="Hoy · Despertar">
