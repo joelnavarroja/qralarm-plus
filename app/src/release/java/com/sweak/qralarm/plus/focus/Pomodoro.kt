@@ -146,23 +146,24 @@ object Pomodoro {
                 val end = prefs.focusPhaseEndsAt
                 val minutes = ((end - prefs.focusPhaseStartedAt) / 60_000L).toInt()
                 FocusLog.add(prefs, FocusEntry(FocusLog.dayKey(end), end, minutes, prefs.focusTask, prefs.focusGoalId))
+                prefs.focusPlants = maxOf(prefs.focusPlants, FocusLog.load(prefs).count { it.done } - 1) + 1
                 prefs.focusLastEndAt = end
                 val long = prefs.focusRound >= prefs.focusRoundsBeforeLong
                 val rest = if (long) prefs.longBreakMinutes else prefs.shortBreakMinutes
                 val today = FocusLog.doneOn(FocusLog.load(prefs), FocusLog.dayKey(end)).size
                 val goal = prefs.focusDailyGoal
-                val tally = if (goal > 0) "Llevas $today de $goal hoy." else "Llevas $today hoy."
+                val tally = if (goal > 0) "Tu jardín: $today de $goal flores hoy." else "Llevas $today flores hoy."
                 if (rest > 0) {
                     enter(context, prefs, BREAK, rest)
                     notifyDone(
                         context,
-                        "¡Pomodoro hecho! Descanso de $rest min",
+                        "¡Tu planta ha florecido! Descanso de $rest min",
                         "$tally " + if (long) "Has cerrado el ciclo: sal a caminar o estírate." else "Levántate, bebe agua y mira lejos.",
                         startAgain = false
                     )
                 } else {
                     stop(context, prefs)
-                    notifyDone(context, "¡Pomodoro hecho!", tally, startAgain = true)
+                    notifyDone(context, "¡Tu planta ha florecido!", tally, startAgain = true)
                 }
             }
             BREAK -> {
@@ -178,7 +179,7 @@ object Pomodoro {
                     notifyDone(
                         context,
                         "Descanso terminado",
-                        if (wasLong) "¿Empiezas otro ciclo?" else "¿Otro pomodoro?" + (taskLine(prefs)?.let { " $it" } ?: ""),
+                        if (wasLong) "¿Empiezas otro ciclo?" else "¿Plantamos otra?" + (taskLine(prefs)?.let { " $it" } ?: ""),
                         startAgain = true
                     )
                 }
@@ -264,7 +265,7 @@ object Pomodoro {
         } else {
             if (isLongBreak(prefs)) "Descanso largo" else "Descanso"
         }
-        val text = if (focus) taskLine(prefs) ?: "Foco: el móvil puede esperar." else "Despéjate: luego, otro pomodoro."
+        val text = if (focus) taskLine(prefs) ?: "Tu planta crece: el móvil puede esperar." else "Despéjate: luego, otro pomodoro."
         try {
             channels(context).notify(
                 NOTIFICATION_RUNNING,
@@ -302,7 +303,7 @@ object Pomodoro {
             .setTimeoutAfter(30 * 60_000L)
             .setContentIntent(openIntent(context))
         if (startAgain) {
-            builder.addAction(0, "Empezar otro", startIntent(context, prefs.focusTask, prefs.focusGoalId))
+            builder.addAction(0, "Plantar otra", startIntent(context, prefs.focusTask, prefs.focusGoalId))
         }
         channels(context)
         val screen = ReminderActivity.intent(
@@ -312,8 +313,8 @@ object Pomodoro {
             NOTIFICATION_DONE,
             title,
             text,
-            primary = if (startAgain) ReminderActivity.Answer("Empezar otro pomodoro", ReminderActivity.ACTION_FOCUS) else null,
-            secondary = if (startAgain) null else ReminderActivity.Answer("Ver el pomodoro", ReminderActivity.open("focus")),
+            primary = if (startAgain) ReminderActivity.Answer("Plantar otra", ReminderActivity.ACTION_FOCUS) else null,
+            secondary = if (startAgain) null else ReminderActivity.Answer("Ver mi jardín", ReminderActivity.open("focus")),
             close = if (startAgain) "Ahora no" else "Vale"
         )
         AlarmLike.show(context, NOTIFICATION_DONE, builder, screen, RC_ALERT)

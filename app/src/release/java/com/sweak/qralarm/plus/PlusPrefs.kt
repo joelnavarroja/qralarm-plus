@@ -222,6 +222,10 @@ class PlusPrefs(context: Context) {
     var focusPackages: Set<String>
         get() = sp.getStringSet("focus_pkgs", null) ?: blockSchedules.flatMap { it.packages }.toSet()
         set(v) = sp.edit { putStringSet("focus_pkgs", v) }
+    /** Flowers grown in all time (the log keeps only 60 days); -1 until the first one. */
+    var focusPlants: Int
+        get() = sp.getInt("focus_plants", -1)
+        set(v) = sp.edit { putInt("focus_plants", v) }
     /** Giving up a pomodoro needs the unlock code. */
     var focusStrict: Boolean
         get() = sp.getBoolean("focus_strict", true)

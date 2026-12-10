@@ -25,7 +25,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
@@ -124,39 +123,20 @@ internal fun FocusLine(scope: ModuleScope) {
                 Text("Pomodoro", style = MaterialTheme.typography.titleMedium)
                 val goal = prefs.focusDailyGoal
                 Text(
-                    if (goal > 0) "$today de $goal hoy" else "$today hoy",
+                    if (goal > 0) "Jardín: $today de $goal flores" else "$today flores hoy",
                     style = MaterialTheme.typography.bodySmall,
                     color = muted()
                 )
             }
         }
         if (!Pomodoro.isRunning(prefs)) {
-            FilledTonalButton(onClick = { scope.open("focus") }) {
+            FilledTonalButton(onClick = { Pomodoro.start(scope.context, "", ""); scope.refresh(); scope.open("focus") }) {
                 Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(4.dp))
                 Text("${prefs.focusMinutes} min")
             }
         } else {
             TextButton(colors = dialogButtonColors(), onClick = { scope.open("focus") }) { Text("Ver") }
-        }
-    }
-}
-
-/** The ring: how much of the phase is left. */
-@Composable
-private fun FocusDial(progress: Float, color: Color, time: String, label: String) {
-    val track = LocalContentColor.current.copy(alpha = 0.12f)
-    Box(Modifier.size(240.dp), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize().padding(8.dp)) {
-            val stroke = 14.dp.toPx()
-            val inset = stroke / 2
-            val arcSize = Size(size.width - stroke, size.height - stroke)
-            drawArc(track, -90f, 360f, false, Offset(inset, inset), arcSize, style = Stroke(stroke))
-            drawArc(color, -90f, 360f * progress.coerceIn(0f, 1f), false, Offset(inset, inset), arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
-        }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(time, fontSize = 56.sp, fontWeight = FontWeight.Light)
-            Text(label, style = MaterialTheme.typography.titleSmall, color = muted())
         }
     }
 }
@@ -174,12 +154,14 @@ internal fun FocusScreen(scope: ModuleScope) {
     val log = remember(scope.version) { FocusLog.load(prefs) }
     val todayKey = remember(scope.version) { DayPlans.dayKey(prefs) }
     val todayGoals = remember(scope.version) { DayPlans.today(prefs).written.filter { !it.done } }
+    val grownToday = remember(scope.version) { FocusLog.doneOn(log, todayKey).size }
 
     var task by remember { mutableStateOf("") }
     var goalId by remember { mutableStateOf("") }
     var confirmAbandon by remember { mutableStateOf(false) }
     var pickingApps by remember { mutableStateOf(false) }
     var addingApps by remember { mutableStateOf(false) }
+    var showSettings by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val scanToAbandon = rememberLauncherForActivityResult(CodeScanActivity.Contract()) { code ->
         if (code != null) {
             Pomodoro.abandon(context)
@@ -196,35 +178,29 @@ internal fun FocusScreen(scope: ModuleScope) {
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     val remaining = Pomodoro.remainingMs(prefs, now)
-                    when (phase) {
-                        Pomodoro.FOCUS -> FocusDial(
-                            progress = remaining.toFloat() / Pomodoro.phaseLengthMs(prefs),
-                            color = accent,
-                            time = clock(remaining),
-                            label = "Pomodoro ${prefs.focusRound} de ${prefs.focusRoundsBeforeLong}"
-                        )
-                        Pomodoro.BREAK -> FocusDial(
-                            progress = remaining.toFloat() / Pomodoro.phaseLengthMs(prefs),
-                            color = BreakColor,
-                            time = clock(remaining),
-                            label = if (Pomodoro.isLongBreak(prefs)) "Descanso largo" else "Descanso"
-                        )
-                        else -> FocusDial(1f, LocalContentColor.current.copy(alpha = 0.3f), "${prefs.focusMinutes}:00", "Listo")
-                    }
-                    Spacer(Modifier.height(12.dp))
+                    val grown = 1f - remaining.toFloat() / Pomodoro.phaseLengthMs(prefs)
                     when (phase) {
                         Pomodoro.FOCUS -> {
+                            FocusPlant(grown, Modifier.size(230.dp), variant = grownToday, alive = true)
+                            Text(clock(remaining), fontSize = 56.sp, fontWeight = FontWeight.Light)
+                            Text(
+                                "Tu planta crece · ${(grown * 100).toInt()} % · pomodoro ${prefs.focusRound} de ${prefs.focusRoundsBeforeLong}",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = muted(),
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(Modifier.height(12.dp))
                             Text(
                                 prefs.focusTask.ifBlank { "Una sola cosa, sin el móvil." },
                                 style = MaterialTheme.typography.titleMedium,
                                 textAlign = TextAlign.Center
                             )
                             val blocked = when (prefs.focusBlockMode) {
-                                Pomodoro.BLOCK_ALL -> "Todo el móvil bloqueado hasta el descanso."
+                                Pomodoro.BLOCK_ALL -> "Todo el móvil bloqueado hasta que florezca."
                                 Pomodoro.BLOCK_APPS -> when (val n = prefs.focusPackages.size) {
                                     0 -> null
-                                    1 -> "1 app bloqueada hasta el descanso."
-                                    else -> "$n apps bloqueadas hasta el descanso."
+                                    1 -> "1 app bloqueada hasta que florezca."
+                                    else -> "$n apps bloqueadas hasta que florezca."
                                 }
                                 else -> null
                             }
@@ -236,20 +212,24 @@ internal fun FocusScreen(scope: ModuleScope) {
                                     Text("+ Bloquear otra app")
                                 }
                             }
-                            Spacer(Modifier.height(16.dp))
-                            OutlinedButton(
-                                onClick = { confirmAbandon = true },
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = LocalContentColor.current),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text("Abandonar")
+                            Spacer(Modifier.height(8.dp))
+                            TextButton(onClick = { confirmAbandon = true }) {
+                                Text("Necesito parar", style = MaterialTheme.typography.bodySmall, color = muted())
                             }
                         }
                         Pomodoro.BREAK -> {
+                            FocusPlant(1f, Modifier.size(200.dp), variant = (grownToday - 1).coerceAtLeast(0), alive = true)
+                            Text("¡Ha florecido!", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                            Text(
+                                (if (Pomodoro.isLongBreak(prefs)) "Descanso largo" else "Descanso") + " · " + clock(remaining),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = BreakColor
+                            )
+                            Spacer(Modifier.height(6.dp))
                             Text(
                                 if (Pomodoro.isLongBreak(prefs)) "Ciclo completo. Sal a caminar o estírate."
                                 else "Levántate, bebe agua y mira lejos.",
-                                style = MaterialTheme.typography.titleMedium,
+                                style = MaterialTheme.typography.bodyLarge,
                                 textAlign = TextAlign.Center
                             )
                             Spacer(Modifier.height(16.dp))
@@ -257,12 +237,26 @@ internal fun FocusScreen(scope: ModuleScope) {
                                 onClick = { Pomodoro.start(context, prefs.focusTask, prefs.focusGoalId); scope.refresh() },
                                 colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = onAccent),
                                 modifier = Modifier.fillMaxWidth().height(52.dp)
-                            ) { Text("Empezar el siguiente ya", style = MaterialTheme.typography.titleMedium) }
+                            ) { Text("Plantar la siguiente ya", style = MaterialTheme.typography.titleMedium) }
                             TextButton(colors = dialogButtonColors(), onClick = { Pomodoro.endBreak(context); scope.refresh() }) {
                                 Text("Terminar por ahora")
                             }
                         }
                         else -> {
+                            FocusPlant(0f, Modifier.size(170.dp), variant = grownToday)
+                            Text(
+                                if (grownToday == 0) "Planta tu primera semilla de hoy" else "Planta la semilla nº ${grownToday + 1}",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center
+                            )
+                            Text(
+                                "Crece mientras te concentras ${prefs.focusMinutes} min y florece al acabar.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = muted(),
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(Modifier.height(14.dp))
                             OutlinedTextField(
                                 value = task,
                                 onValueChange = { task = it.replace('\n', ' ').take(90); goalId = "" },
@@ -271,22 +265,30 @@ internal fun FocusScreen(scope: ModuleScope) {
                                 modifier = Modifier.fillMaxWidth()
                             )
                             if (todayGoals.isNotEmpty()) {
-                                FlowRow(
-                                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    todayGoals.forEach { goal ->
-                                        FilterChip(
-                                            selected = goalId == goal.id,
-                                            onClick = {
-                                                if (goalId == goal.id) {
-                                                    goalId = ""; task = ""
-                                                } else {
-                                                    goalId = goal.id; task = goal.text
-                                                }
-                                            },
-                                            label = { Text(goal.text, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                                        )
+                                Text(
+                                    "O uno de tus objetivos de hoy:",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = muted(),
+                                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp)
+                                )
+                                todayGoals.forEach { goal ->
+                                    val picked = goalId == goal.id
+                                    Row(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = 6.dp)
+                                            .background(
+                                                if (picked) accent.copy(alpha = 0.22f) else LocalContentColor.current.copy(alpha = 0.06f),
+                                                RoundedCornerShape(12.dp)
+                                            )
+                                            .clickable {
+                                                if (picked) { goalId = ""; task = "" } else { goalId = goal.id; task = goal.text }
+                                            }
+                                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(if (picked) "✓" else "•", color = if (picked) accent else muted(), modifier = Modifier.width(20.dp))
+                                        Text(goal.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
                             }
@@ -298,7 +300,7 @@ internal fun FocusScreen(scope: ModuleScope) {
                             ) {
                                 Icon(Icons.Rounded.PlayArrow, contentDescription = null)
                                 Spacer(Modifier.width(8.dp))
-                                Text("Empezar · ${prefs.focusMinutes} min", style = MaterialTheme.typography.titleMedium)
+                                Text("Plantar · ${prefs.focusMinutes} min", style = MaterialTheme.typography.titleMedium)
                             }
                         }
                     }
@@ -306,9 +308,27 @@ internal fun FocusScreen(scope: ModuleScope) {
             }
         }
 
-        item { FocusStats(prefs, log, todayKey) }
+        item { FocusGarden(prefs, log, todayKey) }
 
         item {
+            SettingsGroup {
+                Row(
+                    Modifier.fillMaxWidth().clickable { showSettings = !showSettings }.padding(horizontal = 20.dp, vertical = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Ajustes del pomodoro", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "${prefs.focusMinutes} min · descanso ${prefs.shortBreakMinutes}/${prefs.longBreakMinutes} · meta ${prefs.focusDailyGoal} al día",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = muted()
+                        )
+                    }
+                    Text(if (showSettings) "▴" else "▾", style = MaterialTheme.typography.titleLarge, color = muted())
+                }
+            }
+        }
+        if (showSettings) item {
             SettingsGroup("Tiempos") {
                 StepperSetting(
                     title = "Pomodoro",
@@ -371,7 +391,7 @@ internal fun FocusScreen(scope: ModuleScope) {
             }
         }
 
-        item {
+        if (showSettings) item {
             SettingsGroup("Durante el pomodoro") {
                 ChoiceSetting(
                     title = "Bloquear",
@@ -401,19 +421,19 @@ internal fun FocusScreen(scope: ModuleScope) {
                 }
                 RowDivider()
                 SwitchSetting(
-                    title = "Sin rendirse",
+                    title = "Que no se pueda parar fácil",
                     checked = prefs.focusStrict,
                     enabled = editable,
                     description = if (prefs.unlockCode.isBlank()) {
-                        "Para abandonar un pomodoro hará falta el código de desbloqueo. Regístralo en «Bloquear apps»."
+                        "Para parar un pomodoro hará falta el código de desbloqueo. Regístralo en «Bloquear apps»."
                     } else {
-                        "Para abandonar un pomodoro tendrás que escanear tu código de desbloqueo."
+                        "Para parar un pomodoro tendrás que escanear tu código de desbloqueo."
                     }
                 ) { prefs.focusStrict = it; scope.refresh() }
             }
         }
 
-        item {
+        if (showSettings) item {
             Note(
                 "Mientras dura un pomodoro, los ajustes de Despertar se bloquean y la hora cambiada a mano no lo acorta. " +
                     "Las apps bloqueadas se pueden abrir un rato escaneando el código, como en los bloqueos por horario."
@@ -423,28 +443,33 @@ internal fun FocusScreen(scope: ModuleScope) {
 
     if (confirmAbandon) {
         val left = (Pomodoro.remainingMs(prefs) + 59_999) / 60_000
+        val grown = 1f - Pomodoro.remainingMs(prefs).toFloat() / Pomodoro.phaseLengthMs(prefs)
         AlertDialog(
             onDismissRequest = { confirmAbandon = false },
-            title = { Text("¿Abandonar el pomodoro?") },
+            icon = { FocusPlant(grown, Modifier.size(96.dp), variant = grownToday, alive = true) },
+            title = { Text("Tu planta va por el ${(grown * 100).toInt()} %", textAlign = TextAlign.Center) },
             text = {
                 Text(
-                    "Quedan $left min. Contará como abandonado y el ciclo vuelve a empezar." +
-                        if (strictWithCode) " Para abandonarlo, escanea tu código de desbloqueo." else ""
+                    "Solo quedan $left min para que florezca. Si paras ahora se quedará seca en tu jardín y el ciclo empieza de nuevo." +
+                        if (strictWithCode) " Para parar, escanea tu código de desbloqueo." else ""
                 )
             },
             confirmButton = {
-                TextButton(colors = dialogButtonColors(), onClick = {
+                Button(
+                    onClick = { confirmAbandon = false },
+                    colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = onAccent)
+                ) { Text("Seguir creciendo") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
                     confirmAbandon = false
                     if (strictWithCode) {
-                        scanToAbandon.launch(prefs.unlockCode to "Escanea tu código para abandonar el pomodoro")
+                        scanToAbandon.launch(prefs.unlockCode to "Escanea tu código para parar el pomodoro")
                     } else {
                         Pomodoro.abandon(context)
                         scope.refresh()
                     }
-                }) { Text(if (strictWithCode) "Escanear código" else "Abandonar") }
-            },
-            dismissButton = {
-                TextButton(colors = dialogButtonColors(), onClick = { confirmAbandon = false }) { Text("Seguir") }
+                }) { Text(if (strictWithCode) "Escanear y parar" else "Parar igualmente", color = muted()) }
             }
         )
     }
@@ -473,36 +498,59 @@ internal fun FocusScreen(scope: ModuleScope) {
     }
 }
 
-/** Today against the goal, the streak, and the last seven days. */
+/** Today's garden: a flower for each pomodoro, a dry one for each stopped, empty pots up to the goal. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun FocusStats(prefs: PlusPrefs, log: List<com.sweak.qralarm.plus.stats.FocusEntry>, todayKey: String) {
-    val today = FocusLog.doneOn(log, todayKey)
-    val given = log.count { it.day == todayKey && !it.done }
+private fun FocusGarden(prefs: PlusPrefs, log: List<com.sweak.qralarm.plus.stats.FocusEntry>, todayKey: String) {
+    val todays = log.filter { it.day == todayKey }.sortedBy { it.at }
+    val grown = todays.count { it.done }
     val goal = prefs.focusDailyGoal
     val now = prefs.trustedNow()
     val days = FocusLog.lastDays(log, now)
     val streak = FocusLog.goalStreak(log, goal, now)
-    SettingsGroup("Tu foco") {
+    val total = prefs.focusPlants.takeIf { it >= 0 } ?: log.count { it.done }
+    SettingsGroup("Tu jardín de hoy") {
         Column(Modifier.padding(20.dp)) {
             Row(verticalAlignment = Alignment.Bottom) {
-                Text("${today.size}", fontSize = 40.sp, fontWeight = FontWeight.Bold)
+                Text("$grown", fontSize = 40.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    " de $goal hoy · ${today.sumOf { it.minutes }} min",
+                    " de $goal flores · ${todays.filter { it.done }.sumOf { it.minutes }} min de foco",
                     style = MaterialTheme.typography.titleMedium,
                     color = muted(),
                     modifier = Modifier.padding(bottom = 6.dp)
                 )
             }
-            LinearProgressIndicator(
-                progress = { if (goal > 0) (today.size.toFloat() / goal).coerceAtMost(1f) else 0f },
-                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
+            Text(
+                when {
+                    grown >= goal -> "¡Jardín completo! Hoy has cumplido."
+                    goal - grown == 1 -> "Te falta 1 flor para completar el jardín."
+                    else -> "Te faltan ${goal - grown} flores para completar el jardín."
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (grown >= goal) Ok else LocalContentColor.current
             )
+            Spacer(Modifier.height(12.dp))
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                var flower = 0
+                todays.forEach { entry ->
+                    if (entry.done) {
+                        FocusPlant(1f, Modifier.size(54.dp), variant = flower++)
+                    } else {
+                        FocusPlant((entry.minutes / prefs.focusMinutes.toFloat()).coerceIn(0.3f, 0.85f), Modifier.size(54.dp), dry = true)
+                    }
+                }
+                repeat((goal - grown).coerceAtLeast(0)) { FocusPlant(0f, Modifier.size(54.dp), empty = true) }
+            }
             val extra = listOfNotNull(
-                if (streak > 0) "Racha: $streak ${if (streak == 1) "día" else "días"} cumpliendo la meta" else null,
-                if (given > 0) "$given abandonado${if (given == 1) "" else "s"} hoy" else null
+                if (streak > 0) "Racha: $streak ${if (streak == 1) "día" else "días"} con el jardín completo" else null,
+                if (total > 0) "$total ${if (total == 1) "flor" else "flores"} en total" else null
             )
-            if (extra.isNotEmpty()) Text(extra.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = muted())
+            if (extra.isNotEmpty()) {
+                Text(extra.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = muted(), modifier = Modifier.padding(top = 12.dp))
+            }
             Spacer(Modifier.height(16.dp))
+            Text("Últimos 7 días", style = MaterialTheme.typography.labelLarge, color = muted())
+            Spacer(Modifier.height(6.dp))
             val max = maxOf(goal, days.maxOfOrNull { it.second } ?: 0, 1)
             Row(Modifier.fillMaxWidth().height(96.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
                 days.forEach { (day, count) ->
