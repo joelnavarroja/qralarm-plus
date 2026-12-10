@@ -214,6 +214,18 @@ object Upstream {
     /** How long QRAlarm mutes the alarm after "Stop" so the code can be scanned, in seconds. */
     val temporaryMuteSeconds: List<Int> get() = AVAILABLE_TEMPORARY_MUTE_DURATIONS_IN_SECONDS.sorted()
 
+    /**
+     * Stops the ringing alarm's sound (and QRAlarm's own vibration) for [seconds], then it rings
+     * again. QRAlarm grants this once per ringing; later requests are ignored.
+     */
+    fun muteRingingFor(context: Context, seconds: Int) {
+        context.sendBroadcast(
+            Intent(com.sweak.qralarm.alarm.ACTION_TEMPORARY_ALARM_MUTE)
+                .setPackage(context.packageName)
+                .putExtra(com.sweak.qralarm.alarm.EXTRA_TEMPORARY_MUTE_DURATION_SECONDS, seconds)
+        )
+    }
+
     /** What to play to preview [ringtone]: QRAlarm's own sound file, the phone's alarm or the user's file. */
     fun ringtoneUri(context: Context, ringtone: Alarm.Ringtone, customUri: String?): Uri? {
         fun raw(id: Int) = Uri.parse("android.resource://${context.packageName}/$id")

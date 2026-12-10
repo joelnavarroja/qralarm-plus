@@ -45,6 +45,10 @@ object RoutineEngine {
     const val ACTION_STEP_END = "com.sweak.qralarm.plus.ROUTINE_STEP_END"
     const val ACTION_NEXT = "com.sweak.qralarm.plus.ROUTINE_NEXT"
     const val ACTION_STOP = "com.sweak.qralarm.plus.ROUTINE_STOP"
+    const val ACTION_PAUSE = "com.sweak.qralarm.plus.ROUTINE_PAUSE"
+    const val ACTION_RESUME = "com.sweak.qralarm.plus.ROUTINE_RESUME"
+    /** With a code still to scan (a real alarm behind), a pause ends on its own after this. */
+    const val LOCKED_PAUSE_MINUTES = 20
     const val EXTRA_STEP = "step"
 
     private const val CHANNEL_ID = "despertar_routine"
@@ -70,8 +74,17 @@ object RoutineEngine {
         val endsAt: Long,
         val canStop: Boolean,
         /** The step waits for its time (night routine) until then; 0 = it is on now. */
-        val waitUntil: Long = 0
-    )
+        val waitUntil: Long = 0,
+        /** Paused since then; 0 = going. */
+        val pausedAt: Long = 0,
+        /** Time the paused step's timer still has, in ms. */
+        val pausedLeft: Long = 0,
+        val canPause: Boolean = false,
+        /** A pause that ends on its own then (a code is still to scan); 0 = until "Seguir". */
+        val pauseEndsAt: Long = 0
+    ) {
+        val paused: Boolean get() = pausedAt > 0
+    }
 
     private const val RESUME_WINDOW_MS = 3 * 3_600_000L
 
@@ -118,8 +131,67 @@ object RoutineEngine {
             step = steps.getOrNull(index),
             endsAt = prefs.routineStepEndsAt,
             canStop = !prefs.isRoutineLockActive(),
-            waitUntil = prefs.routineWaitUntil
+            waitUntil = prefs.routineWaitUntil,
+            pausedAt = prefs.routinePausedAt,
+            pausedLeft = prefs.routinePausedLeft,
+            canPause = canPause(prefs, steps.getOrNull(index)),
+            pauseEndsAt = if (prefs.routinePausedAt > 0) prefs.routineStepEndsAt else 0
         )
+    }
+
+    /** Any step can be paused except a code with a deadline: that one is what gets you up. */
+    private fun canPause(prefs: PlusPrefs, step: RoutineStep?): Boolean =
+        prefs.routineActive && prefs.routineWaitUntil <= 0 && step != null &&
+            !(step.isProof && kind(prefs) == RoutineKind.MORNING && step.minutes > 0 && prefs.routineAlarmId >= 0)
+
+    /** Pauses the routine: the step timer stops where it is, and so does the music. */
+    fun pause(context: Context): Boolean {
+        val prefs = PlusPrefs(context)
+        if (prefs.routinePausedAt > 0) return true
+        val steps = steps(prefs)
+        val index = prefs.routineStepIndex
+        val step = steps.getOrNull(index)
+        if (!canPause(prefs, step) || step == null) return false
+        val now = System.currentTimeMillis()
+        handler.removeCallbacksAndMessages(null)
+        prefs.lastUserActionAt = now
+        prefs.routinePausedLeft = (prefs.routineStepEndsAt - now).coerceAtLeast(0).takeIf { prefs.routineStepEndsAt > 0 } ?: 0
+        prefs.routinePausedAt = now
+        prefs.routineTouchedAt = now
+        // Still a code to scan after this (a real alarm behind): the pause has a limit.
+        val limit = if (prefs.routineLocked) now + LOCKED_PAUSE_MINUTES * 60_000L else 0L
+        prefs.routineStepEndsAt = limit
+        if (limit > 0) scheduleStepEnd(context, index, limit) else cancelStepEnd(context)
+        pauseMedia(context, step)
+        showPaused(context, step, index, steps.size, limit, canStop = !prefs.isRoutineLockActive())
+        _version.value = System.nanoTime()
+        return true
+    }
+
+    /** Carries on where the pause left it: the same time left, the music where it was. */
+    fun resume(context: Context) {
+        val prefs = PlusPrefs(context)
+        if (!prefs.routineActive || prefs.routinePausedAt <= 0) return
+        val steps = steps(prefs)
+        val index = prefs.routineStepIndex
+        val step = steps.getOrNull(index) ?: return
+        val now = System.currentTimeMillis()
+        val left = prefs.routinePausedLeft
+        prefs.routinePausedAt = 0
+        prefs.routinePausedLeft = 0
+        prefs.routineTouchedAt = now
+        prefs.lastUserActionAt = now
+        val endsAt = if (left > 0) now + left else 0L
+        prefs.routineStepEndsAt = endsAt
+        if (endsAt > 0) scheduleStepEnd(context, index, endsAt) else cancelStepEnd(context)
+        showNotification(context, step, index, steps.size, endsAt, canStop = !prefs.isRoutineLockActive())
+        resumeMedia(context, step, endsAt)
+        _version.value = System.nanoTime()
+    }
+
+    private fun clearPause(prefs: PlusPrefs) {
+        if (prefs.routinePausedAt > 0) prefs.routinePausedAt = 0
+        if (prefs.routinePausedLeft > 0) prefs.routinePausedLeft = 0
     }
 
     /** A timed step (the meditation, say) runs [minutes] from now instead: "exprés 5" or "10". */
@@ -130,6 +202,12 @@ object RoutineEngine {
         val index = prefs.routineStepIndex
         val step = steps.getOrNull(index) ?: return
         if (step.mode != StepMode.TIMER || minutes <= 0) return
+        if (prefs.routinePausedAt > 0) {
+            // Paused: the new length counts when it carries on.
+            prefs.routinePausedLeft = minutes * 60_000L
+            _version.value = System.nanoTime()
+            return
+        }
         val endsAt = System.currentTimeMillis() + minutes * 60_000L
         prefs.routineStepEndsAt = endsAt
         scheduleStepEnd(context, index, endsAt)
@@ -179,9 +257,10 @@ object RoutineEngine {
             return
         }
         handler.removeCallbacksAndMessages(null)
-        if (current?.mediaLink?.isNotBlank() == true) sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PAUSE)
+        current?.let { pauseMedia(context, it) }
         cancelStepEnd(context)
         prefs.routineStepEndsAt = 0
+        clearPause(prefs)
         context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
         _version.value = System.nanoTime()
     }
@@ -201,7 +280,7 @@ object RoutineEngine {
             return
         }
         val current = steps(prefs).getOrNull(index)
-        if (current?.isScan == true && !scanned) {
+        if (current?.isProof == true && !scanned) {
             openScreen(context)
             return
         }
@@ -214,13 +293,20 @@ object RoutineEngine {
     fun onStepEnd(context: Context) {
         val prefs = PlusPrefs(context)
         if (!prefs.routineActive) return
+        if (prefs.routinePausedAt > 0) {
+            // A pause with a code still to scan has run out: it carries on, like an alarm.
+            resume(context)
+            vibrate(context)
+            openScreen(context)
+            return
+        }
         if (prefs.routineWaitUntil > 0) {
             // Its time has come.
             goTo(context, prefs.routineStepIndex, previous = null, now = true, alert = kind(prefs) == RoutineKind.NIGHT)
             return
         }
         val current = steps(prefs).getOrNull(prefs.routineStepIndex)
-        if (current?.isScan != true) {
+        if (current?.isProof != true) {
             next(context, byUser = false)
             return
         }
@@ -271,9 +357,12 @@ object RoutineEngine {
             finish(context, previous, completed = true)
             return
         }
-        if (previous?.mediaLink?.isNotBlank() == true) sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PAUSE)
-
+        clearPause(prefs)
         val step = steps[index]
+        // The previous step's music stops, unless this step goes on with the very same one.
+        if (previous != null && previous.mediaLink.isNotBlank() && previous.mediaLink.trim() != step.mediaLink.trim()) {
+            stopMedia(context, previous)
+        }
         prefs.routineTouchedAt = System.currentTimeMillis()
         val due = if (now) 0L else dueAt(step, kind, System.currentTimeMillis())
         if (due > 0) {
@@ -282,7 +371,7 @@ object RoutineEngine {
             prefs.routineStepEndsAt = due
             prefs.routineWaitUntil = due
             prefs.routineLocked = kind == RoutineKind.MORNING && prefs.routineAlarmId >= 0 &&
-                steps.drop(index).any { it.isScan && it.minutes > 0 }
+                steps.drop(index).any { it.isProof && it.minutes > 0 }
             scheduleStepEnd(context, index, due)
             showWaiting(context, step, due)
             _version.value = System.nanoTime()
@@ -291,7 +380,7 @@ object RoutineEngine {
             return
         }
         prefs.routineWaitUntil = 0
-        val hasDeadline = step.isScan && kind == RoutineKind.MORNING && step.minutes > 0
+        val hasDeadline = step.isProof && kind == RoutineKind.MORNING && step.minutes > 0
         val endsAt = if ((step.mode == StepMode.TIMER || hasDeadline) && step.minutes > 0) {
             System.currentTimeMillis() + step.minutes * 60_000L
         } else 0L
@@ -300,7 +389,7 @@ object RoutineEngine {
         prefs.routineStepEndsAt = endsAt
         // Locked only when a missed code can make a real alarm ring again (not on "Probar").
         prefs.routineLocked = kind == RoutineKind.MORNING && prefs.routineAlarmId >= 0 &&
-            steps.drop(index).any { it.isScan && it.minutes > 0 }
+            steps.drop(index).any { it.isProof && it.minutes > 0 }
         if (endsAt > 0) scheduleStepEnd(context, index, endsAt) else cancelStepEnd(context)
 
         showNotification(context, step, index, steps.size, endsAt, canStop = !prefs.isRoutineLockActive())
@@ -382,8 +471,10 @@ object RoutineEngine {
         val prefs = PlusPrefs(context)
         val kind = kind(prefs)
         handler.removeCallbacksAndMessages(null)
-        if (previous?.mediaLink?.isNotBlank() == true) sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PAUSE)
+        previous?.let { stopMedia(context, it) }
+        StepPlayer.stop()
         cancelStepEnd(context)
+        clearPause(prefs)
         prefs.routineActive = false
         prefs.routineLocked = false
         prefs.routineStepEndsAt = 0
@@ -430,6 +521,10 @@ object RoutineEngine {
             com.sweak.qralarm.plus.mind.PracticeActivity.launch(context, guide, step.minutes.takeIf { step.mode == StepMode.TIMER && it > 0 })
             return
         }
+        if (StepPlayer.isLocal(step.mediaLink)) {
+            StepPlayer.play(context, step.mediaLink, step.volumePercent)
+            return
+        }
         val audioManager = context.getSystemService(AudioManager::class.java)
         val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
         val volume = (max * step.volumePercent / 100).coerceIn(1, max)
@@ -469,6 +564,37 @@ object RoutineEngine {
         }
         handler.postDelayed(press, 2_500)
         handler.postDelayed({ openScreen(context) }, 14_000)
+    }
+
+    /** The step's music pauses (a song from the phone, or Spotify via the pause key). */
+    private fun pauseMedia(context: Context, step: RoutineStep) {
+        when {
+            step.mediaLink.isBlank() || com.sweak.qralarm.plus.mind.Guide.isGuide(step.mediaLink) -> Unit
+            StepPlayer.isLocal(step.mediaLink) -> StepPlayer.pause()
+            else -> sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PAUSE)
+        }
+    }
+
+    private fun resumeMedia(context: Context, step: RoutineStep, endsAt: Long) {
+        val guide = com.sweak.qralarm.plus.mind.Guide.of(step.mediaLink)
+        when {
+            step.mediaLink.isBlank() -> openScreen(context)
+            guide != null -> {
+                // The guide starts again for the time that is left.
+                val minutes = if (endsAt > 0) ((endsAt - System.currentTimeMillis() + 59_999) / 60_000L).toInt() else null
+                com.sweak.qralarm.plus.mind.PracticeActivity.launch(context, guide, minutes)
+            }
+            StepPlayer.isLocal(step.mediaLink) -> StepPlayer.play(context, step.mediaLink, step.volumePercent)
+            else -> sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PLAY)
+        }
+    }
+
+    private fun stopMedia(context: Context, step: RoutineStep) {
+        when {
+            step.mediaLink.isBlank() || com.sweak.qralarm.plus.mind.Guide.isGuide(step.mediaLink) -> Unit
+            StepPlayer.isLocal(step.mediaLink) -> StepPlayer.stop()
+            else -> sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PAUSE)
+        }
     }
 
     private fun sendMediaKey(context: Context, keyCode: Int) {
@@ -521,6 +647,7 @@ object RoutineEngine {
         val text = step.instructions.ifBlank {
             when {
                 step.isScan -> "Escanea el código para seguir."
+                step.isMove -> "${step.reps} ${Exercise.of(step.exercise).unit}: el móvil las cuenta."
                 endsAt > 0 -> context.getString(R.string.plus_routine_timer_hint)
                 else -> context.getString(R.string.plus_routine_manual_hint)
             }
@@ -544,12 +671,15 @@ object RoutineEngine {
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
             )
-        if (!step.isScan) {
+        if (!step.isProof) {
             builder.addAction(
                 0,
                 context.getString(if (isLast) R.string.plus_routine_finish else R.string.plus_routine_done),
                 receiverIntent(context, ACTION_NEXT, 1)
             )
+        }
+        if (canPause(PlusPrefs(context), step)) {
+            builder.addAction(0, "Pausar", receiverIntent(context, ACTION_PAUSE, 3))
         }
         if (canStop) {
             builder.addAction(0, context.getString(R.string.plus_routine_stop), receiverIntent(context, ACTION_STOP, 2))
@@ -562,6 +692,29 @@ object RoutineEngine {
                 .setWhen(endsAt)
                 .setShowWhen(true)
         }
+        context.getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, builder.build())
+    }
+
+    private fun showPaused(context: Context, step: RoutineStep, index: Int, total: Int, until: Long, canStop: Boolean) {
+        ensureChannel(context)
+        val time = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(until))
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_qralarm)
+            .setColor(com.sweak.qralarm.plus.PlusNotify.ACCENT)
+            .setContentTitle("En pausa · paso ${index + 1} de $total: ${step.title}")
+            .setContentText(if (until > 0) "Sigue sola a las $time (aún queda un código por escanear)." else "Sigue cuando quieras, donde lo dejaste.")
+            .setOngoing(true)
+            .setSilent(true)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setProgress(total, index + 1, false)
+            .setContentIntent(
+                PendingIntent.getActivity(
+                    context, 0, Intent(context, RoutineActivity::class.java),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            )
+            .addAction(0, "Seguir", receiverIntent(context, ACTION_RESUME, 4))
+        if (canStop) builder.addAction(0, context.getString(R.string.plus_routine_stop), receiverIntent(context, ACTION_STOP, 2))
         context.getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, builder.build())
     }
 
@@ -645,6 +798,8 @@ class RoutineReceiver : BroadcastReceiver() {
             }
             RoutineEngine.ACTION_NEXT -> RoutineEngine.next(context)
             RoutineEngine.ACTION_STOP -> RoutineEngine.stop(context)
+            RoutineEngine.ACTION_PAUSE -> RoutineEngine.pause(context)
+            RoutineEngine.ACTION_RESUME -> RoutineEngine.resume(context)
         }
     }
 }

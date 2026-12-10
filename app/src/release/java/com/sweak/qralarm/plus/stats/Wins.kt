@@ -6,7 +6,7 @@ import java.util.Calendar
 
 /** The small wins a day can have; each one is counted only on days it applies. */
 enum class WinKind(val title: String) {
-    WAKE("Arriba a la primera"),
+    WAKE("En pie"),
     MORNING_ROUTINE("Rutina de mañana"),
     GOALS("Objetivos del día"),
     FOCUS("Meta de pomodoros"),
@@ -76,13 +76,11 @@ object Wins {
         val wake = Win(
             WinKind.WAKE,
             applies = morning != null,
-            done = morning?.isClean == true,
+            done = morning?.isUp == true,
             detail = when {
                 morning == null -> if (isToday) "Sin alarma hoy" else "Sin alarma"
-                morning.isClean -> "Sin aplazar" + (morning.minutesToGetUp?.let { if (it <= 1) "" else ", en $it min" } ?: "")
-                morning.dismissedAt == 0L -> "Aún sonando o sin escanear"
-                morning.snoozes > 0 -> if (morning.snoozes == 1) "Aplazada 1 vez" else "Aplazada ${morning.snoozes} veces"
-                else -> "Falló la comprobación de despierto"
+                morning.isUp -> "En pie en ${WakeLog.timeLabel(morning.secondsToGetUp ?: 0)}"
+                else -> "Aún por escanear"
             }
         )
         val routine = Win(

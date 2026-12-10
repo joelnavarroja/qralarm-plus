@@ -38,6 +38,17 @@ class PlusPrefs(context: Context) {
     var gentleRaised: Boolean
         get() = sp.getBoolean("gentle_raised", false)
         set(v) = sp.edit { putBoolean("gentle_raised", v) }
+    /**
+     * Seconds the alarm sound stops after pressing «Detener» to go and scan (vibration and flash
+     * go on); 0 = it keeps ringing. Despertar's own, in place of QRAlarm's per-alarm mute (≥ 15 s).
+     */
+    var scanMuteSeconds: Int
+        get() = sp.getInt("scan_mute_s", 8)
+        set(v) = sp.edit { putInt("scan_mute_s", v) }
+    /** QRAlarm's own per-alarm mute was switched off once, so only [scanMuteSeconds] applies. */
+    var scanMuteMigrated: Boolean
+        get() = sp.getBoolean("scan_mute_migrated", false)
+        set(v) = sp.edit { putBoolean("scan_mute_migrated", v) }
     var blockVolumeDown: Boolean
         get() = sp.getBoolean("block_volume", true)
         set(v) = sp.edit { putBoolean("block_volume", v) }
@@ -108,6 +119,14 @@ class PlusPrefs(context: Context) {
     var routineRunningJson: String?
         get() = sp.getString("routine_running", null)
         set(v) = sp.edit(commit = true) { putString("routine_running", v) }
+    /** The running routine is paused since then; 0 = it is going. */
+    var routinePausedAt: Long
+        get() = sp.getLong("routine_paused_at", 0)
+        set(v) = sp.edit(commit = true) { putLong("routine_paused_at", v) }
+    /** Time the paused step's timer still had left, in ms (0 = a step with no timer). */
+    var routinePausedLeft: Long
+        get() = sp.getLong("routine_paused_left", 0)
+        set(v) = sp.edit(commit = true) { putLong("routine_paused_left", v) }
 
     /** A morning routine still has a code to scan; the lock lapses 3 h after the routine started. */
     fun isRoutineLockActive(now: Long = System.currentTimeMillis()): Boolean =
@@ -435,6 +454,10 @@ class PlusPrefs(context: Context) {
     var wakeLogJson: String?
         get() = sp.getString("wake_log", null)
         set(v) = sp.edit(commit = true) { putString("wake_log", v) }
+    /** Wake-up game: highest tier won per medal ("id" → tier), kept even if old mornings roll off. */
+    var wakeMedalsJson: String?
+        get() = sp.getString("wake_medals", null)
+        set(v) = sp.edit(commit = true) { putString("wake_medals", v) }
 
     // Updates
     var autoUpdate: Boolean

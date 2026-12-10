@@ -398,7 +398,10 @@ internal val plusModules: List<PlusModule> = listOf(
         title = "Tus mañanas",
         icon = Icons.Rounded.Insights,
         isActive = { _, _ -> true },
-        summary = { _, prefs -> "Racha: ${WakeLog.streak(WakeLog.load(prefs))}" },
+        summary = { _, prefs ->
+            val level = com.sweak.qralarm.plus.stats.WakeGame.level(com.sweak.qralarm.plus.stats.WakeGame.totalPoints(WakeLog.load(prefs)))
+            "Nivel ${level.number} · ${level.points} pts"
+        },
         screen = { TabbedScreen("Progreso", PROGRESS_TABS, 2) { t -> progressPage(it, t) } }
     )
 )

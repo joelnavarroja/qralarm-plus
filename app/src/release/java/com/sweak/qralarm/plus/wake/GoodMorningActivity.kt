@@ -28,6 +28,26 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.draw.scale
+import com.sweak.qralarm.plus.mind.Confetti
+import com.sweak.qralarm.plus.routine.RoutineEngine
+import com.sweak.qralarm.plus.stats.WakeGame
+import com.sweak.qralarm.plus.ui.LevelBar
+import com.sweak.qralarm.plus.ui.MedalBadge
+import com.sweak.qralarm.plus.ui.medalLine
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -46,24 +66,43 @@ import com.sweak.qralarm.plus.ui.SettingsGroup
 import com.sweak.qralarm.plus.ui.muted
 
 /**
- * Right after the alarm is off for good (when no routine takes over): the streak of mornings up
- * at the first ring, today's goals and commitments, and a line to start with. Winning the morning
- * should feel like winning.
+ * Right after the alarm is off for good: how long it took, the points it earned, a new record,
+ * level or medal if there is one, today's goals and a line to start with. Getting up should feel
+ * like winning. With a morning routine, it starts when this screen is closed.
  */
 class GoodMorningActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { PlusTheme { GoodMorning(onClose = { finish() }) } }
+        setContent { PlusTheme { GoodMorning(withRoutine = pendingRoutine, onClose = { finish() }) } }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        if (isFinishing) startPendingRoutine(this)
     }
 
     companion object {
-        fun launch(context: Context) {
-            runCatching {
+        @Volatile private var pendingRoutine = false
+        @Volatile private var pendingAlarm: Long? = null
+
+        /** [withRoutine]: the morning routine starts when this screen closes (or soon, on its own). */
+        fun launch(context: Context, withRoutine: Boolean = false, alarmId: Long? = null) {
+            pendingRoutine = withRoutine
+            pendingAlarm = alarmId
+            val ok = runCatching {
                 context.startActivity(
                     Intent(context, GoodMorningActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 )
-            }
+            }.isSuccess
+            if (!ok) startPendingRoutine(context)
+        }
+
+        /** Starts the morning routine this screen was holding, once. */
+        fun startPendingRoutine(context: Context) {
+            if (!pendingRoutine) return
+            pendingRoutine = false
+            RoutineEngine.resumeOrStart(context.applicationContext, pendingAlarm)
         }
     }
 }
@@ -71,20 +110,40 @@ class GoodMorningActivity : ComponentActivity() {
 private val Sun = Color(0xFFF2B33D)
 
 @Composable
-private fun GoodMorning(onClose: () -> Unit) {
+private fun GoodMorning(withRoutine: Boolean, onClose: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember { PlusPrefs(context) }
     val mornings = remember { WakeLog.load(prefs) }
-    val today = mornings.lastOrNull()
-    val clean = today?.isClean == true
-    val streak = remember { WakeLog.streak(mornings) }
+    val today = mornings.lastOrNull()?.takeIf { it.isUp }
+    val score = remember { if (today != null) WakeGame.scores(mornings).last() else null }
+    val total = remember { WakeGame.totalPoints(mornings) }
+    val level = remember { WakeGame.level(total) }
+    val levelUp = remember { score != null && WakeGame.level(total - score.points).number < level.number }
+    val newMedals = remember { WakeGame.claimNew(prefs, mornings) }
+    val run = remember { WakeGame.currentRun(mornings) }
     val goals = remember { DayPlans.today(prefs).written }
     val word = remember { Word.items(prefs).filter { !it.weekly } }
     val line = remember {
         Affirmations.pick(prefs)?.let { "«$it»" }
             ?: Quotes.pick(com.sweak.qralarm.plus.mind.Quote.Tag.MORNING).let { "«${it.text}» — ${it.author}" }
     }
+    // The points come in one by one, like a game's score.
+    var shown by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        val parts = score?.parts?.size ?: 0
+        repeat(parts) { delay(450); shown = it + 1 }
+    }
+    val counted by animateIntAsState(
+        score?.parts?.take(shown)?.sumOf { it.second } ?: 0,
+        animationSpec = tween(400),
+        label = "points"
+    )
+    val party = score?.record == true || levelUp || newMedals.isNotEmpty()
+    val pulse by rememberInfiniteTransition(label = "pulse").animateFloat(
+        1f, 1.08f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "scale"
+    )
 
+    Box(Modifier.fillMaxSize()) {
     Column(
         Modifier
             .fillMaxSize()
@@ -94,21 +153,82 @@ private fun GoodMorning(onClose: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(16.dp))
         Icon(Icons.Rounded.WbSunny, contentDescription = null, tint = Sun, modifier = Modifier.size(64.dp))
         Text("Buenos días", fontSize = 40.sp, fontWeight = FontWeight.Bold)
-        Text(
-            if (clean) "Arriba a la primera. Así empieza un ganador." else "Ya estás en pie: ahora, a por el día.",
-            style = MaterialTheme.typography.titleMedium,
-            textAlign = TextAlign.Center
-        )
-        if (streak > 0) {
+        if (today != null && score != null) {
+            Text(
+                "En pie en ${WakeLog.timeLabel(today.secondsToGetUp ?: 0)}",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center
+            )
+            if (score.record) {
+                Text(
+                    "¡NUEVO RÉCORD!",
+                    color = Color(0xFF2A1A00),
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 20.sp,
+                    modifier = Modifier
+                        .scale(pulse)
+                        .background(Sun, RoundedCornerShape(50))
+                        .padding(horizontal = 18.dp, vertical = 8.dp)
+                )
+            }
+            SettingsGroup {
+                Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("+$counted", fontSize = 56.sp, fontWeight = FontWeight.ExtraBold, color = Sun)
+                    Text("puntos esta mañana", style = MaterialTheme.typography.bodyMedium, color = muted())
+                    Spacer(Modifier.height(10.dp))
+                    score.parts.take(shown).forEach { (label, points) ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                            Text(label, modifier = Modifier.weight(1f))
+                            Text("+$points", fontWeight = FontWeight.Bold, color = Sun)
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    LevelBar(level)
+                    if (levelUp) {
+                        Text(
+                            "¡Subes a nivel ${level.number}: ${level.name}!",
+                            fontWeight = FontWeight.Bold,
+                            color = Sun,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(top = 8.dp)
+                        )
+                    }
+                }
+            }
+        } else {
+            Text("Ya estás en pie: ahora, a por el día.", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        }
+        if (newMedals.isNotEmpty()) {
+            SettingsGroup(if (newMedals.size == 1) "¡Medalla nueva!" else "¡${newMedals.size} medallas nuevas!") {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    newMedals.forEach { state ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.scale(pulse)) { MedalBadge(state, 64.dp) }
+                            Spacer(Modifier.width(14.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    "${state.medal.title} · ${state.tier?.label.orEmpty()}",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(medalLine(state), style = MaterialTheme.typography.bodySmall, color = muted())
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (run >= 2) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.LocalFireDepartment, contentDescription = null, tint = Sun)
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    if (streak == 1) "1 mañana ganada" else "$streak mañanas seguidas ganadas",
-                    style = MaterialTheme.typography.titleLarge,
+                    "$run mañanas seguidas en menos de 5 min",
+                    style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
             }
@@ -144,6 +264,8 @@ private fun GoodMorning(onClose: () -> Unit) {
             onClick = onClose,
             shape = RoundedCornerShape(18.dp),
             modifier = Modifier.fillMaxWidth().height(64.dp)
-        ) { Text("A por el día", fontSize = 22.sp) }
+        ) { Text(if (withRoutine) "Empezar mi rutina" else "A por el día", fontSize = 22.sp) }
+    }
+    if (party) Confetti(Modifier.fillMaxSize())
     }
 }

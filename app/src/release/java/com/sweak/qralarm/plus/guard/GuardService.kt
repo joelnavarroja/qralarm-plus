@@ -206,6 +206,7 @@ class GuardService : AccessibilityService() {
         prefs.planReminderAt = -1L
         UpdateScheduler.ensureScheduled(this)
         raiseGentleWakeUp()
+        handOverScanMute()
         ClockGuard.onTick(this, prefs)
         ContextCompat.registerReceiver(
             this,
@@ -317,6 +318,23 @@ class GuardService : AccessibilityService() {
         }
     }
 
+    /**
+     * Once: QRAlarm's own mute after «Detener» (15 s or more, and it also stops the vibration) is
+     * switched off on every alarm, so Despertar's shorter one ([ScanHush]) is the only one.
+     */
+    private fun handOverScanMute() {
+        if (prefs.scanMuteMigrated) return
+        scope.launch {
+            if (Upstream.isAlarmRinging(this@GuardService)) return@launch
+            val ok = runCatching {
+                Upstream.allAlarms(this@GuardService)
+                    .filter { it.temporaryMuteDurationInSeconds > 0 && !it.isAlarmRunning }
+                    .all { alarm -> Upstream.editAlarmSound(this@GuardService, alarm.alarmId) { it.copy(temporaryMuteDurationInSeconds = 0) } }
+            }.getOrDefault(false)
+            if (ok) prefs.scanMuteMigrated = true
+        }
+    }
+
     private fun guardsActive(now: Long) = now - ringingSince < prefs.maxGuardMinutes * 60_000L
 
     private fun onRingingStarted(now: Long) {
@@ -331,9 +349,11 @@ class GuardService : AccessibilityService() {
         RoutineEngine.pauseForAlarm(this)
         if (prefs.alarmFlash) AlarmFlash.start(this)
         AlarmGlow.start(this, prefs)
+        ScanHush.start(this, prefs)
     }
 
     private fun onRingingStopped() {
+        ScanHush.stop()
         AlarmFlash.stop()
         AlarmGlow.stop()
         ringing = false
@@ -364,10 +384,18 @@ class GuardService : AccessibilityService() {
 
     /** The user got the alarm off for good: log it, plan the wake-up check, start the routine. */
     private fun onUp(alarmId: Long?) {
-        WakeLog.onDismiss(prefs)
+        val firstUp = WakeLog.onDismiss(prefs)
         if (alarmId != null) WakeCheck.schedule(this, alarmId)
-        if (prefs.routineEnabled || prefs.routineActive) RoutineEngine.resumeOrStart(this, alarmId)
-        else com.sweak.qralarm.plus.wake.GoodMorningActivity.launch(this)
+        val routine = prefs.routineEnabled || prefs.routineActive
+        val interrupted = prefs.routineActive && !RoutineEngine.isStale(prefs)
+        if (routine && (!firstUp || interrupted)) {
+            // Back from a re-ring: straight on with the routine.
+            RoutineEngine.resumeOrStart(this, alarmId)
+            return
+        }
+        // The morning's score first; the routine starts when that screen closes (or in 2 min anyway).
+        com.sweak.qralarm.plus.wake.GoodMorningActivity.launch(this, withRoutine = routine, alarmId = alarmId)
+        if (routine) handler.postDelayed({ com.sweak.qralarm.plus.wake.GoodMorningActivity.startPendingRoutine(this) }, 120_000L)
     }
 
     private fun checkSnoozedAlarm() {

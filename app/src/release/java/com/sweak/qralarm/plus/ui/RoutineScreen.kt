@@ -22,6 +22,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.MoreVert
@@ -82,7 +83,7 @@ internal fun RoutineScreen(scope: ModuleScope, kind: RoutineKind) {
     // the routine off, the example reset and, in the morning, the code steps. The rest is editable.
     val locked = scope.alarmLocked
     val editable = !locked
-    fun guarded(step: RoutineStep) = locked && kind == RoutineKind.MORNING && step.mode == StepMode.SCAN
+    fun guarded(step: RoutineStep) = locked && kind == RoutineKind.MORNING && (step.mode == StepMode.SCAN || step.mode == StepMode.MOVE)
 
     fun save(newSteps: List<RoutineStep>) {
         RoutineStore.save(prefs, newSteps, kind)
@@ -265,6 +266,7 @@ private fun stepIcon(step: RoutineStep): ImageVector = when (step.mode) {
     StepMode.SCAN -> Icons.Rounded.QrCodeScanner
     StepMode.PLAN -> Icons.Rounded.Flag
     StepMode.CREED -> Icons.Rounded.Explore
+    StepMode.MOVE -> Icons.Rounded.FitnessCenter
 }
 
 private fun stepDetail(step: RoutineStep, kind: RoutineKind): String = buildList {
@@ -277,10 +279,14 @@ private fun stepDetail(step: RoutineStep, kind: RoutineKind): String = buildList
             add(if (step.code.isBlank()) "escanear · falta registrar el código" else "escanear código")
             if (kind == RoutineKind.MORNING && step.minutes > 0) add("${step.minutes} min o vuelve a sonar")
         }
+        StepMode.MOVE -> {
+            add("${step.reps} ${com.sweak.qralarm.plus.routine.Exercise.of(step.exercise).unit}")
+            if (kind == RoutineKind.MORNING && step.minutes > 0) add("${step.minutes} min o vuelve a sonar")
+        }
     }
     val guide = com.sweak.qralarm.plus.mind.Guide.of(step.mediaLink)
     if (guide != null) add("guía: ${guide.title.lowercase()}")
-    else if (step.mediaLink.isNotBlank()) add("con música")
+    else if (step.mediaLink.isNotBlank()) add(if (step.mediaName.isNotBlank()) "♪ ${step.mediaName}" else "♪ Spotify")
 }.joinToString(" · ").let { detail ->
     when {
         kind == RoutineKind.NIGHT && step.atMinute >= 0 -> "a las ${AppBlocker.minuteLabel(step.atMinute)} · $detail"
@@ -358,14 +364,18 @@ private fun StepEditor(
     var mode by remember { mutableStateOf(initial.mode) }
     var minutes by remember {
         mutableStateOf(
-            (if (initial.mode == StepMode.SCAN) initial.minutes.coerceAtLeast(0) else initial.minutes.coerceAtLeast(1)).toString()
+            (if (initial.mode == StepMode.SCAN || initial.mode == StepMode.MOVE) initial.minutes.coerceAtLeast(0) else initial.minutes.coerceAtLeast(1)).toString()
         )
     }
     var code by remember { mutableStateOf(initial.code) }
+    var exercise by remember { mutableStateOf(com.sweak.qralarm.plus.routine.Exercise.of(initial.exercise)) }
+    var reps by remember { mutableStateOf(initial.reps.coerceAtLeast(1)) }
     val registerCode = rememberLauncherForActivityResult(CodeScanActivity.Contract()) { scanned ->
         if (scanned != null) code = scanned
     }
     var link by remember { mutableStateOf(initial.mediaLink) }
+    var mediaName by remember { mutableStateOf(initial.mediaName) }
+    var pickingMusic by remember { mutableStateOf(false) }
     val editorContext = androidx.compose.ui.platform.LocalContext.current
     val coroutines = androidx.compose.runtime.rememberCoroutineScope()
     var pickingCode by remember { mutableStateOf(false) }
@@ -378,13 +388,33 @@ private fun StepEditor(
             .map { (name, value) -> (name?.takeIf { it.isNotBlank() } ?: "Código de alarma ···${value.takeLast(4)}") to value }
         value = (fromSteps + fromAlarms).distinctBy { it.second }
     }
+    // Music already used in any step, to put it on this one too.
+    val usedMusic = remember {
+        val prefs = com.sweak.qralarm.plus.PlusPrefs(editorContext)
+        RoutineKind.entries.flatMap { k -> RoutineStore.load(prefs, k) }
+            .filter { it.mediaLink.isNotBlank() && !com.sweak.qralarm.plus.mind.Guide.isGuide(it.mediaLink) }
+            .distinctBy { it.mediaLink.trim() }
+    }
+    val pickSong = rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching {
+                editorContext.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            link = uri.toString()
+            mediaName = runCatching {
+                editorContext.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) c.getString(0) else null
+                }
+            }.getOrNull()?.substringBeforeLast('.') ?: "Canción del móvil"
+        }
+    }
     var volume by remember { mutableStateOf(initial.volumePercent.toFloat()) }
     var atMinute by remember { mutableStateOf(initial.atMinute) }
     var wait by remember { mutableStateOf(initial.waitMinutes) }
     // 0 right after the previous step, 1 after a wait, 2 at its own time (night)
     var start by remember { mutableStateOf(if (kind == RoutineKind.NIGHT && initial.atMinute >= 0) 2 else if (initial.waitMinutes > 0) 1 else 0) }
     var pickingTime by remember { mutableStateOf(false) }
-    val modes = listOf(StepMode.TIMER to "Tiempo", StepMode.MANUAL to "Hecho", StepMode.SCAN to "Código", StepMode.PLAN to "Plan")
+    val modes = listOf(StepMode.TIMER to "Tiempo", StepMode.MANUAL to "Hecho", StepMode.SCAN to "Código", StepMode.MOVE to "Mover", StepMode.PLAN to "Plan")
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -425,6 +455,7 @@ private fun StepEditor(
                         StepMode.TIMER -> "Pasa solo cuando acaba el tiempo."
                         StepMode.MANUAL -> "Pasa cuando pulsas «Hecho»."
                         StepMode.SCAN -> "Pasa cuando escaneas el código de este sitio."
+                        StepMode.MOVE -> "Pasa cuando el móvil cuenta las ${exercise.unit} con sus sensores, en silencio. No vale tocar «Hecho»."
                         StepMode.PLAN -> if (kind == RoutineKind.NIGHT) {
                             "Escribes los 3 objetivos de mañana, cada uno con su hora si quieres."
                         } else {
@@ -462,19 +493,54 @@ private fun StepEditor(
                         }
                     }
                 }
-                if (mode == StepMode.TIMER || (mode == StepMode.SCAN && kind == RoutineKind.MORNING)) {
+                if (mode == StepMode.MOVE) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        com.sweak.qralarm.plus.routine.Exercise.entries.forEach { e ->
+                            androidx.compose.material3.FilterChip(
+                                selected = exercise == e,
+                                enabled = !lockCode,
+                                onClick = {
+                                    exercise = e
+                                    reps = if (e == com.sweak.qralarm.plus.routine.Exercise.STEPS) 50 else 10
+                                    if (title.isBlank() || title == "Nuevo paso" || com.sweak.qralarm.plus.routine.Exercise.entries.any { it.label == title }) title = e.label
+                                },
+                                label = { Text(e.label) }
+                            )
+                        }
+                    }
+                    val stepSize = if (exercise == com.sweak.qralarm.plus.routine.Exercise.STEPS) 10 else 1
+                    val most = if (exercise == com.sweak.qralarm.plus.routine.Exercise.STEPS) 500 else 60
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(exercise.label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                        // Near the alarm: more, never fewer.
+                        TextButton(colors = dialogButtonColors(), enabled = !lockCode && reps > stepSize, onClick = { reps = (reps - stepSize).coerceAtLeast(stepSize) }) { Text("−", fontSize = 22.sp) }
+                        Text("$reps", style = MaterialTheme.typography.titleMedium)
+                        TextButton(colors = dialogButtonColors(), enabled = reps < most, onClick = { reps = (reps + stepSize).coerceAtMost(most) }) { Text("+", fontSize = 22.sp) }
+                    }
+                    Text(exercise.how, style = MaterialTheme.typography.bodySmall, color = muted())
+                }
+                if (mode == StepMode.TIMER || ((mode == StepMode.SCAN || mode == StepMode.MOVE) && kind == RoutineKind.MORNING)) {
                     OutlinedTextField(
                         value = minutes,
                         onValueChange = { minutes = it.filter(Char::isDigit).take(3) },
                         enabled = !lockCode,
-                        label = { Text(if (mode == StepMode.SCAN) "Minutos para escanearlo (0 = sin límite)" else "Minutos") },
+                        label = {
+                            Text(
+                                when (mode) {
+                                    StepMode.SCAN -> "Minutos para escanearlo (0 = sin límite)"
+                                    StepMode.MOVE -> "Minutos para hacerlas (0 = sin límite)"
+                                    else -> "Minutos"
+                                }
+                            )
+                        },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.fillMaxWidth()
                     )
-                    if (mode == StepMode.SCAN) {
+                    if (mode == StepMode.SCAN || mode == StepMode.MOVE) {
                         Text(
-                            "Si no lo escaneas a tiempo, la alarma vuelve a sonar y luego la rutina sigue aquí.",
+                            if (mode == StepMode.MOVE) "Si no las haces a tiempo, la alarma vuelve a sonar y luego la rutina sigue aquí."
+                            else "Si no lo escaneas a tiempo, la alarma vuelve a sonar y luego la rutina sigue aquí.",
                             style = MaterialTheme.typography.bodySmall,
                             color = muted()
                         )
@@ -520,12 +586,17 @@ private fun StepEditor(
                     minLines = 2,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Text("Guía de Despertar", style = MaterialTheme.typography.labelLarge)
+                Text("Música o guía de este paso", style = MaterialTheme.typography.labelLarge)
+                Text(
+                    "Cada paso puede tener la suya: al pasar al siguiente cambia sola (o sigue, si es la misma).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = muted()
+                )
                 androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     androidx.compose.material3.FilterChip(
                         selected = !com.sweak.qralarm.plus.mind.Guide.isGuide(link),
                         onClick = { if (com.sweak.qralarm.plus.mind.Guide.isGuide(link)) link = "" },
-                        label = { Text("Ninguna") }
+                        label = { Text("Música") }
                     )
                     com.sweak.qralarm.plus.mind.Guide.entries.forEach { g ->
                         androidx.compose.material3.FilterChip(
@@ -535,20 +606,58 @@ private fun StepEditor(
                         )
                     }
                 }
-                if (!com.sweak.qralarm.plus.mind.Guide.isGuide(link)) OutlinedTextField(
-                    value = link,
-                    onValueChange = { link = it },
-                    label = { Text("Música (enlace de Spotify, opcional)") },
-                    placeholder = { Text("https://open.spotify.com/playlist/…") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                val local = com.sweak.qralarm.plus.routine.StepPlayer.isLocal(link)
+                if (!com.sweak.qralarm.plus.mind.Guide.isGuide(link)) {
+                    if (local) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("♪ " + mediaName.ifBlank { "Canción del móvil" }, modifier = Modifier.weight(1f), maxLines = 2)
+                            TextButton(colors = dialogButtonColors(), onClick = { link = ""; mediaName = "" }) { Text("Quitar") }
+                        }
+                    } else {
+                        OutlinedTextField(
+                            value = link,
+                            onValueChange = { link = it; mediaName = "" },
+                            label = { Text("Enlace de Spotify (opcional)") },
+                            placeholder = { Text("https://open.spotify.com/playlist/…") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { pickSong.launch(arrayOf("audio/*")) }) {
+                            Text(if (local) "Otra canción" else "Canción del móvil")
+                        }
+                        val others = usedMusic.filter { it.mediaLink.trim() != link.trim() }
+                        if (others.isNotEmpty()) Box {
+                            TextButton(colors = dialogButtonColors(), onClick = { pickingMusic = true }) { Text("Usar una ya puesta") }
+                            DropdownMenu(expanded = pickingMusic, onDismissRequest = { pickingMusic = false }) {
+                                others.forEach { s ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                s.title + " · " + (s.mediaName.ifBlank { if (com.sweak.qralarm.plus.routine.StepPlayer.isLocal(s.mediaLink)) "canción" else "Spotify" }),
+                                                maxLines = 1
+                                            )
+                                        },
+                                        onClick = {
+                                            link = s.mediaLink
+                                            mediaName = s.mediaName
+                                            volume = s.volumePercent.toFloat()
+                                            pickingMusic = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
                 if (link.isNotBlank() && !com.sweak.qralarm.plus.mind.Guide.isGuide(link)) {
                     Text("Volumen: ${volume.toInt()} %", style = MaterialTheme.typography.bodyMedium)
                     Slider(value = volume, onValueChange = { volume = it }, valueRange = 5f..100f)
                     Text(
                         if (mode == StepMode.SCAN) "Ojo: suena al llegar a este paso, antes de escanear. Para que empiece " +
                             "después de escanear, ponla en el paso siguiente."
+                        else if (local) "Suena en bucle dentro de Despertar al llegar a este paso; se pausa con la rutina y para al acabarlo."
                         else "Empieza sola al llegar a este paso (pulsa «Reproducir» en Spotify por ti) y se pausa al acabarlo.",
                         style = MaterialTheme.typography.bodySmall,
                         color = muted()
@@ -572,13 +681,16 @@ private fun StepEditor(
                             },
                             instructions = instructions.trim(),
                             mode = mode,
-                            minutes = if (mode == StepMode.SCAN) {
+                            exercise = exercise.key,
+                            reps = reps,
+                            minutes = if (mode == StepMode.SCAN || mode == StepMode.MOVE) {
                                 minutes.toIntOrNull()?.coerceIn(0, 240) ?: 0
                             } else {
                                 minutes.toIntOrNull()?.coerceIn(1, 240) ?: 5
                             },
                             code = code,
                             mediaLink = link.trim(),
+                            mediaName = if (link.isBlank() || com.sweak.qralarm.plus.mind.Guide.isGuide(link)) "" else mediaName,
                             volumePercent = volume.toInt(),
                             atMinute = if (kind == RoutineKind.NIGHT && start == 2) atMinute else -1,
                             waitMinutes = if (start == 1) wait.coerceIn(1, 180) else 0

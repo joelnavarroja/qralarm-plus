@@ -11,18 +11,27 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.FlashOn
 import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.MilitaryTech
+import androidx.compose.material.icons.rounded.NotificationsOff
+import androidx.compose.material.icons.rounded.SelfImprovement
+import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -35,29 +44,50 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.sweak.qralarm.plus.stats.Medal
+import com.sweak.qralarm.plus.stats.MedalState
 import com.sweak.qralarm.plus.stats.Morning
+import com.sweak.qralarm.plus.stats.WakeGame
+import com.sweak.qralarm.plus.stats.WakeLevel
 import com.sweak.qralarm.plus.stats.WakeLog
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 
-/** The mornings log: streak, the last 7 days, why mornings went wrong, and each morning. */
+internal val SunGold = Color(0xFFF2B33D)
+
+/** The mornings: how long it takes you to get up, your level, your medals, and each morning. */
 @Composable
 internal fun MorningsScreen(scope: ModuleScope) {
     val prefs = scope.prefs
     val mornings = remember(scope.version) { WakeLog.load(prefs) }
+    val medals = remember(scope.version) { WakeGame.medals(prefs, mornings) }
+    val scores = remember(mornings) { WakeGame.scores(mornings) }
     var asking by remember { mutableStateOf<Morning?>(null) }
+    var showing by remember { mutableStateOf<MedalState?>(null) }
 
     PlusScreenScaffold("Tus mañanas", scope.back) {
         item { MorningsSummary(mornings, onClick = null) }
-        val reasons = WakeLog.topReasons(mornings)
-        if (reasons.isNotEmpty()) {
+        item {
+            SettingsGroup("Medallas · ${medals.count { it.tier != null }} de ${medals.size}") {
+                MedalGrid(medals, Modifier.padding(12.dp)) { showing = it }
+            }
+        }
+        val notes = WakeLog.topReasons(mornings)
+        if (notes.isNotEmpty()) {
             item {
-                SettingsGroup("Lo que más falla (14 días)") {
-                    reasons.take(4).forEachIndexed { index, (reason, count) ->
+                SettingsGroup("Lo que más influye (14 días)") {
+                    notes.take(4).forEachIndexed { index, (reason, count) ->
                         if (index > 0) RowDivider()
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
                             Text(reason, modifier = Modifier.weight(1f))
@@ -70,26 +100,42 @@ internal fun MorningsScreen(scope: ModuleScope) {
         if (mornings.isNotEmpty()) {
             item {
                 SettingsGroup("Cada mañana") {
-                    mornings.takeLast(30).asReversed().forEachIndexed { index, morning ->
-                        if (index > 0) RowDivider()
-                        MorningRow(morning) { asking = morning }
+                    val indexed = mornings.indices.toList().takeLast(30).asReversed()
+                    indexed.forEachIndexed { i, index ->
+                        if (i > 0) RowDivider()
+                        MorningRow(mornings[index], scores[index]?.points, scores[index]?.record == true) { asking = mornings[index] }
                     }
                 }
             }
-            item { Note("Toca una mañana con fallos para apuntar qué pasó.") }
+            item { Note("Toca una mañana para apuntar qué la marcó: verás qué te ayuda más.") }
         }
     }
 
     asking?.let { morning ->
-        ReasonDialog(morning, onDismiss = { asking = null }) { reason ->
+        NoteDialog(morning, onDismiss = { asking = null }) { reason ->
             WakeLog.setReason(prefs, morning.ringAt, reason)
             asking = null
             scope.refresh()
         }
     }
+    showing?.let { state ->
+        AlertDialog(
+            onDismissRequest = { showing = null },
+            icon = { MedalBadge(state, 72.dp) },
+            title = { Text(state.medal.title + (state.tier?.let { " · ${it.label}" } ?: ""), textAlign = TextAlign.Center) },
+            text = { Text(medalLine(state), textAlign = TextAlign.Center) },
+            confirmButton = { TextButton(colors = dialogButtonColors(), onClick = { showing = null }) { Text("Vale") } }
+        )
+    }
 }
 
-/** Streak and the last 7 days at a glance; also the card on the home screen. */
+internal fun medalLine(state: MedalState): String {
+    val next = state.next
+    return state.medal.what.replaceFirstChar { it.uppercase() } + ": ${state.count}." +
+        if (next != null) " Siguiente nivel: $next." else " ¡Nivel máximo!"
+}
+
+/** Your time to get up, your level and the last week, at a glance; also the card on Progreso. */
 @Composable
 internal fun MorningsSummary(mornings: List<Morning>, onClick: (() -> Unit)?) {
     SettingsGroup {
@@ -100,46 +146,91 @@ internal fun MorningsSummary(mornings: List<Morning>, onClick: (() -> Unit)?) {
                 .padding(16.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.LocalFireDepartment, contentDescription = null, tint = Color(0xFFFFB74D))
+                Icon(Icons.Rounded.WbSunny, contentDescription = null, tint = SunGold)
                 Spacer(Modifier.width(8.dp))
                 Text("Tus mañanas", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 if (onClick != null) {
                     Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = muted())
                 }
             }
-            if (mornings.isEmpty()) {
+            if (mornings.none { it.isUp }) {
                 Text(
-                    "Aquí verás cuánto tardas en levantarte, si aplazas y tu racha.",
+                    "Aquí verás cuánto tardas en levantarte, tus récords, tu nivel y tus medallas. " +
+                        "Cada mañana en pie suma puntos: cuanto antes, más.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = muted(),
                     modifier = Modifier.padding(top = 8.dp)
                 )
                 return@Column
             }
-            val streak = WakeLog.streak(mornings)
-            val (clean, total) = WakeLog.cleanShare(mornings, days = 7)
+            val last = mornings.last { it.isUp }
+            val average = WakeLog.averageSeconds(mornings)
+            val best = WakeLog.bestSeconds(mornings)
             Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.Bottom) {
-                Text("$streak", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+                Text(
+                    WakeLog.timeLabel(last.secondsToGetUp ?: 0),
+                    style = MaterialTheme.typography.displaySmall,
+                    fontWeight = FontWeight.Bold
+                )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    if (streak == 1) "mañana seguida a la primera" else "mañanas seguidas a la primera",
+                    "en pie, la última vez",
                     style = MaterialTheme.typography.bodyMedium,
                     color = muted(),
                     modifier = Modifier.padding(bottom = 6.dp)
                 )
             }
-            WeekDots(mornings, Modifier.padding(top = 12.dp))
-            Text(
-                "Últimos 7 días: $clean de $total a la primera",
-                style = MaterialTheme.typography.bodySmall,
-                color = muted(),
-                modifier = Modifier.padding(top = 8.dp)
-            )
+            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                average?.let { StatPill("Media 7", WakeLog.timeLabel(it), Modifier.weight(1f)) }
+                best?.let { StatPill("Récord", WakeLog.timeLabel(it), Modifier.weight(1f)) }
+                val run = WakeGame.currentRun(mornings)
+                StatPill("Racha <5 min", "$run", Modifier.weight(1f))
+            }
+            LevelBar(WakeGame.level(WakeGame.totalPoints(mornings)), Modifier.padding(top = 14.dp))
+            WeekDots(mornings, Modifier.padding(top = 14.dp))
         }
     }
 }
 
-/** One circle per day of the last week: green at the first ring, red with trouble, empty with no alarm. */
+@Composable
+private fun StatPill(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier
+            .background(LocalContentColor.current.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = muted(), maxLines = 1)
+    }
+}
+
+/** Level, name and the way to the next one. */
+@Composable
+internal fun LevelBar(level: WakeLevel, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.MilitaryTech, contentDescription = null, tint = SunGold, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Nivel ${level.number} · ${level.name}", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            Text("${level.points} pts", style = MaterialTheme.typography.labelLarge, color = SunGold)
+        }
+        LinearProgressIndicator(
+            progress = { level.progress },
+            color = SunGold,
+            trackColor = LocalContentColor.current.copy(alpha = 0.15f),
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp).height(8.dp)
+        )
+        Text(
+            "${level.toNext} pts para el nivel ${level.number + 1}",
+            style = MaterialTheme.typography.labelSmall,
+            color = muted(),
+            modifier = Modifier.padding(top = 4.dp)
+        )
+    }
+}
+
+/** One circle per day of the last week, with the minutes it took; brighter gold, faster. */
 @Composable
 private fun WeekDots(mornings: List<Morning>, modifier: Modifier = Modifier) {
     val letters = mapOf(
@@ -149,31 +240,29 @@ private fun WeekDots(mornings: List<Morning>, modifier: Modifier = Modifier) {
     val today = Calendar.getInstance().apply {
         set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
     }
+    val content = LocalContentColor.current
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         for (daysAgo in 6 downTo 0) {
             val day = (today.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -daysAgo) }
             val start = day.timeInMillis
             val morning = mornings.lastOrNull { it.ringAt in start until start + 86_400_000L }
+            val seconds = morning?.secondsToGetUp
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                val content = LocalContentColor.current
                 Box(
                     modifier = Modifier
-                        .size(30.dp)
+                        .size(34.dp)
                         .then(
-                            when {
-                                morning == null -> Modifier.border(1.5.dp, content.copy(alpha = 0.3f), CircleShape)
-                                morning.isClean -> Modifier.background(Ok, CircleShape)
-                                else -> Modifier.background(MaterialTheme.colorScheme.error, CircleShape)
-                            }
+                            if (seconds == null) Modifier.border(1.5.dp, content.copy(alpha = 0.3f), CircleShape)
+                            else Modifier.background(speedColor(seconds), CircleShape)
                         ),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (morning != null) {
-                        Icon(
-                            if (morning.isClean) Icons.Rounded.Check else Icons.Rounded.Close,
-                            contentDescription = if (morning.isClean) "A la primera" else "Con fallos",
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp)
+                    if (seconds != null) {
+                        Text(
+                            if (seconds < 60) "${seconds}s" else "${seconds / 60}'",
+                            color = Color(0xFF2A1A00),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
                         )
                     }
                 }
@@ -188,14 +277,89 @@ private fun WeekDots(mornings: List<Morning>, modifier: Modifier = Modifier) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/** Bright gold under a minute, softer the longer it took: always a warm colour, never red. */
+internal fun speedColor(seconds: Long): Color {
+    val t = (seconds / 900f).coerceIn(0f, 1f)
+    return lerp(Color(0xFFFFD54F), Color(0xFFB8A58A), t)
+}
+
 @Composable
-private fun MorningRow(morning: Morning, onAskReason: () -> Unit) {
+internal fun MedalGrid(medals: List<MedalState>, modifier: Modifier = Modifier, onClick: (MedalState) -> Unit) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        medals.chunked(4).forEach { row ->
+            Row(Modifier.fillMaxWidth()) {
+                row.forEach { state ->
+                    Column(
+                        Modifier.weight(1f).clickable { onClick(state) }.padding(4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        MedalBadge(state, 54.dp)
+                        Text(
+                            state.medal.title,
+                            style = MaterialTheme.typography.labelSmall,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                        if (state.next != null) {
+                            LinearProgressIndicator(
+                                progress = { state.progress },
+                                color = SunGold,
+                                trackColor = LocalContentColor.current.copy(alpha = 0.12f),
+                                modifier = Modifier.padding(top = 4.dp).width(40.dp).height(3.dp)
+                            )
+                        }
+                    }
+                }
+                repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+internal fun medalIcon(medal: Medal): ImageVector = when (medal) {
+    Medal.UP -> Icons.Rounded.WbSunny
+    Medal.FAST -> Icons.Rounded.Bolt
+    Medal.FLASH -> Icons.Rounded.FlashOn
+    Medal.NO_SNOOZE -> Icons.Rounded.NotificationsOff
+    Medal.RUN -> Icons.Rounded.LocalFireDepartment
+    Medal.RECORD -> Icons.Rounded.EmojiEvents
+    Medal.FULL -> Icons.Rounded.SelfImprovement
+    Medal.WEEKEND -> Icons.Rounded.CalendarMonth
+}
+
+/** A round medal in its tier's metal; grey and faint until it is won. */
+@Composable
+internal fun MedalBadge(state: MedalState, size: Dp) {
+    val tier = state.tier
+    val base = tier?.let { Color(it.color) } ?: LocalContentColor.current.copy(alpha = 0.25f)
+    Box(
+        Modifier
+            .size(size)
+            .alpha(if (tier == null) 0.6f else 1f)
+            .background(
+                Brush.linearGradient(listOf(lerp(base, Color.White, 0.35f), base, lerp(base, Color.Black, 0.3f))),
+                CircleShape
+            )
+            .border(2.dp, lerp(base, Color.White, 0.5f).copy(alpha = if (tier == null) 0.3f else 0.9f), CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            medalIcon(state.medal),
+            contentDescription = state.medal.title,
+            tint = if (tier == null) LocalContentColor.current.copy(alpha = 0.5f) else Color(0xFF2A1A00),
+            modifier = Modifier.size(size * 0.5f)
+        )
+    }
+}
+
+@Composable
+private fun MorningRow(morning: Morning, points: Int?, record: Boolean, onNote: () -> Unit) {
     val dayFormat = remember { SimpleDateFormat("EEEE d · HH:mm", Spanish) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(enabled = !morning.isClean, onClick = onAskReason)
+            .clickable(onClick = onNote)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.Top
     ) {
@@ -203,7 +367,7 @@ private fun MorningRow(morning: Morning, onAskReason: () -> Unit) {
             Modifier
                 .padding(top = 4.dp)
                 .size(10.dp)
-                .background(if (morning.isClean) Ok else MaterialTheme.colorScheme.error, CircleShape)
+                .background(morning.secondsToGetUp?.let { speedColor(it) } ?: muted(), CircleShape)
         )
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -212,35 +376,26 @@ private fun MorningRow(morning: Morning, onAskReason: () -> Unit) {
                 style = MaterialTheme.typography.titleSmall
             )
             val parts = buildList {
-                add(morning.minutesToGetUp?.let { "en pie en $it min" } ?: "sin escanear")
-                add(if (morning.snoozes == 0) "sin aplazar" else "aplazada ${morning.snoozes}×")
-                if (morning.wakeChecksFailed > 0) add("volvió a sonar ${morning.wakeChecksFailed}×")
+                add(morning.secondsToGetUp?.let { "en pie en ${WakeLog.timeLabel(it)}" } ?: "sin escanear")
+                if (record) add("¡récord!")
                 if (morning.routineDone) add("rutina hecha")
             }
             Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = muted())
-            when {
-                morning.reason.isNotBlank() -> Text(
-                    "Motivo: ${morning.reason}",
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.SemiBold
-                )
-                !morning.isClean -> Text(
-                    "Toca para apuntar qué pasó",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = ErrorText
-                )
+            if (morning.reason.isNotBlank()) {
+                Text("Nota: ${morning.reason}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
             }
         }
+        if (points != null) Text("+$points", color = SunGold, fontWeight = FontWeight.Bold)
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ReasonDialog(morning: Morning, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+private fun NoteDialog(morning: Morning, onDismiss: () -> Unit, onSave: (String) -> Unit) {
     var text by remember { mutableStateOf(morning.reason) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("¿Qué pasó esta mañana?") },
+        title = { Text("¿Qué marcó esta mañana?") },
         text = {
             Column {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -251,7 +406,7 @@ private fun ReasonDialog(morning: Morning, onDismiss: () -> Unit, onSave: (Strin
                 OutlinedTextField(
                     value = text,
                     onValueChange = { text = it.take(60) },
-                    label = { Text("U otro motivo") },
+                    label = { Text("U otra cosa") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
                 )

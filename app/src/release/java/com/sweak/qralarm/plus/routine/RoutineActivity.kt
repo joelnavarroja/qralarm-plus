@@ -40,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -103,8 +104,12 @@ private fun RoutineScreen(onClose: () -> Unit) {
     }
     val isLast = snapshot.index == snapshot.total - 1
 
-    if (snapshot.waitUntil > 0) {
+    if (snapshot.paused) {
+        PausedStep(snapshot, step, onStop = { confirmStop = true })
+    } else if (snapshot.waitUntil > 0) {
         WaitingStep(snapshot, step, onClose = onClose, onStop = { confirmStop = true })
+    } else if (step.isMove) {
+        MoveStep(snapshot, step, now, onStop = { confirmStop = true })
     } else if (step.mode == StepMode.PLAN) {
         PlanStep(snapshot, step, isLast, onStop = { confirmStop = true })
     } else if (step.mode == StepMode.CREED) {
@@ -193,6 +198,8 @@ private fun RoutineScreen(onClose: () -> Unit) {
                     onClick = {
                         if (guide != null) {
                             com.sweak.qralarm.plus.mind.PracticeActivity.launch(context, guide, ((snapshot.endsAt - System.currentTimeMillis()) / 60_000L).toInt().takeIf { it > 0 })
+                        } else if (StepPlayer.isLocal(step.mediaLink)) {
+                            StepPlayer.play(context, step.mediaLink, step.volumePercent)
                         } else runCatching {
                             context.startActivity(
                                 Intent(Intent.ACTION_VIEW, Uri.parse(step.mediaLink.trim()))
@@ -201,7 +208,16 @@ private fun RoutineScreen(onClose: () -> Unit) {
                         }
                     },
                     modifier = Modifier.fillMaxWidth()
-                ) { Text(if (guide != null) "Abrir: ${guide.title}" else "Abrir la música") }
+                ) {
+                    Text(
+                        when {
+                            guide != null -> "Abrir: ${guide.title}"
+                            StepPlayer.isLocal(step.mediaLink) -> "Música: ${step.mediaName.ifBlank { "tu canción" }}"
+                            else -> "Abrir la música"
+                        },
+                        maxLines = 1
+                    )
+                }
                 Spacer(Modifier.height(12.dp))
             }
             Button(
@@ -223,9 +239,15 @@ private fun RoutineScreen(onClose: () -> Unit) {
                 )
             }
             Spacer(Modifier.height(8.dp))
-            if (snapshot.canStop) {
-                TextButton(colors = dialogButtonColors(), onClick = { confirmStop = true }) { Text("Parar rutina") }
-            } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (snapshot.canPause) {
+                    OutlinedButton(onClick = { RoutineEngine.pause(context) }) { Text("Pausar") }
+                }
+                if (snapshot.canStop) {
+                    TextButton(colors = dialogButtonColors(), onClick = { confirmStop = true }) { Text("Parar rutina") }
+                }
+            }
+            if (!snapshot.canStop) {
                 Text("No se puede parar hasta escanear los códigos.", style = MaterialTheme.typography.bodySmall)
             }
         }
@@ -385,6 +407,144 @@ private fun WaitingStep(snapshot: RoutineEngine.Snapshot, step: RoutineStep, onC
             OutlinedButton(onClick = { RoutineEngine.next(context) }, modifier = Modifier.fillMaxWidth()) { Text("Empezar ya") }
             Spacer(Modifier.height(8.dp))
             if (snapshot.canStop) TextButton(colors = dialogButtonColors(), onClick = onStop) { Text("Parar rutina") }
+        }
+    }
+}
+
+/** The routine on hold: where it stopped, and how to carry on. */
+@Composable
+private fun PausedStep(snapshot: RoutineEngine.Snapshot, step: RoutineStep, onStop: () -> Unit) {
+    val context = LocalContext.current
+    val left = snapshot.pausedLeft / 1000
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .safeDrawingPadding()
+            .padding(24.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("Paso ${snapshot.index + 1} de ${snapshot.total}", style = MaterialTheme.typography.labelLarge)
+            Spacer(Modifier.height(8.dp))
+            LinearProgressIndicator(progress = { (snapshot.index + 1f) / snapshot.total }, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(56.dp))
+            Text("En pausa", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f))
+            Spacer(Modifier.height(8.dp))
+            Text(step.title, fontSize = 40.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            if (left > 0) {
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    "%d:%02d".format(left / 60, left % 60),
+                    fontSize = 56.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Light
+                )
+                Text("por delante cuando sigas", style = MaterialTheme.typography.bodyMedium)
+            }
+            if (snapshot.pauseEndsAt > 0) {
+                val time = remember(snapshot.pauseEndsAt) {
+                    java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(snapshot.pauseEndsAt))
+                }
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    "Aún queda un código por escanear: sigue sola a las $time.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Button(onClick = { RoutineEngine.resume(context) }, modifier = Modifier.fillMaxWidth().height(72.dp)) {
+                Text("Seguir", fontSize = 24.sp)
+            }
+            Spacer(Modifier.height(8.dp))
+            if (snapshot.canStop) TextButton(colors = dialogButtonColors(), onClick = onStop) { Text("Parar rutina") }
+        }
+    }
+}
+
+/** An exercise the phone counts by itself, in silence: the step passes when it is done. */
+@Composable
+private fun MoveStep(snapshot: RoutineEngine.Snapshot, step: RoutineStep, now: Long, onStop: () -> Unit) {
+    val context = LocalContext.current
+    val view = androidx.compose.ui.platform.LocalView.current
+    val exercise = Exercise.of(step.exercise)
+    var count by remember(step.id) { mutableStateOf(0) }
+    var available by remember(step.id) { mutableStateOf(true) }
+    androidx.compose.runtime.DisposableEffect(step.id) {
+        var done = false
+        val counter = MoveCounter(context, exercise) { n ->
+            count = n
+            view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
+            if (n >= step.reps && !done) {
+                done = true
+                RoutineEngine.next(context, scanned = true)
+            }
+        }
+        available = counter.available
+        counter.start()
+        onDispose { counter.stop() }
+    }
+    val bounce by androidx.compose.animation.core.animateFloatAsState(
+        if (count % 2 == 0) 1f else 1.12f,
+        androidx.compose.animation.core.spring(dampingRatio = 0.4f),
+        label = "rep"
+    )
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .safeDrawingPadding()
+            .padding(24.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("Paso ${snapshot.index + 1} de ${snapshot.total}", style = MaterialTheme.typography.labelLarge)
+            Spacer(Modifier.height(8.dp))
+            LinearProgressIndicator(progress = { (snapshot.index + 1f) / snapshot.total }, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(32.dp))
+            Text(step.title, fontSize = 36.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(12.dp))
+            Text(step.instructions.ifBlank { exercise.how }, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                "$count",
+                fontSize = 120.sp,
+                fontWeight = FontWeight.ExtraBold,
+                modifier = Modifier.graphicsLayer(scaleX = bounce, scaleY = bounce)
+            )
+            Text("de ${step.reps} ${exercise.unit}", style = MaterialTheme.typography.titleLarge)
+            Spacer(Modifier.height(12.dp))
+            LinearProgressIndicator(
+                progress = { (count.toFloat() / step.reps).coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth().height(10.dp)
+            )
+            if (snapshot.endsAt > 0) {
+                val remaining = ((snapshot.endsAt - now) / 1000).coerceAtLeast(0)
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "Antes de que vuelva a sonar: %d:%02d".format(remaining / 60, remaining % 60),
+                    style = MaterialTheme.typography.titleMedium
+                )
+            }
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            if (!available) {
+                Text("Este móvil no tiene el sensor para contarlas: hazlas y pulsa «Hecho».", textAlign = TextAlign.Center)
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = { RoutineEngine.next(context, scanned = true) }, modifier = Modifier.fillMaxWidth().height(64.dp)) {
+                    Text("Hecho", fontSize = 22.sp)
+                }
+            } else {
+                Text("Sin ruido: solo una vibración corta por cada una.", style = MaterialTheme.typography.bodySmall)
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (snapshot.canPause) OutlinedButton(onClick = { RoutineEngine.pause(context) }) { Text("Pausar") }
+                if (snapshot.canStop) TextButton(colors = dialogButtonColors(), onClick = onStop) { Text("Parar rutina") }
+            }
         }
     }
 }

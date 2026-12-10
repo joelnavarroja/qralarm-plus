@@ -376,14 +376,18 @@ internal fun SoundScreen(scope: ModuleScope) {
                 ) { seconds -> edit { it.copy(gentleWakeUpDurationInSeconds = seconds) } }
                 if (alarm.isUsingCode) {
                     RowDivider()
-                    ChoiceSetting(
-                        title = "Silencio para ir a escanear",
-                        options = Upstream.temporaryMuteSeconds.filter { editable || it <= alarm.temporaryMuteDurationInSeconds },
-                        selected = alarm.temporaryMuteDurationInSeconds,
-                        label = ::secondsLabel,
-                        enabled = editable || alarm.temporaryMuteDurationInSeconds > Upstream.temporaryMuteSeconds.min(),
-                        description = "Tras pulsar «Detener», calla este rato mientras vas a por el código. Después vuelve a sonar."
-                    ) { seconds -> edit { it.copy(temporaryMuteDurationInSeconds = seconds) } }
+                    var hush by remember { mutableIntStateOf(prefs.scanMuteSeconds) }
+                    StepperSetting(
+                        title = "Silencio al pulsar «Detener»",
+                        value = if (hush == 0) "No" else "$hush s",
+                        description = if (hush == 0) "Sigue sonando mientras vas a escanear el código."
+                        else "Al abrir la cámara, el sonido para $hush s; la vibración sigue a golpes al azar. " +
+                            "Después vuelve a sonar hasta que escanees. Vale para todas las alarmas.",
+                        canDecrease = hush > 0,
+                        canIncrease = editable && hush < 15,
+                        onDecrease = { hush = (hush - 1).coerceAtLeast(0); prefs.scanMuteSeconds = hush },
+                        onIncrease = { hush = (hush + 1).coerceAtMost(15); prefs.scanMuteSeconds = hush }
+                    )
                 }
             }
         }

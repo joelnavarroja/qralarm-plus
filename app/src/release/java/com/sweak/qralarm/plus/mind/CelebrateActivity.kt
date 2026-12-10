@@ -450,7 +450,7 @@ private class Piece(val x: Float, val speed: Float, val size: Float, val spin: F
 
 /** A few seconds of falling confetti. */
 @Composable
-private fun Confetti(modifier: Modifier) {
+internal fun Confetti(modifier: Modifier) {
     val colors = listOf(Color(0xFFFFD54F), Color(0xFFFF8A80), Color(0xFF8C9EFF), Color(0xFF80DEEA), Color(0xFF5BD08A), Color(0xFFB39DDB))
     val pieces = remember {
         List(70) {

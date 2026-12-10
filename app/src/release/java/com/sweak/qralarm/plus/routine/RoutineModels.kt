@@ -10,7 +10,24 @@ import java.util.UUID
  * writing the goals of the day plan (today's in the morning, tomorrow's at night).
  */
 @Serializable
-enum class StepMode { TIMER, MANUAL, SCAN, PLAN, CREED }
+enum class StepMode { TIMER, MANUAL, SCAN, PLAN, CREED, MOVE }
+
+/** MOVE steps: what the phone's sensors count. */
+enum class Exercise(val key: String, val label: String, val unit: String, val how: String) {
+    SQUATS(
+        "squats", "Sentadillas", "sentadillas",
+        "Sujeta el móvil contra el pecho con las dos manos y baja hasta que los muslos queden paralelos al suelo. " +
+            "Cuenta solo si bajas y subes de verdad."
+    ),
+    STEPS(
+        "steps", "Pasos", "pasos",
+        "Camina con el móvil en la mano o en el bolsillo. Cuenta el sensor de pasos del móvil."
+    );
+
+    companion object {
+        fun of(key: String?) = entries.firstOrNull { it.key == key } ?: SQUATS
+    }
+}
 
 /** The morning routine starts when the alarm is dismissed; the night one at a set time. */
 enum class RoutineKind(val key: String, val label: String) {
@@ -32,15 +49,23 @@ data class RoutineStep(
     val minutes: Int = 10,
     /** Spotify (or any) link opened when the step starts. Empty = no music. */
     val mediaLink: String = "",
+    /** A readable name for [mediaLink] (a song picked from the phone); empty for links. */
+    val mediaName: String = "",
     val volumePercent: Int = 50,
     /** SCAN: the QR or bar code to scan. Empty until registered. */
     val code: String = "",
     /** Night routine: minute of the day the step starts (it waits until then), or -1 right after the previous one. */
     val atMinute: Int = -1,
     /** Minutes to wait (quietly) after the previous step before this one starts; 0 = right away. */
-    val waitMinutes: Int = 0
+    val waitMinutes: Int = 0,
+    /** MOVE: which exercise, and how many the sensors must count. */
+    val exercise: String = Exercise.SQUATS.key,
+    val reps: Int = 10
 ) {
     val isScan: Boolean get() = mode == StepMode.SCAN && code.isNotBlank()
+    val isMove: Boolean get() = mode == StepMode.MOVE && reps > 0
+    /** Moves on only with proof (a code scanned, the reps counted), never with a tap. */
+    val isProof: Boolean get() = isScan || isMove
 }
 
 object RoutineStore {

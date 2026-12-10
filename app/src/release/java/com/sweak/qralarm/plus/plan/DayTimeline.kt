@@ -73,13 +73,8 @@ object DayTimeline {
                 TimelineKind.ALARM,
                 morning.ringAt + off,
                 title = "Despertador",
-                detail = when {
-                    morning.isClean -> "Arriba a la primera"
-                    morning.dismissedAt == 0L -> "Sin escanear todavía"
-                    morning.snoozes > 0 -> if (morning.snoozes == 1) "Aplazada 1 vez" else "Aplazada ${morning.snoozes} veces"
-                    else -> "Falló la comprobación de despierto"
-                },
-                done = morning.isClean
+                detail = morning.secondsToGetUp?.let { "En pie en ${WakeLog.timeLabel(it)}" } ?: "Sin escanear todavía",
+                done = morning.isUp
             )
             if (prefs.routineEnabled || morning.routineDone) {
                 items += TimelineItem(
