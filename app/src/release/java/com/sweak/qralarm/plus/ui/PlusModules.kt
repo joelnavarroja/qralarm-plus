@@ -9,6 +9,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.EmojiEvents
@@ -417,6 +418,22 @@ internal val plusModules: List<PlusModule> = listOf(
         screen = { TabbedScreen("Progreso", PROGRESS_TABS, 0) { t -> progressPage(it, t) } }
     ),
     PlusModule(
+        key = "rewards",
+        group = ModuleGroup.DAY,
+        title = "Premios",
+        icon = Icons.Rounded.CardGiftcard,
+        isActive = { _, prefs -> com.sweak.qralarm.plus.stats.Rewards.load(prefs).isNotEmpty() },
+        summary = { _, prefs ->
+            val next = com.sweak.qralarm.plus.stats.Rewards.next(prefs)
+            when {
+                next != null -> "${next.reward.text} · ${(next.fraction * 100).toInt()} %"
+                com.sweak.qralarm.plus.stats.Rewards.load(prefs).isEmpty() -> "Prométete algo por cumplir"
+                else -> "Todos conseguidos: ¡canjéalos!"
+            }
+        },
+        screen = { RewardsScreen(it) }
+    ),
+    PlusModule(
         key = "week",
         group = null,
         title = "Tu semana",
@@ -445,15 +462,6 @@ internal val plusModules: List<PlusModule> = listOf(
             "Nivel ${level.number} · ${level.points} pts"
         },
         screen = { TabbedScreen("Progreso", PROGRESS_TABS, 2) { t -> progressPage(it, t) } }
-    ),
-    PlusModule(
-        key = "rewards",
-        group = null,
-        title = "Premios",
-        icon = Icons.Rounded.EmojiEvents,
-        isActive = { _, _ -> true },
-        summary = { _, prefs -> "${com.sweak.qralarm.plus.stats.Rewards.load(prefs).count { !it.earned }} en marcha" },
-        screen = { TabbedScreen("Progreso", PROGRESS_TABS, 3) { t -> progressPage(it, t) } }
     )
 )
 
@@ -610,13 +618,12 @@ internal val setupItems: List<SetupItem> = listOf(
 internal fun pendingSetup(context: Context, prefs: PlusPrefs): Int =
     setupItems.count { it.required && it.visible(context) && it.ok(context, prefs) == false }
 
-internal val PROGRESS_TABS = listOf("Victorias", "Semana", "Mañanas", "Premios")
+internal val PROGRESS_TABS = listOf("Victorias", "Semana", "Mañanas")
 
 @Composable
 internal fun progressPage(scope: ModuleScope, tab: Int) = when (tab) {
     1 -> WeekScreen(scope)
     2 -> MorningsScreen(scope)
-    3 -> RewardsScreen(scope)
     else -> WinsScreen(scope)
 }
 
