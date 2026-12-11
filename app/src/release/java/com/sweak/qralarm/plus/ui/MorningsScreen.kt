@@ -169,7 +169,7 @@ internal fun MorningsSummary(mornings: List<Morning>, onClick: (() -> Unit)?) {
             if (mornings.none { it.isUp }) {
                 Text(
                     "Aquí verás cuánto tardas en levantarte, tus récords, tu nivel y tus medallas. " +
-                        "Cada mañana en pie suma puntos: cuanto antes, más.",
+                        "Levantarte es una de las victorias del día: cada día ganado te sube de nivel.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = muted(),
                     modifier = Modifier.padding(top = 8.dp)
@@ -199,7 +199,7 @@ internal fun MorningsSummary(mornings: List<Morning>, onClick: (() -> Unit)?) {
                 val run = WakeGame.currentRun(mornings)
                 StatPill("Racha <5 min", "$run", Modifier.weight(1f))
             }
-            LevelBar(WakeGame.level(WakeGame.totalPoints(mornings)), Modifier.padding(top = 14.dp))
+            LevelBar(WakeGame.dayLevel(com.sweak.qralarm.plus.stats.Rewards.dayStats(com.sweak.qralarm.plus.PlusPrefs(androidx.compose.ui.platform.LocalContext.current)).won), Modifier.padding(top = 14.dp))
             WeekDots(mornings, Modifier.padding(top = 14.dp))
         }
     }
@@ -226,7 +226,7 @@ internal fun LevelBar(level: WakeLevel, modifier: Modifier = Modifier) {
             Icon(Icons.Rounded.MilitaryTech, contentDescription = null, tint = SunGold, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(6.dp))
             Text("Nivel ${level.number} · ${level.name}", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-            Text("${level.points} pts", style = MaterialTheme.typography.labelLarge, color = SunGold)
+            Text("${level.points} ${if (level.points == 1) "día ganado" else "días ganados"}", style = MaterialTheme.typography.labelLarge, color = SunGold)
         }
         LinearProgressIndicator(
             progress = { level.progress },
@@ -235,7 +235,7 @@ internal fun LevelBar(level: WakeLevel, modifier: Modifier = Modifier) {
             modifier = Modifier.fillMaxWidth().padding(top = 6.dp).height(8.dp)
         )
         Text(
-            "${level.toNext} pts para el nivel ${level.number + 1}",
+            (if (level.toNext == 1) "1 día ganado más" else "${level.toNext} días ganados más") + " para el nivel ${level.number + 1}",
             style = MaterialTheme.typography.labelSmall,
             color = muted(),
             modifier = Modifier.padding(top = 4.dp)

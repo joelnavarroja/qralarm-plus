@@ -388,6 +388,25 @@ internal fun SoundScreen(scope: ModuleScope) {
                         onDecrease = { hush = (hush - 1).coerceAtLeast(0); prefs.scanMuteSeconds = hush },
                         onIncrease = { hush = (hush + 1).coerceAtMost(15); prefs.scanMuteSeconds = hush }
                     )
+                    RowDivider()
+                    var lock by remember { mutableIntStateOf(prefs.alarmEditLockMinutes) }
+                    StepperSetting(
+                        title = "Puedes cambiarla hasta",
+                        value = if (lock % 60 == 0) "${lock / 60} h antes" else "${lock / 60} h ${lock % 60} min antes",
+                        description = "Hasta entonces la cambias o la apagas sin código (una noche que te acuestas tarde). " +
+                            "Más cerca de la hora, solo escaneando. Vale para todas las alarmas.",
+                        canDecrease = editable && lock > 30,
+                        canIncrease = lock < 240,
+                        onDecrease = {
+                            lock = (lock - 30).coerceAtLeast(30); prefs.alarmEditLockMinutes = lock
+                            com.sweak.qralarm.plus.guard.GuardService.instance?.capCancelLock()
+                        },
+                        onIncrease = {
+                            lock = (lock + 30).coerceAtMost(240); prefs.alarmEditLockMinutes = lock
+                            val value = lock
+                            edit(ids = list.orEmpty().filter { it.isUsingCode }.map { it.alarmId }) { it.copy(cancelLockDurationInMinutes = value) }
+                        }
+                    )
                 }
             }
         }

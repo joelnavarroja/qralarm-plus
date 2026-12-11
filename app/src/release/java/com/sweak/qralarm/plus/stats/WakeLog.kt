@@ -41,7 +41,8 @@ data class Morning(
  */
 object WakeLog {
 
-    private const val MORNING_SPAN_MS = 3 * 3_600_000L
+    /** A long, bad morning (snoozes, back to sleep) still counts as one: up to 6 h after the first ring. */
+    private const val MORNING_SPAN_MS = 6 * 3_600_000L
     /** More than a year: the medals and points of the wake-up game are read from here. */
     private const val MAX_ENTRIES = 400
     private val json = Json { ignoreUnknownKeys = true }
@@ -88,10 +89,21 @@ object WakeLog {
      * back to sleep): then the time to get up runs until that last scan.
      * Returns true for the first one: the moment to celebrate.
      */
-    fun onDismiss(prefs: PlusPrefs, now: Long = System.currentTimeMillis()): Boolean {
+    fun onDismiss(prefs: PlusPrefs, now: Long = System.currentTimeMillis(), ringStartedAt: Long = 0): Boolean {
         var first = false
-        updateCurrent(prefs, now) {
+        val found = updateCurrent(prefs, now) {
             if (it.dismissedAt == 0L) { first = true; it.copy(dismissedAt = now) } else it.copy(upAgainAt = now)
+        }
+        if (!found) synchronized(this) {
+            // The ring was not logged (the protection was off when it started, or it lasted for
+            // hours): the morning still counts, from when this ring started.
+            val mornings = load(prefs)
+            val last = mornings.lastOrNull()
+            if (last == null || now - last.ringAt > MORNING_SPAN_MS) {
+                val start = ringStartedAt.takeIf { it in 1 until now } ?: now
+                save(prefs, mornings + Morning(ringAt = start, dismissedAt = now))
+                first = true
+            }
         }
         return first
     }

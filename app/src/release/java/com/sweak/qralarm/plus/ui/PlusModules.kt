@@ -413,7 +413,9 @@ internal val plusModules: List<PlusModule> = listOf(
         icon = Icons.Rounded.EmojiEvents,
         isActive = { _, _ -> true },
         summary = { _, prefs ->
-            "Racha: ${com.sweak.qralarm.plus.stats.Rewards.status(prefs).won} · " + com.sweak.qralarm.plus.stats.WeekSummary.headline(prefs)
+            val run = com.sweak.qralarm.plus.stats.Rewards.status(prefs).won
+            val total = com.sweak.qralarm.plus.stats.Rewards.dayStats(prefs).won
+            "$total ${if (total == 1) "día ganado" else "días ganados"} · racha de $run"
         },
         screen = { TabbedScreen("Progreso", PROGRESS_TABS, 0) { t -> progressPage(it, t) } }
     ),
@@ -458,8 +460,8 @@ internal val plusModules: List<PlusModule> = listOf(
         icon = Icons.Rounded.Insights,
         isActive = { _, _ -> true },
         summary = { _, prefs ->
-            val level = com.sweak.qralarm.plus.stats.WakeGame.level(com.sweak.qralarm.plus.stats.WakeGame.totalPoints(WakeLog.load(prefs)))
-            "Nivel ${level.number} · ${level.points} pts"
+            val level = com.sweak.qralarm.plus.stats.WakeGame.dayLevel(com.sweak.qralarm.plus.stats.Rewards.dayStats(prefs).won)
+            "Nivel ${level.number} · ${level.name}"
         },
         screen = { TabbedScreen("Progreso", PROGRESS_TABS, 2) { t -> progressPage(it, t) } }
     )

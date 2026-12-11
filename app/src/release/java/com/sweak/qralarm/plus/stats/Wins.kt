@@ -9,7 +9,8 @@ enum class WinKind(val title: String) {
     WAKE("En pie"),
     MORNING_ROUTINE("Rutina de mañana"),
     GOALS("Objetivos del día"),
-    FOCUS("Meta de pomodoros"),
+    FOCUS("Jardín del pomodoro"),
+    WORD("Palabra dada"),
     NIGHT_ROUTINE("Rutina de noche")
 }
 
@@ -105,7 +106,16 @@ object Wins {
             WinKind.FOCUS,
             applies = goal > 0 && (triedFocus || (isToday && log.isNotEmpty())),
             done = goal > 0 && pomodoros >= goal,
-            detail = if (pomodoros == 0 && !triedFocus) "Ninguno todavía" else "$pomodoros de $goal"
+            detail = if (pomodoros == 0 && !triedFocus) "Ninguna flor todavía" else "$pomodoros de $goal flores"
+        )
+        val words = com.sweak.qralarm.plus.mind.Word.items(prefs).filter { !it.weekly }
+        val wordsSince = prefs.wordWinsSince.ifBlank { today.also { prefs.wordWinsSince = it } }
+        val wordsDone = words.count { "$day/${it.id}" in prefs.wordDone }
+        val word = Win(
+            WinKind.WORD,
+            applies = words.isNotEmpty() && day >= wordsSince,
+            done = words.isNotEmpty() && wordsDone == words.size,
+            detail = if (words.isEmpty()) "Sin compromisos diarios" else "$wordsDone de ${words.size} cumplidos"
         )
         val nightDone = day in prefs.nightDoneDays
         val night = Win(
@@ -120,7 +130,7 @@ object Wins {
                 else -> "No se hizo"
             }
         )
-        return DayWins(day, listOf(wake, routine, goals, focus, night))
+        return DayWins(day, listOf(wake, routine, goals, focus, word, night))
     }
 
     /** The last [count] days, oldest first, ending today. */

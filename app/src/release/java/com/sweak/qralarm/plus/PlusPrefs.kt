@@ -42,6 +42,13 @@ class PlusPrefs(context: Context) {
      * Seconds the alarm sound stops after pressing «Detener» to go and scan (vibration and flash
      * go on); 0 = it keeps ringing. Despertar's own, in place of QRAlarm's per-alarm mute (≥ 15 s).
      */
+    /**
+     * The longest «Bloqueo de cancelación» of any alarm, in minutes: up to this long before it the
+     * alarm can still be changed (a late night: move it or switch it off). Default 2 h.
+     */
+    var alarmEditLockMinutes: Int
+        get() = sp.getInt("alarm_edit_lock_min", 120)
+        set(v) = sp.edit { putInt("alarm_edit_lock_min", v) }
     var scanMuteSeconds: Int
         get() = sp.getInt("scan_mute_s", 8)
         set(v) = sp.edit { putInt("scan_mute_s", v) }
@@ -272,6 +279,10 @@ class PlusPrefs(context: Context) {
     var winsSince: String
         get() = sp.getString("wins_since", "") ?: ""
         set(v) = sp.edit { putString("wins_since", v) }
+    /** The first day «Palabra dada» counted as a win: older days are not judged by it. */
+    var wordWinsSince: String
+        get() = sp.getString("word_wins_since", "") ?: ""
+        set(v) = sp.edit { putString("word_wins_since", v) }
     /** Days (yyyy-MM-dd) whose night routine was finished, for the day's wins. */
     var nightDoneDays: Set<String>
         get() = sp.getStringSet("night_done_days", null) ?: emptySet()

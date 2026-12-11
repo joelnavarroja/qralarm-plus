@@ -116,11 +116,11 @@ private fun GoodMorning(withRoutine: Boolean, onClose: () -> Unit) {
     val mornings = remember { WakeLog.load(prefs) }
     val today = mornings.lastOrNull()?.takeIf { it.isUp }
     val score = remember { if (today != null) WakeGame.scores(mornings).last() else null }
-    val total = remember { WakeGame.totalPoints(mornings) }
-    val level = remember { WakeGame.level(total) }
-    val levelUp = remember { score != null && WakeGame.level(total - score.points).number < level.number }
+    val todayWins = remember { com.sweak.qralarm.plus.stats.Wins.forDay(prefs, DayPlans.dayKey(prefs, 0)) }
+    val daysWon = remember { com.sweak.qralarm.plus.stats.Rewards.dayStats(prefs).won }
+    val level = remember { WakeGame.dayLevel(daysWon) }
+    val levelUp = remember { todayWins.won && WakeGame.dayLevel(daysWon - 1).number < level.number }
     val newMedals = remember { WakeGame.claimNew(prefs, mornings) }
-    val run = remember { WakeGame.currentRun(mornings) }
     val dayRun = remember { runCatching { com.sweak.qralarm.plus.stats.Rewards.status(prefs) }.getOrNull() }
     val prize = remember { runCatching { com.sweak.qralarm.plus.stats.Rewards.next(prefs) }.getOrNull() }
     val goals = remember { DayPlans.today(prefs).written }
@@ -129,17 +129,12 @@ private fun GoodMorning(withRoutine: Boolean, onClose: () -> Unit) {
         Affirmations.pick(prefs)?.let { "«$it»" }
             ?: Quotes.pick(com.sweak.qralarm.plus.mind.Quote.Tag.MORNING).let { "«${it.text}» — ${it.author}" }
     }
-    // The points come in one by one, like a game's score.
+    // What went well comes in one by one, like a game's score.
     var shown by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) {
         val parts = score?.parts?.size ?: 0
         repeat(parts) { delay(450); shown = it + 1 }
     }
-    val counted by animateIntAsState(
-        score?.parts?.take(shown)?.sumOf { it.second } ?: 0,
-        animationSpec = tween(400),
-        label = "points"
-    )
     val party = score?.record == true || levelUp || newMedals.isNotEmpty()
     val pulse by rememberInfiniteTransition(label = "pulse").animateFloat(
         1f, 1.08f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "scale"
@@ -179,13 +174,25 @@ private fun GoodMorning(withRoutine: Boolean, onClose: () -> Unit) {
             }
             SettingsGroup {
                 Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("+$counted", fontSize = 56.sp, fontWeight = FontWeight.ExtraBold, color = Sun)
-                    Text("puntos esta mañana", style = MaterialTheme.typography.bodyMedium, color = muted())
+                    Text(
+                        "${todayWins.achieved} de ${todayWins.possible}",
+                        fontSize = 56.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Sun
+                    )
+                    Text("victorias de hoy", style = MaterialTheme.typography.bodyMedium, color = muted())
+                    Text(
+                        com.sweak.qralarm.plus.ui.dayLine(todayWins),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
                     Spacer(Modifier.height(10.dp))
-                    score.parts.take(shown).forEach { (label, points) ->
-                        Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                    score.parts.take(shown).forEach { (label, _) ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("✓", fontWeight = FontWeight.Bold, color = Sun, modifier = Modifier.width(24.dp))
                             Text(label, modifier = Modifier.weight(1f))
-                            Text("+$points", fontWeight = FontWeight.Bold, color = Sun)
                         }
                     }
                     Spacer(Modifier.height(12.dp))
@@ -222,17 +229,6 @@ private fun GoodMorning(withRoutine: Boolean, onClose: () -> Unit) {
                         }
                     }
                 }
-            }
-        }
-        if (run >= 2) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.LocalFireDepartment, contentDescription = null, tint = Sun)
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    "$run mañanas seguidas en menos de 5 min",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
             }
         }
         if (prize != null) {

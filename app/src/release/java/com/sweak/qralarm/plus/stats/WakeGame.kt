@@ -118,6 +118,16 @@ object WakeGame {
         return WakeLevel(n + 1, name, points, levelStart(n), levelStart(n + 1))
     }
 
+    /** Days won where level n+1 starts: 0, 2, 5, 9, 14, 20… (the one score of the app is the day won). */
+    private fun dayLevelStart(n: Int) = n * (n + 3) / 2
+
+    fun dayLevel(daysWon: Int): WakeLevel {
+        var n = 0
+        while (dayLevelStart(n + 1) <= daysWon) n++
+        val name = LEVEL_NAMES.getOrNull(n) ?: "${LEVEL_NAMES.last()} ${n - LEVEL_NAMES.size + 2}"
+        return WakeLevel(n + 1, name, daysWon, dayLevelStart(n), dayLevelStart(n + 1))
+    }
+
     /** Mornings in a row, ending with the latest, up in under 5 min. */
     fun currentRun(mornings: List<Morning>): Int =
         mornings.asReversed().takeWhile { (it.secondsToGetUp ?: Long.MAX_VALUE) <= RUN_SECONDS }.size

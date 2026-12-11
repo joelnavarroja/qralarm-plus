@@ -207,6 +207,7 @@ class GuardService : AccessibilityService() {
         UpdateScheduler.ensureScheduled(this)
         raiseGentleWakeUp()
         handOverScanMute()
+        capCancelLock()
         ClockGuard.onTick(this, prefs)
         ContextCompat.registerReceiver(
             this,
@@ -288,7 +289,8 @@ class GuardService : AccessibilityService() {
                 }
                 prefs.nextAlarmMillis = next
                 try {
-                    prefs.alarmsWithoutCancelLock = Upstream.allAlarms(this@GuardService).count {
+                    capCancelLock()
+                prefs.alarmsWithoutCancelLock = Upstream.allAlarms(this@GuardService).count {
                         it.isAlarmEnabled && (!it.isUsingCode || it.cancelLockDurationInMinutes == 0)
                     }
                 } catch (_: Throwable) {
@@ -335,6 +337,22 @@ class GuardService : AccessibilityService() {
         }
     }
 
+    /**
+     * No alarm stays uneditable for more than [PlusPrefs.alarmEditLockMinutes] before it rings:
+     * a long «Bloqueo de cancelación» would keep the alarm out of reach all night.
+     */
+    fun capCancelLock() {
+        val cap = prefs.alarmEditLockMinutes
+        scope.launch {
+            if (Upstream.isAlarmRinging(this@GuardService)) return@launch
+            runCatching {
+                Upstream.allAlarms(this@GuardService)
+                    .filter { it.isUsingCode && it.cancelLockDurationInMinutes > cap && !it.isAlarmRunning }
+                    .forEach { alarm -> Upstream.editAlarmSound(this@GuardService, alarm.alarmId) { it.copy(cancelLockDurationInMinutes = cap) } }
+            }
+        }
+    }
+
     private fun guardsActive(now: Long) = now - ringingSince < prefs.maxGuardMinutes * 60_000L
 
     private fun onRingingStarted(now: Long) {
@@ -357,6 +375,7 @@ class GuardService : AccessibilityService() {
         AlarmFlash.stop()
         AlarmGlow.stop()
         ringing = false
+        val ringStartedAt = ringingSince
         ringingSince = 0L
         prefs.ringingSince = 0L
         val alarmId = ringingAlarmId
@@ -378,13 +397,13 @@ class GuardService : AccessibilityService() {
                 snoozedAlarmId = alarmId
                 return@launch
             }
-            onUp(alarmId)
+            onUp(alarmId, ringStartedAt)
         }
     }
 
     /** The user got the alarm off for good: log it, plan the wake-up check, start the routine. */
-    private fun onUp(alarmId: Long?) {
-        val firstUp = WakeLog.onDismiss(prefs)
+    private fun onUp(alarmId: Long?, ringStartedAt: Long = 0) {
+        val firstUp = WakeLog.onDismiss(prefs, ringStartedAt = ringStartedAt)
         if (alarmId != null) WakeCheck.schedule(this, alarmId)
         val routine = prefs.routineEnabled || prefs.routineActive
         val interrupted = prefs.routineActive && !RoutineEngine.isStale(prefs)

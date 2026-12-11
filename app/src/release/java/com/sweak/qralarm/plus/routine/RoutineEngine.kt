@@ -404,6 +404,25 @@ object RoutineEngine {
         _version.value = System.nanoTime()
     }
 
+    const val SNOOZE_MINUTES = 10
+
+    /** «Aplazar» on a night routine alert: this step comes back, ringing, in [minutes]. */
+    fun snooze(context: Context, minutes: Int = SNOOZE_MINUTES) {
+        val prefs = PlusPrefs(context)
+        if (!prefs.routineActive) return
+        val steps = steps(prefs)
+        val index = prefs.routineStepIndex
+        val step = steps.getOrNull(index) ?: return
+        handler.removeCallbacksAndMessages(null)
+        clearPause(prefs)
+        val at = System.currentTimeMillis() + minutes * 60_000L
+        prefs.routineStepEndsAt = at
+        prefs.routineWaitUntil = at
+        scheduleStepEnd(context, index, at)
+        showWaiting(context, step, at)
+        _version.value = System.nanoTime()
+    }
+
     /** "Empezar" on a night routine alert: the routine screen, and the step's music or guide. */
     fun answerAlert(context: Context) {
         val prefs = PlusPrefs(context)
@@ -454,6 +473,7 @@ object RoutineEngine {
             title,
             text,
             primary = ReminderActivity.Answer(if (waitingUntil > 0) "Ver la rutina" else "Empezar", ReminderActivity.ACTION_ROUTINE),
+            secondary = if (waitingUntil > 0) null else ReminderActivity.Answer("Aplazar $SNOOZE_MINUTES min", ReminderActivity.ACTION_SNOOZE_ROUTINE),
             close = "Vale"
         )
         AlarmLike.show(context, ALERT_ID, builder, screen, ALERT_REQUEST_CODE)

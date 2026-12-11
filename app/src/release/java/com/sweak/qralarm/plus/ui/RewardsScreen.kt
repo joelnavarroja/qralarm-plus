@@ -372,6 +372,8 @@ private fun RewardDialog(initial: Reward, isNew: Boolean, today: String, onDismi
                     placeholder = { Text("Para estrenarla el día que…") },
                     modifier = Modifier.fillMaxWidth()
                 )
+                // One score for everything: new rewards count days won. Older ones may still be switched to it.
+                if (initial.goal != RewardGoal.DAYS) {
                 Text("Qué cuenta", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                     RewardGoal.entries.forEachIndexed { i, g ->
@@ -385,6 +387,7 @@ private fun RewardDialog(initial: Reward, isNew: Boolean, today: String, onDismi
                 }
                 if (goal == RewardGoal.FAST) {
                     Stepper("En pie en menos de", "$limit min", limit > 1, limit < 30, { limit-- }, { limit++ })
+                }
                 }
                 Stepper("Cuántos", Rewards.lengthLabel(Rewards.LENGTHS[index]), index > 0, index < Rewards.LENGTHS.lastIndex, { index-- }, { index++ })
                 Text(
@@ -600,7 +603,7 @@ internal fun RewardsScreen(scope: ModuleScope) {
 
         item {
             Note(
-                "Elige qué cuenta: días ganados (más de la mitad de tus victorias), mañanas en pie rápido o rutina hecha. " +
+                "Los premios cuentan días ganados, la única puntuación de la app: ganas el día con más de la mitad de lo que toca hoy. " +
                     "Fallar un día no borra nada; dos seguidos, sí: ese premio vuelve a empezar. Por la tarde te avisa si hoy es día clave " +
                     "o si hoy puedes conseguir uno."
             )

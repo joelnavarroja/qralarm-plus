@@ -522,9 +522,9 @@ private fun FocusGarden(prefs: PlusPrefs, log: List<com.sweak.qralarm.plus.stats
             }
             Text(
                 when {
-                    grown >= goal -> "¡Jardín completo! Hoy has cumplido."
+                    grown >= goal -> "¡Jardín completo! Victoria del día conseguida."
                     goal - grown == 1 -> "Te falta 1 flor para completar el jardín."
-                    else -> "Te faltan ${goal - grown} flores para completar el jardín."
+                    else -> "Te faltan ${goal - grown} flores para completar el jardín y sumar una victoria al día."
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = if (grown >= goal) Ok else LocalContentColor.current

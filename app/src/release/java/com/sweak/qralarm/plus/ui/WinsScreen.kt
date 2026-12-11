@@ -20,6 +20,7 @@ import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.Handshake
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Timer
@@ -54,6 +55,7 @@ private fun WinKind.icon(): ImageVector = when (this) {
     WinKind.MORNING_ROUTINE -> Icons.Rounded.WbSunny
     WinKind.GOALS -> Icons.Rounded.Flag
     WinKind.FOCUS -> Icons.Rounded.Timer
+    WinKind.WORD -> Icons.Rounded.Handshake
     WinKind.NIGHT_ROUTINE -> Icons.Rounded.NightsStay
 }
 
@@ -62,11 +64,12 @@ private fun WinKind.short(): String = when (this) {
     WinKind.MORNING_ROUTINE -> "Rutina"
     WinKind.GOALS -> "Plan"
     WinKind.FOCUS -> "Foco"
+    WinKind.WORD -> "Palabra"
     WinKind.NIGHT_ROUTINE -> "Noche"
 }
 
 /** "Te falta 1 para ganar el día", "¡Día ganado!"… */
-private fun dayLine(day: DayWins): String {
+internal fun dayLine(day: DayWins): String {
     if (day.possible == 0) return "Hoy aún no hay nada que contar"
     if (day.achieved == day.possible) return "¡Día redondo! ${day.achieved} de ${day.possible}"
     if (day.won) return "¡Día ganado! ${day.achieved} de ${day.possible}"
@@ -121,7 +124,7 @@ internal fun WinsCard(scope: ModuleScope) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.EmojiEvents, contentDescription = null, tint = Gold)
                 Spacer(Modifier.width(8.dp))
-                Text("Victorias de hoy", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Text("Gana el día", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 if (streak > 0) {
                     Icon(Icons.Rounded.LocalFireDepartment, contentDescription = null, tint = Fire, modifier = Modifier.size(18.dp))
                     Text("$streak", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -232,7 +235,8 @@ internal fun WinsScreen(scope: ModuleScope) {
                         val action = when {
                             win.done -> null
                             win.kind == WinKind.GOALS -> "Plan" to { scope.open("plan") }
-                            win.kind == WinKind.FOCUS && win.applies && !Pomodoro.isRunning(prefs) -> "Empezar" to { scope.open("focus") }
+                            win.kind == WinKind.FOCUS && win.applies && !Pomodoro.isRunning(prefs) -> "Plantar" to { scope.open("focus") }
+                            win.kind == WinKind.WORD && win.applies -> "Marcar" to { scope.open("creed") }
                             win.kind == WinKind.NIGHT_ROUTINE && !win.applies -> "Activar" to { scope.open("night") }
                             win.kind == WinKind.MORNING_ROUTINE && !prefs.routineEnabled -> "Activar" to { scope.open("morning") }
                             else -> null
@@ -297,8 +301,10 @@ internal fun WinsScreen(scope: ModuleScope) {
 
         item {
             Note(
-                "Cada día cuenta solo lo que toca ese día: sin alarma no cuenta levantarse, y sin plan no cuentan los " +
-                    "objetivos. Ganas el día con más de la mitad. No hay nada que apuntar: se cuenta solo al hacerlo."
+                "Una sola puntuación: días ganados. Ganas el día con más de la mitad de lo que toca hoy (sin alarma no " +
+                    "cuenta levantarse, sin plan no cuentan los objetivos). Todo suma ahí: levantarte, rutinas, plan, palabra " +
+                    "dada y el jardín del pomodoro. Tu nivel, tus premios y tu racha se miden en días ganados. " +
+                    "Fallar un día no pasa nada; dos seguidos, sí."
             )
         }
     }
