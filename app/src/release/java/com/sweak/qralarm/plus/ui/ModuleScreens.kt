@@ -101,7 +101,7 @@ internal fun RingingScreen(scope: ModuleScope) {
                     "Cambiar de tono a",
                     if (after == 0) "Nunca" else if (after % 60 == 0) "${after / 60} min" else "${after / 60} min ${after % 60} s",
                     editable || after > 0,
-                    if (after == 0) "Suena siempre el mismo tono." else "Pasado ese tiempo sonando, el tono cambia a «${com.sweak.qralarm.plus.guard.AlarmChaos.Tone.of(prefs.alarmSecondTone).label}», más fuerte.",
+                    if (after == 0) "Suena siempre el mismo tono." else "Pasado ese tiempo sonando, el tono cambia a «${com.sweak.qralarm.plus.guard.AlarmChaos.Tone.of(prefs.alarmSecondTone).label}», y cada vez que pasa otro tanto, a otro distinto.",
                     // Sooner is always allowed; later or never, only away from the alarm.
                     canDecrease = after > 30 || (editable && after > 0),
                     canIncrease = editable && after < 600,

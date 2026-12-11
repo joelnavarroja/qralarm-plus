@@ -444,6 +444,15 @@ object Rewards {
         val prefs = PlusPrefs(context)
         val earned = mutableListOf<Reward>()
         progress(prefs, earned)
+        // Half-way there: a first look at the photo, once per reward (and per round of it).
+        if (earned.isEmpty()) {
+            progress(prefs).firstOrNull { p ->
+                !p.reward.earned && p.reward.days >= 4 && p.won * 2 >= p.reward.days && "${p.reward.id}/${p.reward.since}" !in prefs.rewardHalfShown
+            }?.let { half ->
+                prefs.rewardHalfShown = prefs.rewardHalfShown + "${half.reward.id}/${half.reward.since}"
+                RewardRevealActivity.show(context, half.reward, half = half.won)
+            }
+        }
         if (earned.size == 1) {
             // One reward: its own moment, with the photo uncovering itself and a fanfare.
             RewardRevealActivity.show(context, earned.first())

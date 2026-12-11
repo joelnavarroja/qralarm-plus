@@ -64,6 +64,7 @@ class RewardRevealActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val id = intent.getStringExtra(EXTRA_ID).orEmpty()
+        val half = intent.getIntExtra(EXTRA_HALF, -1)
         val prefs = PlusPrefs(this)
         val reward = Rewards.load(prefs).firstOrNull { it.id == id } ?: return finish()
         if (savedInstanceState == null) Soundscape.fanfare()
@@ -72,6 +73,7 @@ class RewardRevealActivity : ComponentActivity() {
             PlusTheme {
                 Reveal(
                     reward = reward,
+                    half = half,
                     daysWon = runCatching { Rewards.dayStats(prefs).won }.getOrDefault(0),
                     onEnjoy = {
                         Rewards.enjoy(prefs, reward.id)
@@ -94,17 +96,19 @@ class RewardRevealActivity : ComponentActivity() {
 
     companion object {
         private const val EXTRA_ID = "id"
+        private const val EXTRA_HALF = "half"
         private const val NOTIFICATION_ID = 7_960
         private const val CHANNEL_ID = "plus_reward_reveal"
 
-        fun intent(context: Context, reward: Reward): Intent =
+        fun intent(context: Context, reward: Reward, half: Int = -1): Intent =
             Intent(context, RewardRevealActivity::class.java)
                 .putExtra(EXTRA_ID, reward.id)
+                .putExtra(EXTRA_HALF, half)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
         /** A reward was reached: its screen now (or as soon as the phone is looked at). */
-        fun show(context: Context, reward: Reward) {
-            val screen = intent(context, reward)
+        fun show(context: Context, reward: Reward, half: Int = -1) {
+            val screen = intent(context, reward, half)
             val manager = context.getSystemService(NotificationManager::class.java)
             manager.createNotificationChannel(
                 android.app.NotificationChannel(CHANNEL_ID, "Premio conseguido", NotificationManager.IMPORTANCE_HIGH)
@@ -116,8 +120,8 @@ class RewardRevealActivity : ComponentActivity() {
                     NotificationCompat.Builder(context, CHANNEL_ID)
                         .setSmallIcon(R.drawable.ic_qralarm)
                         .setColor(com.sweak.qralarm.plus.PlusNotify.ACCENT)
-                        .setContentTitle("¡Lo has conseguido!")
-                        .setContentText("«${reward.text}» es tuyo. Toca para verlo.")
+                        .setContentTitle(if (half >= 0) "¡Mitad del camino!" else "¡Lo has conseguido!")
+                        .setContentText(if (half >= 0) "Ya puedes ver la mitad de «${reward.text}»." else "«${reward.text}» es tuyo. Toca para verlo.")
                         .setPriority(NotificationCompat.PRIORITY_MAX)
                         .setContentIntent(open)
                         .setFullScreenIntent(open, true)
@@ -133,13 +137,14 @@ class RewardRevealActivity : ComponentActivity() {
 private val Gold = Color(0xFFFFC94D)
 
 @Composable
-private fun Reveal(reward: Reward, daysWon: Int, onEnjoy: () -> Unit, onLater: () -> Unit) {
+private fun Reveal(reward: Reward, half: Int, daysWon: Int, onEnjoy: () -> Unit, onLater: () -> Unit) {
+    val halfway = half >= 0
     val reveal = remember { Animatable(0f) }
     val title = remember { Animatable(0f) }
     val rest = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
         delay(300)
-        reveal.animateTo(1f, tween(3_200, easing = FastOutSlowInEasing))
+        reveal.animateTo(if (halfway) 0.5f else 1f, tween(3_200, easing = FastOutSlowInEasing))
     }
     LaunchedEffect(Unit) {
         delay(900)
@@ -162,7 +167,7 @@ private fun Reveal(reward: Reward, daysWon: Int, onEnjoy: () -> Unit, onLater: (
                 RewardPhoto(reward.photo, reveal.value, Modifier.fillMaxWidth().height(300.dp).scale(0.92f + 0.08f * reveal.value), rounded = 28)
             }
             Text(
-                "¡ES TUYO!",
+                if (halfway) "¡MITAD DEL CAMINO!" else "¡ES TUYO!",
                 fontSize = 44.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = Gold,
@@ -177,7 +182,8 @@ private fun Reveal(reward: Reward, daysWon: Int, onEnjoy: () -> Unit, onLater: (
             )
             Column(Modifier.alpha(rest.value), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    "Te lo prometiste el $since. ${reward.days} ${reward.unit} después, lo has cumplido." +
+                    if (halfway) "Llevas $half de ${reward.days} ${reward.unit} desde el $since. Ya ves la mitad: la otra mitad es tuya si sigues así."
+                    else "Te lo prometiste el $since. ${reward.days} ${reward.unit} después, lo has cumplido." +
                         if (daysWon > reward.days) " Ya llevas $daysWon días ganados en total." else "",
                     style = MaterialTheme.typography.bodyLarge,
                     textAlign = TextAlign.Center
@@ -197,13 +203,19 @@ private fun Reveal(reward: Reward, daysWon: Int, onEnjoy: () -> Unit, onLater: (
                     textAlign = TextAlign.Center
                 )
                 Spacer(Modifier.height(4.dp))
-                Button(
+                if (halfway) Button(
+                    onClick = onLater,
+                    colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Color(0xFF2A1A00)),
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.fillMaxWidth().height(60.dp)
+                ) { Text("A por la otra mitad", fontSize = 20.sp, fontWeight = FontWeight.Bold) }
+                else Button(
                     onClick = onEnjoy,
                     colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Color(0xFF2A1A00)),
                     shape = RoundedCornerShape(18.dp),
                     modifier = Modifier.fillMaxWidth().height(60.dp)
                 ) { Text(if (reward.amount > 0) "Me lo doy · ${reward.amount} €" else "Me lo doy", fontSize = 20.sp, fontWeight = FontWeight.Bold) }
-                TextButton(onClick = onLater) { Text("Más adelante") }
+                if (!halfway) TextButton(onClick = onLater) { Text("Más adelante") }
             }
         }
         Confetti(Modifier.fillMaxSize())

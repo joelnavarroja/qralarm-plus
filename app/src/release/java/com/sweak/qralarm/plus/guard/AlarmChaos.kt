@@ -154,6 +154,7 @@ object AlarmChaos {
     private var hushedUntil = 0L
     private var switchAfterMs = 0L
     private var tone = Tone.AIR_HORN
+    private var firstTone = Tone.AIR_HORN
 
     private val escalate = object : Runnable {
         override fun run() {
@@ -163,7 +164,14 @@ object AlarmChaos {
             if (now - startedAt >= switchAfterMs) {
                 // QRAlarm's own tone stays silent (renewed before it would come back) …
                 Upstream.muteRingingFor(ctx, 20)
-                // … and the second tone plays, unless the scan's silence is on.
+                // … and the tones take turns: the chosen one, then the next every same stretch.
+                val stage = ((now - startedAt - switchAfterMs) / switchAfterMs).toInt()
+                val wanted = Tone.entries[(firstTone.ordinal + stage) % Tone.entries.size]
+                if (wanted != tone) {
+                    player?.let { runCatching { it.stop() }; it.release() }
+                    player = null
+                    tone = wanted
+                }
                 val p = player ?: startPlayer(ctx).also { player = it }
                 if (p != null) {
                     if (now < hushedUntil) { if (p.isPlaying) p.pause() } else if (!p.isPlaying) p.start()
@@ -218,6 +226,7 @@ object AlarmChaos {
         }
         if (prefs.alarmSecondToneAfterSeconds > 0) {
             tone = Tone.of(prefs.alarmSecondTone)
+            firstTone = tone
             switchAfterMs = prefs.alarmSecondToneAfterSeconds * 1000L
             handler.postDelayed(escalate, 1_000L)
         }

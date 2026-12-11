@@ -34,6 +34,10 @@ class PlusPrefs(context: Context) {
     var alarmVolumeWaves: Boolean
         get() = sp.getBoolean("alarm_volume_waves", true)
         set(v) = sp.edit { putBoolean("alarm_volume_waves", v) }
+    /** Rewards whose half-way moment was shown: "id/since". */
+    var rewardHalfShown: Set<String>
+        get() = sp.getStringSet("reward_half", null) ?: emptySet()
+        set(v) = sp.edit { putStringSet("reward_half", v) }
     /** The weekly reviews (stats/WeeklyReview.kt), as JSON. */
     var weeklyReviewsJson: String?
         get() = sp.getString("weekly_reviews", null)
