@@ -5,13 +5,21 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -70,10 +78,13 @@ class PauseActivity : ComponentActivity() {
         val label = AppBlocker.cachedLabel(this, pkg)
         val (closedToday, _) = PauseGate.count(prefs, PauseGate.startOfToday())
         val nextGoal = DayPlans.today(prefs).written.firstOrNull { !it.done && it.text.isNotBlank() }?.text
+        val usage = AppUsage.day(prefs)[pkg]
+        val reward = runCatching { com.sweak.qralarm.plus.stats.Rewards.next(prefs) }.getOrNull()
         setContent {
             PlusTheme {
                 BackHandler { stayOut(prefs, pkg) }
                 Pause(
+                    pkg = pkg,
                     label = label,
                     again = again,
                     soft = soft,
@@ -81,7 +92,23 @@ class PauseActivity : ComponentActivity() {
                     graceMinutes = prefs.pauseGraceMinutes,
                     closedToday = closedToday,
                     nextGoal = nextGoal,
+                    usage = usage,
+                    reward = reward,
                     onStayOut = { stayOut(prefs, pkg) },
+                    onBreathe = {
+                        PauseGate.keptClosed(prefs, pkg)
+                        com.sweak.qralarm.plus.mind.PracticeActivity.launch(this, com.sweak.qralarm.plus.mind.Guide.BREATH, 1)
+                        finish()
+                    },
+                    onGoal = {
+                        PauseGate.keptClosed(prefs, pkg)
+                        startActivity(
+                            Intent(this, com.sweak.qralarm.plus.ui.PlusActivity::class.java)
+                                .putExtra(com.sweak.qralarm.plus.ui.PlusActivity.EXTRA_OPEN, "plan")
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                        )
+                        finish()
+                    },
                     onOpen = {
                         PauseGate.pass(prefs, pkg)
                         packageManager.getLaunchIntentForPackage(pkg)?.let { startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
@@ -107,9 +134,14 @@ class PauseActivity : ComponentActivity() {
 
 private val Calm = Color(0xFF7FD8C8)
 private val OnCalm = Color(0xFF10232A)
+private val Sun = Color(0xFFF2C56B)
+
+/** What the app is for this time: something concrete, or just the habit. */
+private enum class Why { NONE, CONCRETE, HABIT }
 
 @Composable
 private fun Pause(
+    pkg: String,
     label: String,
     again: Boolean,
     soft: Boolean,
@@ -117,28 +149,41 @@ private fun Pause(
     graceMinutes: Int,
     closedToday: Int,
     nextGoal: String?,
+    usage: AppUsage.Day?,
+    reward: com.sweak.qralarm.plus.stats.RewardProgress?,
     onStayOut: () -> Unit,
+    onBreathe: () -> Unit,
+    onGoal: () -> Unit,
     onOpen: () -> Unit
 ) {
     var left by remember { mutableIntStateOf(seconds) }
+    var why by remember { mutableStateOf(Why.NONE) }
     LaunchedEffect(Unit) {
         while (left > 0) {
             delay(1_000)
             left--
         }
     }
+    // One slow breath: 4 s in, 6 s out.
     val breath = rememberInfiniteTransition(label = "breath")
-    // 4 s in, 4 s out.
-    val scale by breath.animateFloat(0.78f, 1.08f, infiniteRepeatable(tween(4_000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "scale")
+    val t by breath.animateFloat(0f, 1f, infiniteRepeatable(tween(10_000, easing = LinearEasing)), label = "t")
+    val inhaling = t < 0.4f
+    val phase = if (inhaling) t / 0.4f else (t - 0.4f) / 0.6f
+    val eased = ((1 - kotlin.math.cos(Math.PI * phase)) / 2).toFloat()
+    val scale = if (inhaling) 0.72f + 0.34f * eased else 1.06f - 0.34f * eased
+    val ring = if (seconds > 0) 1f - left / seconds.toFloat() else 1f
 
     Column(
         Modifier
             .fillMaxSize()
             .safeDrawingPadding()
-            .padding(horizontal = 28.dp, vertical = 24.dp),
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 28.dp, vertical = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Spacer(Modifier.weight(0.8f))
+        Spacer(Modifier.height(16.dp))
+        com.sweak.qralarm.plus.ui.AppIcon(pkg, 44)
+        Spacer(Modifier.height(12.dp))
         Text(
             when {
                 again -> "Llevas un rato en $label"
@@ -150,72 +195,129 @@ private fun Pause(
             color = Color.White,
             textAlign = TextAlign.Center
         )
-        Text(
-            when {
-                again && soft -> "Es tarde: el día ya está ganado. Ciérralo tú."
-                again -> "Tú mandas en tu tiempo. ¿Esto te acerca a tu objetivo?"
-                soft -> "Descansar también es rendir: mañana vas a por todas."
-                else -> "Respira y decide tú: ¿esto te acerca a lo que quieres?"
-            },
-            style = MaterialTheme.typography.bodyLarge,
-            color = Color.White.copy(alpha = 0.7f),
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 8.dp)
-        )
-        Spacer(Modifier.height(40.dp))
-        Box(Modifier.size(220.dp), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.fillMaxSize().scale(scale)) {
-                drawCircle(Brush.radialGradient(listOf(Calm.copy(alpha = 0.35f), Calm.copy(alpha = 0.05f))))
-                drawCircle(Calm.copy(alpha = 0.6f), style = Stroke(width = 2.dp.toPx()))
-            }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                if (left > 0) Text("$left", fontSize = 56.sp, fontWeight = FontWeight.Light, color = Color.White)
-                else Text("Tú decides", style = MaterialTheme.typography.titleLarge, color = Color.White)
-                Text(
-                    if (scale < 0.93f) "Suelta" else "Inspira",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = Calm
+        if (usage != null && usage.opens > 0) {
+            Text(
+                "Hoy: ${usage.opens} ${if (usage.opens == 1) "vez" else "veces"} · ${AppLimit.duration(usage.millis)}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Sun,
+                modifier = Modifier.padding(top = 6.dp)
+            )
+        }
+        Spacer(Modifier.height(28.dp))
+        Box(Modifier.size(200.dp), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.fillMaxSize()) {
+                val r = size.minDimension / 2 * 0.8f * scale
+                drawCircle(Brush.radialGradient(listOf(Calm.copy(alpha = 0.40f), Calm.copy(alpha = 0.04f)), radius = r * 1.3f), radius = r * 1.3f)
+                drawCircle(Calm.copy(alpha = 0.5f), radius = r, style = Stroke(1.5.dp.toPx()))
+                val inset = 3.dp.toPx()
+                drawArc(
+                    Color.White.copy(alpha = 0.7f), -90f, 360f * ring, false,
+                    topLeft = androidx.compose.ui.geometry.Offset(inset, inset),
+                    size = androidx.compose.ui.geometry.Size(size.width - inset * 2, size.height - inset * 2),
+                    style = Stroke(3.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
                 )
             }
+            Text(
+                if (left > 0) (if (inhaling) "Inspira" else "Suelta") else "Tú decides",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Light,
+                color = Color.White
+            )
         }
-        Spacer(Modifier.height(32.dp))
+        Spacer(Modifier.height(24.dp))
+        // What you are really after today: the next goal, and the reward waiting at the end.
         if (nextGoal != null) {
             Text("Tu siguiente objetivo", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.5f))
-            Text(
-                nextGoal,
-                style = MaterialTheme.typography.titleMedium,
-                color = Color.White,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 4.dp)
-            )
+            Text(nextGoal, style = MaterialTheme.typography.titleMedium, color = Color.White, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 2.dp))
+        }
+        if (reward != null) {
+            Row(
+                Modifier.padding(top = 14.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.White.copy(alpha = 0.07f)).padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (reward.reward.photo.isNotBlank()) {
+                    com.sweak.qralarm.plus.ui.RewardPhoto(reward.reward.photo, reward.fraction, Modifier.size(56.dp), rounded = 14)
+                    Spacer(Modifier.size(12.dp))
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(reward.reward.text, style = MaterialTheme.typography.titleSmall, color = Sun)
+                    Text(
+                        if (reward.left == 0) "Ya es tuyo" else "Te faltan ${reward.left} ${reward.reward.unit}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.7f)
+                    )
+                }
+            }
         }
         if (closedToday > 0) {
             Text(
-                "Hoy has ganado $closedToday ${if (closedToday == 1) "vez" else "veces"}. Vas fuerte.",
+                "Hoy has ganado $closedToday ${if (closedToday == 1) "vez" else "veces"} a la tentación.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = Calm,
                 modifier = Modifier.padding(top = 12.dp)
             )
         }
-        Spacer(Modifier.weight(1f))
-        Button(
-            onClick = onStayOut,
-            shape = RoundedCornerShape(18.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Calm, contentColor = OnCalm),
-            modifier = Modifier.fillMaxWidth().height(58.dp)
-        ) { Text("Me quedo con lo mío", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) }
-        Spacer(Modifier.height(12.dp))
-        OutlinedButton(
-            onClick = onOpen,
-            enabled = left == 0,
-            shape = RoundedCornerShape(18.dp),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White, disabledContentColor = Color.White.copy(alpha = 0.35f)),
-            modifier = Modifier.fillMaxWidth().height(52.dp)
-        ) {
-            Text(
-                if (left > 0) "Abrir $label en $left s" else "Abrir $label $graceMinutes min",
-                style = MaterialTheme.typography.titleSmall
-            )
+        Spacer(Modifier.height(24.dp))
+        when {
+            why == Why.HABIT -> {
+                Text(
+                    "Bien visto. En vez de eso:",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color.White
+                )
+                Spacer(Modifier.height(10.dp))
+                Button(
+                    onClick = onBreathe,
+                    shape = RoundedCornerShape(18.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Calm, contentColor = OnCalm),
+                    modifier = Modifier.fillMaxWidth().height(54.dp)
+                ) { Text("Respirar 1 minuto", style = MaterialTheme.typography.titleMedium) }
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = if (nextGoal != null) onGoal else onStayOut,
+                    shape = RoundedCornerShape(18.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                    modifier = Modifier.fillMaxWidth().height(52.dp)
+                ) { Text(if (nextGoal != null) "Ir a por mi objetivo" else "Volver a lo mío") }
+                TextButton(onClick = onOpen) { Text("Abrir igualmente", color = Color.White.copy(alpha = 0.45f)) }
+            }
+            left > 0 || why == Why.NONE -> {
+                Button(
+                    onClick = onStayOut,
+                    shape = RoundedCornerShape(18.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Calm, contentColor = OnCalm),
+                    modifier = Modifier.fillMaxWidth().height(58.dp)
+                ) { Text("Me quedo con lo mío", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) }
+                Spacer(Modifier.height(12.dp))
+                if (left > 0) {
+                    Text("Podrás abrirla en $left s", style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.45f))
+                } else {
+                    Text("¿Para qué la abres?", style = MaterialTheme.typography.titleSmall, color = Color.White.copy(alpha = 0.8f))
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = { why = Why.CONCRETE; onOpen() },
+                            shape = RoundedCornerShape(16.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                            modifier = Modifier.weight(1f).height(52.dp)
+                        ) { Text("Algo concreto", textAlign = TextAlign.Center) }
+                        OutlinedButton(
+                            onClick = { why = Why.HABIT },
+                            shape = RoundedCornerShape(16.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                            modifier = Modifier.weight(1f).height(52.dp)
+                        ) { Text("Por costumbre", textAlign = TextAlign.Center) }
+                    }
+                    Text(
+                        "Con «algo concreto» se abre $graceMinutes min.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.4f),
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
+                }
+            }
+            else -> Unit
         }
+        Spacer(Modifier.height(16.dp))
     }
 }

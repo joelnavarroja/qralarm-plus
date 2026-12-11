@@ -55,11 +55,13 @@ import com.sweak.qralarm.plus.update.Updater
  * and its own screen. A new feature = a screen file + one entry in [plusModules].
  */
 
+/** The home's sections, in the order of a day: the routines that frame it, the day itself, the mind, what it adds up to, and the alarm and bed. */
 internal enum class ModuleGroup(val title: String) {
-    WAKE("Al despertar"),
-    FOCUS("Enfoque"),
+    ROUTINES("Rutinas"),
     DAY("Tu día"),
-    NIGHT("Por la noche"),
+    MIND("Tu mente"),
+    PROGRESS("Tus logros"),
+    SLEEP("Despertar y dormir"),
     APP("La app")
 }
 
@@ -92,7 +94,7 @@ internal class PlusModule(
 internal val plusModules: List<PlusModule> = listOf(
     PlusModule(
         key = "alarm",
-        group = ModuleGroup.WAKE,
+        group = ModuleGroup.SLEEP,
         title = "La alarma",
         icon = Icons.Rounded.Alarm,
         isActive = { _, prefs -> GuardService.isRunning() && guardsOn(prefs) > 0 },
@@ -140,7 +142,7 @@ internal val plusModules: List<PlusModule> = listOf(
     ),
     PlusModule(
         key = "morning",
-        group = ModuleGroup.WAKE,
+        group = ModuleGroup.ROUTINES,
         title = "Rutina de mañana",
         icon = Icons.Rounded.WbSunny,
         isActive = { _, prefs -> prefs.routineEnabled },
@@ -152,7 +154,7 @@ internal val plusModules: List<PlusModule> = listOf(
     ),
     PlusModule(
         key = "tips",
-        group = ModuleGroup.WAKE,
+        group = ModuleGroup.SLEEP,
         title = "Trucos para despertar",
         icon = Icons.Rounded.Lightbulb,
         isActive = { _, _ -> true },
@@ -161,7 +163,7 @@ internal val plusModules: List<PlusModule> = listOf(
     ),
     PlusModule(
         key = "creed",
-        group = ModuleGroup.DAY,
+        group = ModuleGroup.MIND,
         title = "Mi código",
         icon = Icons.Rounded.Explore,
         isActive = { _, prefs -> !com.sweak.qralarm.plus.mind.Creed.isEmpty(prefs) },
@@ -181,7 +183,7 @@ internal val plusModules: List<PlusModule> = listOf(
     ),
     PlusModule(
         key = "mind",
-        group = ModuleGroup.DAY,
+        group = ModuleGroup.MIND,
         title = "Entrena tu mente",
         icon = Icons.Rounded.Psychology,
         isActive = { _, _ -> true },
@@ -214,7 +216,7 @@ internal val plusModules: List<PlusModule> = listOf(
     ),
     PlusModule(
         key = "focus",
-        group = ModuleGroup.FOCUS,
+        group = ModuleGroup.DAY,
         title = "Pomodoro",
         icon = Icons.Rounded.Timer,
         isActive = { _, prefs -> Pomodoro.isRunning(prefs) },
@@ -231,7 +233,7 @@ internal val plusModules: List<PlusModule> = listOf(
     ),
     PlusModule(
         key = "bedtime",
-        group = ModuleGroup.NIGHT,
+        group = ModuleGroup.SLEEP,
         title = "Hora de dormir",
         icon = Icons.Rounded.Bedtime,
         isActive = { _, prefs -> prefs.bedtimeEnabled },
@@ -248,7 +250,7 @@ internal val plusModules: List<PlusModule> = listOf(
     ),
     PlusModule(
         key = "night",
-        group = ModuleGroup.NIGHT,
+        group = ModuleGroup.ROUTINES,
         title = "Rutina de noche",
         icon = Icons.Rounded.NightsStay,
         isActive = { _, prefs -> prefs.nightRoutineEnabled },
@@ -357,7 +359,7 @@ internal val plusModules: List<PlusModule> = listOf(
     ),
     PlusModule(
         key = "apps",
-        group = ModuleGroup.FOCUS,
+        group = ModuleGroup.DAY,
         title = "Control de apps",
         icon = Icons.Rounded.HourglassBottom,
         isActive = { _, prefs ->
@@ -408,7 +410,7 @@ internal val plusModules: List<PlusModule> = listOf(
     ),
     PlusModule(
         key = "progress",
-        group = ModuleGroup.DAY,
+        group = ModuleGroup.PROGRESS,
         title = "Progreso",
         icon = Icons.Rounded.EmojiEvents,
         isActive = { _, _ -> true },
@@ -421,7 +423,7 @@ internal val plusModules: List<PlusModule> = listOf(
     ),
     PlusModule(
         key = "rewards",
-        group = ModuleGroup.DAY,
+        group = ModuleGroup.PROGRESS,
         title = "Premios",
         icon = Icons.Rounded.CardGiftcard,
         isActive = { _, prefs -> com.sweak.qralarm.plus.stats.Rewards.load(prefs).isNotEmpty() },

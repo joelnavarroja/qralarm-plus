@@ -125,6 +125,8 @@ private fun GoodMorning(withRoutine: Boolean, onClose: () -> Unit) {
     val prize = remember { runCatching { com.sweak.qralarm.plus.stats.Rewards.next(prefs) }.getOrNull() }
     val goals = remember { DayPlans.today(prefs).written }
     val word = remember { Word.items(prefs).filter { !it.weekly } }
+    // Last night, before sleeping: the good things written down, to start the day with them.
+    val thankful = remember { com.sweak.qralarm.plus.mind.Gratitude.yesterday(prefs) }
     val line = remember {
         Affirmations.pick(prefs)?.let { "«$it»" }
             ?: Quotes.pick(com.sweak.qralarm.plus.mind.Quote.Tag.MORNING).let { "«${it.text}» — ${it.author}" }
@@ -254,6 +256,13 @@ private fun GoodMorning(withRoutine: Boolean, onClose: () -> Unit) {
             Column {
                 Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Sun)
                 Text(text, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        if (thankful.isNotEmpty()) {
+            SettingsGroup("Anoche dabas las gracias por") {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    thankful.forEach { Text("· $it", style = MaterialTheme.typography.bodyLarge) }
+                }
             }
         }
         if (goals.isNotEmpty()) {

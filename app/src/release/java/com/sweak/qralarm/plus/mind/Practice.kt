@@ -166,6 +166,19 @@ object Gratitude {
         prefs.gratitudeJson = json.encodeToString(map.toSortedMap() as Map<String, List<String>>)
     }
 
+    /** Last night's lines (read again at the morning screen), or empty. */
+    fun yesterday(prefs: PlusPrefs): List<String> = all(prefs)[DayPlans.dayKey(prefs, -1)].orEmpty()
+
+    /** A day at least a week old, to read again ("3 de diciembre" to its lines), or null. */
+    fun memory(prefs: PlusPrefs): Pair<String, List<String>>? {
+        val cutoff = DayPlans.dayKey(prefs, -7)
+        val old = all(prefs).filterKeys { it <= cutoff }.entries.toList()
+        if (old.isEmpty()) return null
+        val day = (System.currentTimeMillis() / 86_400_000L).toInt()
+        val pick = old[Math.floorMod(day, old.size)]
+        return gratitudeDayLabel(pick.key) to pick.value
+    }
+
     /** Days in a row (up to today or yesterday) with something written. */
     fun streak(prefs: PlusPrefs): Int {
         val days = all(prefs).keys

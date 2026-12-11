@@ -104,7 +104,17 @@ object RoutineStore {
         )
     )
 
+    /** Three good things before sleeping, read again at the morning screen. */
+    fun gratitudeStep() = RoutineStep(
+        title = "Gratitud",
+        instructions = "Tres cosas buenas de hoy. Mañana, al despertar, las vuelves a leer.",
+        mode = StepMode.MANUAL,
+        minutes = 0,
+        mediaLink = com.sweak.qralarm.plus.mind.Guide.GRATITUDE.link
+    )
+
     val defaultNight = listOf(
+        gratitudeStep(),
         RoutineStep(
             title = "Móvil a cargar fuera del cuarto",
             instructions = "Déjalo cargando fuera de la habitación y escanea el código que hay junto al " +

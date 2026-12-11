@@ -186,6 +186,24 @@ internal fun RoutineScreen(scope: ModuleScope, kind: RoutineKind) {
             }
         }
 
+        if (kind == RoutineKind.NIGHT && steps.none { com.sweak.qralarm.plus.mind.Guide.of(it.mediaLink) == com.sweak.qralarm.plus.mind.Guide.GRATITUDE }) item {
+            SettingsGroup("Idea") {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Cierra el día con gratitud", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Tres cosas buenas de hoy. Mañana, al apagar la alarma, las vuelves a leer: empiezas el día con ellas.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = muted()
+                    )
+                    OutlinedButton(onClick = {
+                        // Before the phone goes out of the room (the scan), so it is still at hand.
+                        val at = steps.indexOfFirst { it.mode == StepMode.SCAN }.takeIf { it >= 0 } ?: steps.size
+                        save(steps.toMutableList().apply { add(at, RoutineStore.gratitudeStep()) })
+                    }) { Text("Añadir a mi rutina de noche") }
+                }
+            }
+        }
+
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedButton(

@@ -314,6 +314,17 @@ class PlusPrefs(context: Context) {
     var practiceMinutes: Int
         get() = sp.getInt("practice_min", 5)
         set(v) = sp.edit { putInt("practice_min", v) }
+    /** The practices' background sound (mind/Soundscape.Ambient ordinal) and guiding vibrations. */
+    var practiceAmbient: Int
+        get() = sp.getInt("practice_ambient", 4)
+        set(v) = sp.edit { putInt("practice_ambient", v) }
+    /** The user's own song for the practices (a content Uri, kept readable). */
+    var practiceSong: String?
+        get() = sp.getString("practice_song", null)
+        set(v) = sp.edit { putString("practice_song", v) }
+    var practiceHaptics: Boolean
+        get() = sp.getBoolean("practice_haptics", true)
+        set(v) = sp.edit { putBoolean("practice_haptics", v) }
     /** Practices done: "yyyy-MM-dd/key". */
     var practiceDays: Set<String>
         get() = sp.getStringSet("practice_days", null) ?: emptySet()

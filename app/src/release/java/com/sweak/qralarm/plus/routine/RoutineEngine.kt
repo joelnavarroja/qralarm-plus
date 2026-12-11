@@ -453,7 +453,7 @@ object RoutineEngine {
         val title = if (index == 0) "Empieza tu rutina de noche" else step.title
         val text = when {
             waitingUntil > 0 -> (if (index == 0) "Lo primero, a las ${time(waitingUntil)}: ${step.title}." else "A las ${time(waitingUntil)}.") + bedtime
-            index == 0 -> "Paso 1 de $total: ${step.title}." + step.instructions.takeIf { it.isNotBlank() }?.let { " $it" }.orEmpty() + bedtime
+            index == 0 -> "Paso 1 de $total: ${step.title}." + step.instructions.takeIf { it.isNotBlank() }?.let { " $it" }.orEmpty() + bedtime + dayLine(prefs)
             else -> "Paso ${index + 1} de $total de tu rutina de noche." + step.instructions.takeIf { it.isNotBlank() }?.let { " $it" }.orEmpty()
         }
         ensureAlertChannel(context)
@@ -478,6 +478,12 @@ object RoutineEngine {
         )
         AlarmLike.show(context, ALERT_ID, builder, screen, ALERT_REQUEST_CODE)
     }
+
+    /** How the day goes, to close it well: " Hoy llevas 3 de 5 victorias: la rutina suma otra." */
+    private fun dayLine(prefs: PlusPrefs): String = runCatching {
+        val day = com.sweak.qralarm.plus.stats.Wins.forDay(prefs, com.sweak.qralarm.plus.plan.DayPlans.dayKey(prefs, 0))
+        if (day.possible == 0) "" else " Hoy llevas ${day.achieved} de ${day.possible} victorias: la rutina suma otra."
+    }.getOrDefault("")
 
     /** Stops a night routine alert that is still ringing or waiting to ring again. */
     private fun dismissAlert(context: Context) {
