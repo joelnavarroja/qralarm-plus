@@ -213,6 +213,11 @@ internal fun FocusScreen(scope: ModuleScope) {
                                 }
                             }
                             FocusSoundPicker(scope, live = true)
+                            Button(
+                                onClick = { com.sweak.qralarm.plus.focus.FocusActivity.launch(context) },
+                                colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = onAccent),
+                                modifier = Modifier.fillMaxWidth().height(52.dp)
+                            ) { Text("Pantalla de concentración", style = MaterialTheme.typography.titleMedium) }
                             TextButton(onClick = { confirmAbandon = true }) {
                                 Text("Necesito parar", style = MaterialTheme.typography.bodySmall, color = muted())
                             }

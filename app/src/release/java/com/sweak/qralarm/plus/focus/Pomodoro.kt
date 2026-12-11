@@ -95,6 +95,8 @@ object Pomodoro {
         context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_DONE)
         if (goalId.isNotBlank()) com.sweak.qralarm.plus.plan.DayPlans.dismissReminder(context)
         enter(context, prefs, FOCUS, prefs.focusMinutes)
+        // Into the focus screen: the plant, the time, nothing else.
+        FocusActivity.launch(context)
         // On the main thread: the guard reads the screen. It closes a blocked app already open.
         android.os.Handler(android.os.Looper.getMainLooper()).post { GuardService.instance?.enforceBlockOnForeground() }
     }
@@ -232,8 +234,9 @@ object Pomodoro {
     private fun openIntent(context: Context): PendingIntent = PendingIntent.getActivity(
         context,
         RC_OPEN,
-        Intent(context, PlusActivity::class.java)
-            .putExtra(PlusActivity.EXTRA_OPEN, "focus")
+        // While it runs, the notification opens the focus screen itself.
+        (if (PlusPrefs(context).focusPhase != IDLE) Intent(context, FocusActivity::class.java)
+        else Intent(context, PlusActivity::class.java).putExtra(PlusActivity.EXTRA_OPEN, "focus"))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
