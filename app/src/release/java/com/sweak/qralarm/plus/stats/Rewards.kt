@@ -444,7 +444,10 @@ object Rewards {
         val prefs = PlusPrefs(context)
         val earned = mutableListOf<Reward>()
         progress(prefs, earned)
-        if (earned.isNotEmpty()) {
+        if (earned.size == 1) {
+            // One reward: its own moment, with the photo uncovering itself and a fanfare.
+            RewardRevealActivity.show(context, earned.first())
+        } else if (earned.isNotEmpty()) {
             channel(context)
             val title = if (earned.size == 1) "¡Premio conseguido!" else "¡${earned.size} premios conseguidos!"
             val text = earned.joinToString(" · ") { it.text } + ". Te lo has ganado: dátelo."

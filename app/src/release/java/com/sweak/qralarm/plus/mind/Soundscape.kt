@@ -82,6 +82,46 @@ object Soundscape {
         }.start()
     }
 
+    /** A short, bright fanfare for a reward: a rising arpeggio and a held chord, bell-like. */
+    fun fanfare() {
+        Thread {
+            val notes = listOf(0.0 to 293.66, 0.16 to 369.99, 0.32 to 440.0, 0.48 to 587.33, 0.75 to 739.99)
+            val chordAt = 1.05
+            val chord = listOf(293.66, 369.99, 440.0, 587.33, 880.0)
+            val seconds = 4.5
+            val n = (RATE * seconds).toInt()
+            val pcm = ShortArray(n)
+            for (i in 0 until n) {
+                val t = i / RATE.toDouble()
+                var v = 0.0
+                for ((at, f) in notes) {
+                    val age = t - at
+                    if (age < 0) continue
+                    val env = (age / 0.005).coerceAtMost(1.0) * exp(-age / 0.45)
+                    v += env * (sin(2 * PI * f * age) * 0.5 + sin(2 * PI * f * 2 * age) * 0.18 * exp(-age / 0.2) + sin(2 * PI * f * 3.01 * age) * 0.08 * exp(-age / 0.12))
+                }
+                val age = t - chordAt
+                if (age >= 0) {
+                    val env = (age / 0.02).coerceAtMost(1.0) * exp(-age / 1.3)
+                    for (f in chord) v += env * (sin(2 * PI * f * age) * 0.22 + sin(2 * PI * (f + 0.7) * age) * 0.12)
+                }
+                pcm[i] = (v * 0.28 * Short.MAX_VALUE).toInt().coerceIn(-32767, 32767).toShort()
+            }
+            runCatching {
+                val track = AudioTrack.Builder()
+                    .setAudioAttributes(attributes)
+                    .setAudioFormat(AudioFormat.Builder().setSampleRate(RATE).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                    .setTransferMode(AudioTrack.MODE_STATIC)
+                    .setBufferSizeInBytes(pcm.size * 2)
+                    .build()
+                track.write(pcm, 0, pcm.size)
+                track.play()
+                Thread.sleep((seconds * 1000).toLong() + 300)
+                track.release()
+            }
+        }.start()
+    }
+
     // --- Background ----------------------------------------------------------------------------
 
     @Volatile private var running: Thread? = null

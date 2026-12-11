@@ -368,10 +368,12 @@ class GuardService : AccessibilityService() {
         if (prefs.alarmFlash) AlarmFlash.start(this)
         AlarmGlow.start(this, prefs)
         ScanHush.start(this, prefs)
+        AlarmChaos.start(this, prefs)
     }
 
     private fun onRingingStopped() {
         ScanHush.stop()
+        AlarmChaos.stop()
         AlarmFlash.stop()
         AlarmGlow.stop()
         ringing = false

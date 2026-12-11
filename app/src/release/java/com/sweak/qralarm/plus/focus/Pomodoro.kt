@@ -196,9 +196,17 @@ object Pomodoro {
         prefs.focusPhase = phase
         setAlarm(context, prefs)
         showRunning(context, prefs)
+        // Rain, piano, flute… while the plant grows; quiet in the break.
+        if (phase == FOCUS) {
+            val ambient = com.sweak.qralarm.plus.mind.Soundscape.Ambient.entries.getOrElse(prefs.focusAmbient) { com.sweak.qralarm.plus.mind.Soundscape.Ambient.NONE }
+            com.sweak.qralarm.plus.mind.Soundscape.startAmbient(context, ambient, prefs.practiceSong)
+        } else {
+            com.sweak.qralarm.plus.mind.Soundscape.stopAmbient()
+        }
     }
 
     private fun stop(context: Context, prefs: PlusPrefs) {
+        com.sweak.qralarm.plus.mind.Soundscape.stopAmbient()
         prefs.focusPhase = IDLE
         context.getSystemService(AlarmManager::class.java).cancel(endIntent(context))
         context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_RUNNING)

@@ -148,7 +148,8 @@ object WeekSummary {
             NOTIFICATION_ID,
             title,
             text,
-            primary = ReminderActivity.Answer("Ver tu semana", ReminderActivity.open("week")),
+            primary = ReminderActivity.Answer("Hacer mi revisión semanal", ReminderActivity.open("review")),
+            secondary = ReminderActivity.Answer("Solo ver mi semana", ReminderActivity.open("week")),
             close = "Luego"
         )
         AlarmLike.show(context, NOTIFICATION_ID, builder, screen, RC_ALERT, canRepeat = false)

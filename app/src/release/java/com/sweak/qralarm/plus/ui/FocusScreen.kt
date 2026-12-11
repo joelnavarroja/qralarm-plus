@@ -212,7 +212,7 @@ internal fun FocusScreen(scope: ModuleScope) {
                                     Text("+ Bloquear otra app")
                                 }
                             }
-                            Spacer(Modifier.height(8.dp))
+                            FocusSoundPicker(scope, live = true)
                             TextButton(onClick = { confirmAbandon = true }) {
                                 Text("Necesito parar", style = MaterialTheme.typography.bodySmall, color = muted())
                             }
@@ -292,7 +292,18 @@ internal fun FocusScreen(scope: ModuleScope) {
                                     }
                                 }
                             }
-                            Spacer(Modifier.height(16.dp))
+                            Spacer(Modifier.height(12.dp))
+                            val minutes = prefs.focusMinutes
+                            StepperSetting(
+                                "Duración",
+                                "$minutes min",
+                                canDecrease = minutes > 5,
+                                canIncrease = minutes < 90,
+                                onDecrease = { prefs.focusMinutes = (minutes - 5).coerceAtLeast(5); scope.refresh() },
+                                onIncrease = { prefs.focusMinutes = (minutes + 5).coerceAtMost(90); scope.refresh() }
+                            )
+                            FocusSoundPicker(scope)
+                            Spacer(Modifier.height(8.dp))
                             Button(
                                 onClick = { Pomodoro.start(context, task, goalId); scope.refresh() },
                                 colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = onAccent),
@@ -575,6 +586,35 @@ private fun FocusGarden(prefs: PlusPrefs, log: List<com.sweak.qralarm.plus.stats
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+/** The background sound of the pomodoro: chosen before planting, or changed while it grows. */
+@Composable
+private fun FocusSoundPicker(scope: ModuleScope, live: Boolean = false) {
+    val prefs = scope.prefs
+    var open by remember { mutableStateOf(false) }
+    val options = com.sweak.qralarm.plus.mind.Soundscape.Ambient.entries.filter {
+        it != com.sweak.qralarm.plus.mind.Soundscape.Ambient.SONG || prefs.practiceSong != null
+    }
+    val current = com.sweak.qralarm.plus.mind.Soundscape.Ambient.entries.getOrElse(prefs.focusAmbient) { com.sweak.qralarm.plus.mind.Soundscape.Ambient.NONE }
+    Box {
+        TextButton(colors = dialogButtonColors(), onClick = { open = true }) {
+            Text("♪ Sonido: ${current.label}")
+        }
+        androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            options.forEach { option ->
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(option.label, fontWeight = if (option == current) FontWeight.Bold else FontWeight.Normal) },
+                    onClick = {
+                        open = false
+                        prefs.focusAmbient = option.ordinal
+                        if (live) com.sweak.qralarm.plus.mind.Soundscape.startAmbient(scope.context, option, prefs.practiceSong)
+                        scope.refresh()
+                    }
+                )
             }
         }
     }

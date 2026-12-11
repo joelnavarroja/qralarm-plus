@@ -215,6 +215,23 @@ internal val plusModules: List<PlusModule> = listOf(
         screen = { PlanScreen(it) }
     ),
     PlusModule(
+        key = "review",
+        group = ModuleGroup.DAY,
+        title = "Revisión semanal",
+        icon = Icons.Rounded.Flag,
+        isActive = { _, prefs -> com.sweak.qralarm.plus.stats.WeeklyReview.current(prefs) != null || com.sweak.qralarm.plus.stats.WeeklyReview.planned(prefs) != null },
+        summary = { _, prefs ->
+            val current = com.sweak.qralarm.plus.stats.WeeklyReview.current(prefs)
+            val sunday = java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_WEEK) == java.util.Calendar.SUNDAY
+            when {
+                sunday && com.sweak.qralarm.plus.stats.WeeklyReview.planned(prefs) == null -> "Hoy toca: 10 min para cerrar la semana y preparar la siguiente"
+                current != null && current.goals.isNotEmpty() -> "Esta semana: ${current.goals.count { it.done }} de ${current.goals.size} objetivos"
+                else -> "El domingo: mira atrás y elige los 3 objetivos de tu semana"
+            }
+        },
+        screen = { ReviewScreen(it) }
+    ),
+    PlusModule(
         key = "focus",
         group = ModuleGroup.DAY,
         title = "Pomodoro",
@@ -334,7 +351,7 @@ internal val plusModules: List<PlusModule> = listOf(
                 else -> "Desde ${prefs.protectHoursBefore} h antes de la alarma"
             }
         },
-        screen = { TabbedScreen("Ajustes de la app", SETTINGS_TABS, 1) { t -> settingsPage(it, t) } }
+        screen = { TabbedScreen("Ajustes de la app", SETTINGS_TABS, 2) { t -> settingsPage(it, t) } }
     ),
     PlusModule(
         key = "updates",
@@ -346,7 +363,7 @@ internal val plusModules: List<PlusModule> = listOf(
             "Versión ${Updater.installedVersionName(context)} · " +
                 if (prefs.autoUpdate) "automáticas" else "manuales"
         },
-        screen = { TabbedScreen("Ajustes de la app", SETTINGS_TABS, 2) { t -> settingsPage(it, t) } }
+        screen = { TabbedScreen("Ajustes de la app", SETTINGS_TABS, 3) { t -> settingsPage(it, t) } }
     ),
     PlusModule(
         key = "backup",
@@ -355,7 +372,7 @@ internal val plusModules: List<PlusModule> = listOf(
         icon = Icons.Rounded.Backup,
         isActive = { _, prefs -> prefs.lastBackupAt > 0 },
         summary = { _, prefs -> backupSummary(prefs.lastBackupAt) },
-        screen = { TabbedScreen("Ajustes de la app", SETTINGS_TABS, 3) { t -> settingsPage(it, t) } }
+        screen = { TabbedScreen("Ajustes de la app", SETTINGS_TABS, 4) { t -> settingsPage(it, t) } }
     ),
     PlusModule(
         key = "apps",
@@ -658,12 +675,13 @@ internal fun bedPage(scope: ModuleScope, tab: Int) = when (tab) {
     else -> BedtimeScreen(scope)
 }
 
-internal val SETTINGS_TABS = listOf("Configuración", "Protección", "Actualizaciones", "Copia")
+internal val SETTINGS_TABS = listOf("Configuración", "Colores", "Protección", "Actualizaciones", "Copia")
 
 @Composable
 internal fun settingsPage(scope: ModuleScope, tab: Int) = when (tab) {
-    1 -> ProtectScreen(scope)
-    2 -> UpdatesScreen(scope)
-    3 -> BackupScreen(scope)
+    1 -> ThemeScreen(scope)
+    2 -> ProtectScreen(scope)
+    3 -> UpdatesScreen(scope)
+    4 -> BackupScreen(scope)
     else -> SetupScreen(scope)
 }

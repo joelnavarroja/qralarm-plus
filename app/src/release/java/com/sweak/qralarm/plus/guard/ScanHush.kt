@@ -67,6 +67,7 @@ object ScanHush {
         val ctx = context ?: return
         used = true
         Upstream.muteRingingFor(ctx, seconds)
+        AlarmChaos.hush(seconds)
         buzzUntil = System.currentTimeMillis() + seconds * 1000L
         vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             ctx.getSystemService(VibratorManager::class.java)?.defaultVibrator

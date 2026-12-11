@@ -31,7 +31,11 @@ import com.sweak.qralarm.core.designsystem.theme.isQRAlarmTheme
 internal fun PlusTheme(content: @Composable () -> Unit) {
     QRAlarmTheme {
         // QRAlarm's purple by day; warm at dawn and sunset, no blue at night (ui/Sky.kt).
-        val sky = if (MaterialTheme.isQRAlarmTheme) rememberSky(Sky.Colors(Jacarta, BlueZodiac)) else null
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val prefs = androidx.compose.runtime.remember { com.sweak.qralarm.plus.PlusPrefs(context) }
+        val theme = AppTheme.get(prefs)
+        val day = if (theme == AppTheme.QRALARM) Sky.Colors(Jacarta, BlueZodiac) else Sky.Colors(theme.top, theme.bottom)
+        val sky = if (MaterialTheme.isQRAlarmTheme) (if (prefs.skyFollow) rememberSky(day) else day) else null
         val colors = if (sky != null) {
             listOf(sky.top, sky.bottom)
         } else {

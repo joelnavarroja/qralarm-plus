@@ -184,6 +184,13 @@ private fun Celebration(kind: String, what: String, onClose: () -> Unit) {
     val wins = remember { Wins.forDay(prefs, DayPlans.dayKey(prefs, 0)) }
     val goals = remember { DayPlans.today(prefs).written }
     val streak = remember { Wins.streak(prefs) }
+    // This win is the one that wins the day: its own moment, once a day.
+    val dayJustWon = remember {
+        val today = DayPlans.dayKey(prefs, 0)
+        (wins.won && prefs.dayWonShown != today).also { if (it) { prefs.dayWonShown = today; Soundscape.fanfare() } }
+    }
+    val totalWon = remember { runCatching { com.sweak.qralarm.plus.stats.Rewards.dayStats(prefs).won }.getOrDefault(0) }
+    val prize = remember { if (dayJustWon) runCatching { com.sweak.qralarm.plus.stats.Rewards.next(prefs) }.getOrNull() else null }
     val quote = remember { Quotes.pick(Quote.Tag.GROWTH, Quote.Tag.FOCUS, Quote.Tag.MIND, salt = 3) }
     var keeping by rememberSaveable { mutableStateOf(false) }
     var feeling by rememberSaveable { mutableStateOf("") }
@@ -289,6 +296,36 @@ private fun Celebration(kind: String, what: String, onClose: () -> Unit) {
                                 .clip(CircleShape)
                                 .background(tint.copy(alpha = 0.14f))
                                 .padding(horizontal = 14.dp, vertical = 7.dp)
+                        )
+                    }
+                }
+            }
+            if (dayJustWon) {
+                Spacer(Modifier.height(22.dp))
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(Brush.horizontalGradient(listOf(Color(0xFFFFC94D), Color(0xFFFF8A3D))))
+                        .padding(horizontal = 20.dp, vertical = 18.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text("¡DÍA GANADO!", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF2A1400))
+                    Text(
+                        "Llevas $totalWon ${if (totalWon == 1) "día ganado" else "días ganados"}" +
+                            (if (streak > 1) " · racha de $streak" else "") + ".",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = Color(0xFF2A1400),
+                        textAlign = TextAlign.Center
+                    )
+                    if (prize != null) {
+                        Text(
+                            if (prize.left == 0) "«${prize.reward.text}» ya es tuyo."
+                            else "Un paso más hacia «${prize.reward.text}»: te ${if (prize.left == 1) "falta 1" else "faltan ${prize.left}"}.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color(0xFF2A1400),
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(top = 4.dp)
                         )
                     }
                 }

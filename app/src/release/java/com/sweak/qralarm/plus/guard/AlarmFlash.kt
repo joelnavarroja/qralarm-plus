@@ -56,8 +56,13 @@ object AlarmFlash {
             }
             failures = 0
             if (!on) step++
-            val pause = !on && step % BURST == 0
-            handler.postDelayed(this, if (pause) 400L else 90L)
+            // Never regular: flashes of random length, flurries and short breaks at random.
+            val delay = when {
+                on -> kotlin.random.Random.nextLong(40, 180)
+                kotlin.random.Random.nextInt(7) == 0 -> kotlin.random.Random.nextLong(300, 900)
+                else -> kotlin.random.Random.nextLong(40, 220)
+            }
+            handler.postDelayed(this, delay)
         }
     }
 

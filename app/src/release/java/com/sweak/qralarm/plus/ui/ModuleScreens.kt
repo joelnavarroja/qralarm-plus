@@ -83,6 +83,43 @@ internal fun RingingScreen(scope: ModuleScope) {
                 ) { prefs.alarmVolumeWaves = it; scope.refresh() }
                 RowDivider()
                 SwitchSetting(
+                    "Vibración loca",
+                    prefs.alarmRandomVibration,
+                    editable || !prefs.alarmRandomVibration,
+                    "A golpes al azar, cortos y largos, sin ritmo: el cuerpo no se acostumbra."
+                ) { prefs.alarmRandomVibration = it; scope.refresh() }
+                RowDivider()
+                SwitchSetting(
+                    "Pantalla loca",
+                    prefs.alarmScreenStrobe,
+                    editable || !prefs.alarmScreenStrobe,
+                    "Destellos de colores al azar sobre la alarma (a partir de 15 s). Se apartan al escanear."
+                ) { prefs.alarmScreenStrobe = it; scope.refresh() }
+                RowDivider()
+                val after = prefs.alarmSecondToneAfterSeconds
+                StepperSetting(
+                    "Cambiar de tono a",
+                    if (after == 0) "Nunca" else if (after % 60 == 0) "${after / 60} min" else "${after / 60} min ${after % 60} s",
+                    editable || after > 0,
+                    if (after == 0) "Suena siempre el mismo tono." else "Pasado ese tiempo sonando, el tono cambia a «${com.sweak.qralarm.plus.guard.AlarmChaos.Tone.of(prefs.alarmSecondTone).label}», más fuerte.",
+                    // Sooner is always allowed; later or never, only away from the alarm.
+                    canDecrease = after > 30 || (editable && after > 0),
+                    canIncrease = editable && after < 600,
+                    onDecrease = { prefs.alarmSecondToneAfterSeconds = if (after <= 30) 0 else after - 30; scope.refresh() },
+                    onIncrease = { prefs.alarmSecondToneAfterSeconds = if (after == 0) 60 else after + 30; scope.refresh() }
+                )
+                if (after > 0) {
+                    RowDivider()
+                    ChoiceSetting(
+                        "Segundo tono",
+                        com.sweak.qralarm.plus.guard.AlarmChaos.Tone.entries.map { it.key },
+                        prefs.alarmSecondTone,
+                        { com.sweak.qralarm.plus.guard.AlarmChaos.Tone.of(it).label },
+                        true
+                    ) { prefs.alarmSecondTone = it; scope.refresh() }
+                }
+                RowDivider()
+                SwitchSetting(
                     "Volver a sonar tras reiniciar",
                     prefs.resumeAfterReboot,
                     editable || !prefs.resumeAfterReboot,

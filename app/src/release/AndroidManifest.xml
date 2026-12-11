@@ -173,6 +173,17 @@
             android:turnScreenOn="true" />
 
         <activity
+            android:name=".plus.stats.RewardRevealActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="¡Premio!"
+            android:screenOrientation="portrait"
+            android:showWhenLocked="true"
+            android:taskAffinity="com.sweak.qralarm.plus.reward"
+            android:theme="@style/Theme.Despertar"
+            android:turnScreenOn="true" />
+
+        <activity
             android:name=".plus.mind.CelebrateActivity"
             android:excludeFromRecents="true"
             android:exported="false"

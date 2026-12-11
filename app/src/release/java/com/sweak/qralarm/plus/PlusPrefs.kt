@@ -34,6 +34,36 @@ class PlusPrefs(context: Context) {
     var alarmVolumeWaves: Boolean
         get() = sp.getBoolean("alarm_volume_waves", true)
         set(v) = sp.edit { putBoolean("alarm_volume_waves", v) }
+    /** The weekly reviews (stats/WeeklyReview.kt), as JSON. */
+    var weeklyReviewsJson: String?
+        get() = sp.getString("weekly_reviews", null)
+        set(v) = sp.edit(commit = true) { putString("weekly_reviews", v) }
+    /** The day ("yyyy-MM-dd") whose «¡Día ganado!» was already celebrated. */
+    var dayWonShown: String
+        get() = sp.getString("day_won_shown", "") ?: ""
+        set(v) = sp.edit { putString("day_won_shown", v) }
+    /** The app's colours by day (ui/Themes.kt) and whether they follow the sky. */
+    var themeKey: String
+        get() = sp.getString("theme", "qralarm") ?: "qralarm"
+        set(v) = sp.edit { putString("theme", v) }
+    var skyFollow: Boolean
+        get() = sp.getBoolean("sky_follow", true)
+        set(v) = sp.edit { putBoolean("sky_follow", v) }
+    /** While it rings: random, irregular vibration (guard/AlarmChaos.kt). */
+    var alarmRandomVibration: Boolean
+        get() = sp.getBoolean("alarm_random_vib", true)
+        set(v) = sp.edit { putBoolean("alarm_random_vib", v) }
+    /** While it rings: random colour flashes over the screen. */
+    var alarmScreenStrobe: Boolean
+        get() = sp.getBoolean("alarm_strobe", true)
+        set(v) = sp.edit { putBoolean("alarm_strobe", v) }
+    /** After this long ringing (0 = never) QRAlarm's tone gives way to [alarmSecondTone]. */
+    var alarmSecondToneAfterSeconds: Int
+        get() = sp.getInt("alarm_tone2_after", 120)
+        set(v) = sp.edit { putInt("alarm_tone2_after", v) }
+    var alarmSecondTone: String
+        get() = sp.getString("alarm_tone2", "air_horn") ?: "air_horn"
+        set(v) = sp.edit { putString("alarm_tone2", v) }
     /** Alarms set to rise gradually once (Joel asked for it): not done again, so a later choice stays. */
     var gentleRaised: Boolean
         get() = sp.getBoolean("gentle_raised", false)
@@ -201,6 +231,10 @@ class PlusPrefs(context: Context) {
     }
 
     // Pomodoro: focus and breaks; the focus blocks distracting apps.
+    /** Background sound while a pomodoro grows (mind/Soundscape.Ambient ordinal; 0 = silence). */
+    var focusAmbient: Int
+        get() = sp.getInt("focus_ambient", 1)
+        set(v) = sp.edit { putInt("focus_ambient", v) }
     var focusMinutes: Int
         get() = sp.getInt("focus_min", 25)
         set(v) = sp.edit { putInt("focus_min", v) }

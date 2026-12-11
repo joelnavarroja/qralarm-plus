@@ -273,6 +273,8 @@ internal fun PlanScreen(scope: ModuleScope) {
                 }
             }
         }
+        // The week's goals above the day's: each day's 3 should move one of them forward.
+        item { WeekGoalsCard(scope) }
 
         item {
             val written = current.written
