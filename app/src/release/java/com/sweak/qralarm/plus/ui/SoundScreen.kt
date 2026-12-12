@@ -375,38 +375,39 @@ internal fun SoundScreen(scope: ModuleScope) {
                     description = "Empieza bajito y sube hasta el volumen en este tiempo."
                 ) { seconds -> edit { it.copy(gentleWakeUpDurationInSeconds = seconds) } }
                 if (alarm.isUsingCode) {
-                    RowDivider()
-                    var hush by remember { mutableIntStateOf(prefs.scanMuteSeconds) }
-                    StepperSetting(
-                        title = "Silencio al pulsar «Detener»",
-                        value = if (hush == 0) "No" else "$hush s",
-                        description = if (hush == 0) "Sigue sonando mientras vas a escanear el código."
-                        else "Al abrir la cámara, el sonido para $hush s; la vibración sigue a golpes al azar. " +
-                            "Después vuelve a sonar hasta que escanees. Vale para todas las alarmas.",
-                        canDecrease = hush > 0,
-                        canIncrease = editable && hush < 15,
-                        onDecrease = { hush = (hush - 1).coerceAtLeast(0); prefs.scanMuteSeconds = hush },
-                        onIncrease = { hush = (hush + 1).coerceAtMost(15); prefs.scanMuteSeconds = hush }
-                    )
-                    RowDivider()
-                    var lock by remember { mutableIntStateOf(prefs.alarmEditLockMinutes) }
-                    StepperSetting(
-                        title = "Puedes cambiarla hasta",
-                        value = if (lock % 60 == 0) "${lock / 60} h antes" else "${lock / 60} h ${lock % 60} min antes",
-                        description = "Hasta entonces la cambias o la apagas sin código (una noche que te acuestas tarde). " +
-                            "Más cerca de la hora, solo escaneando. Vale para todas las alarmas.",
-                        canDecrease = editable && lock > 30,
-                        canIncrease = lock < 240,
-                        onDecrease = {
-                            lock = (lock - 30).coerceAtLeast(30); prefs.alarmEditLockMinutes = lock
-                            com.sweak.qralarm.plus.guard.GuardService.instance?.capCancelLock()
-                        },
-                        onIncrease = {
-                            lock = (lock + 30).coerceAtMost(240); prefs.alarmEditLockMinutes = lock
-                            val value = lock
-                            edit(ids = list.orEmpty().filter { it.isUsingCode }.map { it.alarmId }) { it.copy(cancelLockDurationInMinutes = value) }
-                        }
-                    )
+                    MoreOptions("sound_code", "Más opciones") {
+                        var hush by remember { mutableIntStateOf(prefs.scanMuteSeconds) }
+                        StepperSetting(
+                            title = "Silencio al pulsar «Detener»",
+                            value = if (hush == 0) "No" else "$hush s",
+                            description = if (hush == 0) "Sigue sonando mientras vas a escanear el código."
+                            else "Al abrir la cámara, el sonido para $hush s; la vibración sigue a golpes al azar. " +
+                                "Después vuelve a sonar hasta que escanees. Vale para todas las alarmas.",
+                            canDecrease = hush > 0,
+                            canIncrease = editable && hush < 15,
+                            onDecrease = { hush = (hush - 1).coerceAtLeast(0); prefs.scanMuteSeconds = hush },
+                            onIncrease = { hush = (hush + 1).coerceAtMost(15); prefs.scanMuteSeconds = hush }
+                        )
+                        RowDivider()
+                        var lock by remember { mutableIntStateOf(prefs.alarmEditLockMinutes) }
+                        StepperSetting(
+                            title = "Puedes cambiarla hasta",
+                            value = if (lock % 60 == 0) "${lock / 60} h antes" else "${lock / 60} h ${lock % 60} min antes",
+                            description = "Hasta entonces la cambias o la apagas sin código (una noche que te acuestas tarde). " +
+                                "Más cerca de la hora, solo escaneando. Vale para todas las alarmas.",
+                            canDecrease = editable && lock > 30,
+                            canIncrease = lock < 240,
+                            onDecrease = {
+                                lock = (lock - 30).coerceAtLeast(30); prefs.alarmEditLockMinutes = lock
+                                com.sweak.qralarm.plus.guard.GuardService.instance?.capCancelLock()
+                            },
+                            onIncrease = {
+                                lock = (lock + 30).coerceAtMost(240); prefs.alarmEditLockMinutes = lock
+                                val value = lock
+                                edit(ids = list.orEmpty().filter { it.isUsingCode }.map { it.alarmId }) { it.copy(cancelLockDurationInMinutes = value) }
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -446,28 +447,30 @@ internal fun SoundScreen(scope: ModuleScope) {
 
         item {
             SettingsGroup("Avisos de Despertar") {
-                NotificationSoundRow("Objetivos del día", "A la hora de cada objetivo y el repaso de la noche") {
-                    DayPlans.channelSettingsIntent(context)
-                }
-                RowDivider()
-                NotificationSoundRow("Fin del pomodoro", "Cuando acaba un pomodoro o un descanso") {
-                    Pomodoro.channels(context)
-                    channelIntent(context, "despertar_focus_done")
-                }
-                RowDivider()
-                NotificationSoundRow("Hora de dormir", "El aviso para ir a la cama") {
-                    Bedtime.ensureAlertChannel(context)
-                    channelIntent(context, Bedtime.ALERT_CHANNEL_ID)
-                }
-                RowDivider()
-                NotificationSoundRow("Rutina de noche", "Cuando empieza y cuando llega cada paso") {
-                    com.sweak.qralarm.plus.routine.RoutineEngine.ensureAlertChannel(context)
-                    channelIntent(context, com.sweak.qralarm.plus.routine.RoutineEngine.ALERT_CHANNEL_ID)
-                }
-                RowDivider()
-                NotificationSoundRow("¿Sigues despierto?", "La comprobación tras apagar la alarma") {
-                    WakeCheck.ensureChannel(context)
-                    channelIntent(context, "despertar_wake_check")
+                MoreOptions("sound_notifs", "Elegir el sonido de cada aviso", divider = false) {
+                    NotificationSoundRow("Objetivos del día", "A la hora de cada objetivo y el repaso de la noche") {
+                        DayPlans.channelSettingsIntent(context)
+                    }
+                    RowDivider()
+                    NotificationSoundRow("Fin del pomodoro", "Cuando acaba un pomodoro o un descanso") {
+                        Pomodoro.channels(context)
+                        channelIntent(context, "despertar_focus_done")
+                    }
+                    RowDivider()
+                    NotificationSoundRow("Hora de dormir", "El aviso para ir a la cama") {
+                        Bedtime.ensureAlertChannel(context)
+                        channelIntent(context, Bedtime.ALERT_CHANNEL_ID)
+                    }
+                    RowDivider()
+                    NotificationSoundRow("Rutina de noche", "Cuando empieza y cuando llega cada paso") {
+                        com.sweak.qralarm.plus.routine.RoutineEngine.ensureAlertChannel(context)
+                        channelIntent(context, com.sweak.qralarm.plus.routine.RoutineEngine.ALERT_CHANNEL_ID)
+                    }
+                    RowDivider()
+                    NotificationSoundRow("¿Sigues despierto?", "La comprobación tras apagar la alarma") {
+                        WakeCheck.ensureChannel(context)
+                        channelIntent(context, "despertar_wake_check")
+                    }
                 }
             }
         }

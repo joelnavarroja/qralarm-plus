@@ -130,6 +130,13 @@ class PlusPrefs(context: Context) {
     var missionMaxMutes: Int
         get() = sp.getInt("mission_max_mutes", 3)
         set(v) = sp.edit { putInt("mission_max_mutes", v) }
+    /** Extra challenges for the mind ([com.sweak.qralarm.plus.wake.WakeMission.Extra] keys), and the ones done. */
+    var missionExtras: Set<String>
+        get() = sp.getStringSet("mission_extras", null) ?: setOf("gratitude", "breath")
+        set(v) = sp.edit { putStringSet("mission_extras", v) }
+    var missionExtrasDone: Set<String>
+        get() = sp.getStringSet("mission_extras_done", emptySet()) ?: emptySet()
+        set(v) = sp.edit { putStringSet("mission_extras_done", v) }
     var missionMutesUsed: Int
         get() = sp.getInt("mission_mutes", 0)
         set(v) = sp.edit { putInt("mission_mutes", v) }

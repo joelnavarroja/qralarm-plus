@@ -357,37 +357,6 @@ internal fun FocusScreen(scope: ModuleScope) {
                 )
                 RowDivider()
                 StepperSetting(
-                    title = "Descanso corto",
-                    value = "${prefs.shortBreakMinutes} min",
-                    enabled = editable,
-                    canDecrease = prefs.shortBreakMinutes > 0,
-                    canIncrease = prefs.shortBreakMinutes < 30,
-                    onDecrease = { prefs.shortBreakMinutes -= 1; scope.refresh() },
-                    onIncrease = { prefs.shortBreakMinutes += 1; scope.refresh() }
-                )
-                RowDivider()
-                StepperSetting(
-                    title = "Descanso largo",
-                    value = "${prefs.longBreakMinutes} min",
-                    enabled = editable,
-                    description = "Tras ${prefs.focusRoundsBeforeLong} pomodoros",
-                    canDecrease = prefs.longBreakMinutes > 0,
-                    canIncrease = prefs.longBreakMinutes < 60,
-                    onDecrease = { prefs.longBreakMinutes = (prefs.longBreakMinutes - 5).coerceAtLeast(0); scope.refresh() },
-                    onIncrease = { prefs.longBreakMinutes += 5; scope.refresh() }
-                )
-                RowDivider()
-                StepperSetting(
-                    title = "Pomodoros por ciclo",
-                    value = "${prefs.focusRoundsBeforeLong}",
-                    enabled = editable,
-                    canDecrease = prefs.focusRoundsBeforeLong > 2,
-                    canIncrease = prefs.focusRoundsBeforeLong < 8,
-                    onDecrease = { prefs.focusRoundsBeforeLong -= 1; scope.refresh() },
-                    onIncrease = { prefs.focusRoundsBeforeLong += 1; scope.refresh() }
-                )
-                RowDivider()
-                StepperSetting(
                     title = "Meta diaria",
                     value = "${prefs.focusDailyGoal}",
                     enabled = editable,
@@ -397,13 +366,45 @@ internal fun FocusScreen(scope: ModuleScope) {
                     onDecrease = { prefs.focusDailyGoal -= 1; scope.refresh() },
                     onIncrease = { prefs.focusDailyGoal += 1; scope.refresh() }
                 )
-                RowDivider()
-                SwitchSetting(
-                    title = "Seguir solo tras el descanso",
-                    checked = prefs.focusAutoContinue,
-                    enabled = editable,
-                    description = "Tras un descanso corto empieza el siguiente pomodoro sin tocar nada."
-                ) { prefs.focusAutoContinue = it; scope.refresh() }
+                MoreOptions("focus_times", "Descansos y ciclos") {
+                    StepperSetting(
+                        title = "Descanso corto",
+                        value = "${prefs.shortBreakMinutes} min",
+                        enabled = editable,
+                        canDecrease = prefs.shortBreakMinutes > 0,
+                        canIncrease = prefs.shortBreakMinutes < 30,
+                        onDecrease = { prefs.shortBreakMinutes -= 1; scope.refresh() },
+                        onIncrease = { prefs.shortBreakMinutes += 1; scope.refresh() }
+                    )
+                    RowDivider()
+                    StepperSetting(
+                        title = "Descanso largo",
+                        value = "${prefs.longBreakMinutes} min",
+                        enabled = editable,
+                        description = "Tras ${prefs.focusRoundsBeforeLong} pomodoros",
+                        canDecrease = prefs.longBreakMinutes > 0,
+                        canIncrease = prefs.longBreakMinutes < 60,
+                        onDecrease = { prefs.longBreakMinutes = (prefs.longBreakMinutes - 5).coerceAtLeast(0); scope.refresh() },
+                        onIncrease = { prefs.longBreakMinutes += 5; scope.refresh() }
+                    )
+                    RowDivider()
+                    StepperSetting(
+                        title = "Pomodoros por ciclo",
+                        value = "${prefs.focusRoundsBeforeLong}",
+                        enabled = editable,
+                        canDecrease = prefs.focusRoundsBeforeLong > 2,
+                        canIncrease = prefs.focusRoundsBeforeLong < 8,
+                        onDecrease = { prefs.focusRoundsBeforeLong -= 1; scope.refresh() },
+                        onIncrease = { prefs.focusRoundsBeforeLong += 1; scope.refresh() }
+                    )
+                    RowDivider()
+                    SwitchSetting(
+                        title = "Seguir solo tras el descanso",
+                        checked = prefs.focusAutoContinue,
+                        enabled = editable,
+                        description = "Tras un descanso corto empieza el siguiente pomodoro sin tocar nada."
+                    ) { prefs.focusAutoContinue = it; scope.refresh() }
+                }
             }
         }
 

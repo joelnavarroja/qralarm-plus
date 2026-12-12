@@ -128,6 +128,7 @@ class PracticeActivity : ComponentActivity() {
     }
 
     private fun done(guide: Guide) {
+        com.sweak.qralarm.plus.wake.WakeMission.onPractice(this, guide)
         val prefs = PlusPrefs(this)
         val cutoff = DayPlans.dayKey(prefs, -120)
         prefs.practiceDays = (prefs.practiceDays + "${DayPlans.dayKey(prefs, 0)}/${guide.key}").filter { it >= cutoff }.toSet()

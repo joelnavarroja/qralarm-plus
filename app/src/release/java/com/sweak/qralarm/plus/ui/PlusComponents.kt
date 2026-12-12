@@ -31,6 +31,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Info
@@ -228,6 +232,44 @@ internal fun SwitchSetting(
         TitleAndDescription(title, description, enabled, Modifier.weight(1f))
         Spacer(Modifier.width(12.dp))
         Switch(checked = checked, onCheckedChange = onChange, enabled = enabled, colors = plusSwitchColors())
+    }
+}
+
+/**
+ * The fine-tuning of a group, folded away: the screen shows what matters and nothing is lost.
+ * Remembered per [key] while the app runs.
+ */
+@Composable
+internal fun ColumnScope.MoreOptions(
+    key: String,
+    label: String = "Más opciones",
+    divider: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    var open by androidx.compose.runtime.saveable.rememberSaveable(key) { androidx.compose.runtime.mutableStateOf(false) }
+    if (divider) RowDivider()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { open = !open }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            if (open) "Ocultar" else label,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.weight(1f)
+        )
+        Icon(
+            if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary
+        )
+    }
+    if (open) {
+        RowDivider()
+        content()
     }
 }
 

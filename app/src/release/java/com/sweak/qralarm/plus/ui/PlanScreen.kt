@@ -388,25 +388,6 @@ internal fun PlanScreen(scope: ModuleScope) {
                 ) { prefs.planRemind = it; DayPlans.reschedule(context); scope.refresh() }
                 RowDivider()
                 SwitchSetting(
-                    title = "En pantalla completa",
-                    checked = prefs.planFullScreen,
-                    enabled = prefs.planRemind,
-                    description = "Sale como una alarma, encima de lo que estés usando y sonando hasta que respondas. También el aviso previo."
-                ) { prefs.planFullScreen = it; scope.refresh() }
-                RowDivider()
-                val lead = prefs.planLeadMinutes
-                StepperSetting(
-                    title = "Aviso previo",
-                    value = if (lead == 0) "No" else "$lead min",
-                    enabled = prefs.planRemind,
-                    description = if (lead == 0) "Solo a la hora." else "Otro aviso $lead min antes, para llegar preparado.",
-                    canDecrease = lead > 0,
-                    canIncrease = lead < 60,
-                    onDecrease = { prefs.planLeadMinutes = (lead - 5).coerceAtLeast(0); DayPlans.reschedule(context); scope.refresh() },
-                    onIncrease = { prefs.planLeadMinutes = (lead + 5).coerceAtMost(60); DayPlans.reschedule(context); scope.refresh() }
-                )
-                RowDivider()
-                SwitchSetting(
                     title = "Repaso de la noche",
                     checked = prefs.planReview,
                     description = "Cómo ha ido el día, pasar lo pendiente a mañana y planificarlo."
@@ -415,54 +396,60 @@ internal fun PlanScreen(scope: ModuleScope) {
                     RowDivider()
                     ValueSetting("Hora del repaso", AppBlocker.minuteLabel(prefs.planReviewMinute)) { pickingReview = true }
                 }
-                RowDivider()
-                ValueSetting("Sonido de los avisos", "Elegir", description = "Tono y vibración, en los ajustes del móvil.") {
-                    runCatching { context.startActivity(DayPlans.channelSettingsIntent(context)) }
-                }
-                RowDivider()
-                SwitchSetting(
-                    title = "Empezar bajito",
-                    checked = prefs.reminderCrescendo,
-                    description = "Los avisos empiezan suaves y suben hasta el volumen de alarma en unos 15 segundos."
-                ) { prefs.reminderCrescendo = it; scope.refresh() }
-                RowDivider()
-                val repeats = prefs.reminderRepeats
-                StepperSetting(
-                    title = "Si no respondes",
-                    value = if (repeats == 0) "No repetir" else "$repeats veces más",
-                    description = if (repeats == 0) "Suena 1 minuto y ya está."
-                    else "Vuelve a sonar cada ${prefs.reminderRepeatMinutes} min, hasta $repeats veces, mientras no respondas.",
-                    canDecrease = repeats > 0,
-                    canIncrease = repeats < 5,
-                    onDecrease = { prefs.reminderRepeats = repeats - 1; scope.refresh() },
-                    onIncrease = { prefs.reminderRepeats = repeats + 1; scope.refresh() }
-                )
-                RowDivider()
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "¿No te llegan? Prueba cómo se ven y suenan.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = muted(),
-                        modifier = Modifier.weight(1f)
+                MoreOptions("plan_alerts", "Más opciones de los avisos") {
+                    SwitchSetting(
+                        title = "En pantalla completa",
+                        checked = prefs.planFullScreen,
+                        enabled = prefs.planRemind,
+                        description = "Sale como una alarma, encima de lo que estés usando y sonando hasta que respondas. También el aviso previo."
+                    ) { prefs.planFullScreen = it; scope.refresh() }
+                    RowDivider()
+                    val lead = prefs.planLeadMinutes
+                    StepperSetting(
+                        title = "Aviso previo",
+                        value = if (lead == 0) "No" else "$lead min",
+                        enabled = prefs.planRemind,
+                        description = if (lead == 0) "Solo a la hora." else "Otro aviso $lead min antes, para llegar preparado.",
+                        canDecrease = lead > 0,
+                        canIncrease = lead < 60,
+                        onDecrease = { prefs.planLeadMinutes = (lead - 5).coerceAtLeast(0); DayPlans.reschedule(context); scope.refresh() },
+                        onIncrease = { prefs.planLeadMinutes = (lead + 5).coerceAtMost(60); DayPlans.reschedule(context); scope.refresh() }
                     )
-                    Spacer(Modifier.width(12.dp))
-                    OutlinedButton(
-                        onClick = { DayPlans.test(context) },
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = LocalContentColor.current)
-                    ) { Text("Probar aviso") }
-                }
-            }
-        }
-
-        item {
-            SettingsGroup {
-                ValueSetting(
-                    "Widget en la pantalla de inicio",
-                    "Añadir",
-                    description = "Tus objetivos de hoy siempre a la vista. Toca uno para marcarlo hecho."
-                ) {
-                    if (!com.sweak.qralarm.plus.plan.PlanWidget.pin(context)) {
-                        android.widget.Toast.makeText(context, "Mantén pulsado el fondo de la pantalla de inicio → Widgets → Despertar", android.widget.Toast.LENGTH_LONG).show()
+                    RowDivider()
+                    ValueSetting("Sonido de los avisos", "Elegir", description = "Tono y vibración, en los ajustes del móvil.") {
+                        runCatching { context.startActivity(DayPlans.channelSettingsIntent(context)) }
+                    }
+                    RowDivider()
+                    SwitchSetting(
+                        title = "Empezar bajito",
+                        checked = prefs.reminderCrescendo,
+                        description = "Los avisos empiezan suaves y suben hasta el volumen de alarma en unos 15 segundos."
+                    ) { prefs.reminderCrescendo = it; scope.refresh() }
+                    RowDivider()
+                    val repeats = prefs.reminderRepeats
+                    StepperSetting(
+                        title = "Si no respondes",
+                        value = if (repeats == 0) "No repetir" else "$repeats veces más",
+                        description = if (repeats == 0) "Suena 1 minuto y ya está."
+                        else "Vuelve a sonar cada ${prefs.reminderRepeatMinutes} min, hasta $repeats veces, mientras no respondas.",
+                        canDecrease = repeats > 0,
+                        canIncrease = repeats < 5,
+                        onDecrease = { prefs.reminderRepeats = repeats - 1; scope.refresh() },
+                        onIncrease = { prefs.reminderRepeats = repeats + 1; scope.refresh() }
+                    )
+                    RowDivider()
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "¿No te llegan? Prueba cómo se ven y suenan.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = muted(),
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        OutlinedButton(
+                            onClick = { DayPlans.test(context) },
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = LocalContentColor.current)
+                        ) { Text("Probar aviso") }
                     }
                 }
             }
@@ -473,7 +460,7 @@ internal fun PlanScreen(scope: ModuleScope) {
             val morning = remember(scope.version, editorKey) { RoutineStore.load(prefs, RoutineKind.MORNING) }
             val inNight = night.any { it.mode == StepMode.PLAN }
             val inMorning = morning.any { it.mode == StepMode.PLAN }
-            SettingsGroup("En tus rutinas") {
+            SettingsGroup("En tus rutinas y en el móvil") {
                 SwitchSetting(
                     title = "Planificar mañana en la rutina de noche",
                     checked = inNight,
@@ -498,6 +485,16 @@ internal fun PlanScreen(scope: ModuleScope) {
                     RoutineStore.save(prefs, steps, RoutineKind.MORNING)
                     editorKey++
                     scope.refresh()
+                }
+                RowDivider()
+                ValueSetting(
+                    "Widget en la pantalla de inicio",
+                    "Añadir",
+                    description = "Tus objetivos de hoy siempre a la vista. Toca uno para marcarlo hecho."
+                ) {
+                    if (!com.sweak.qralarm.plus.plan.PlanWidget.pin(context)) {
+                        android.widget.Toast.makeText(context, "Mantén pulsado el fondo de la pantalla de inicio → Widgets → Despertar", android.widget.Toast.LENGTH_LONG).show()
+                    }
                 }
             }
         }

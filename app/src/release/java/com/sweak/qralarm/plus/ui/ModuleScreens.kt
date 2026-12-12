@@ -42,92 +42,119 @@ internal fun RingingScreen(scope: ModuleScope) {
     PlusScreenScaffold("Mientras suena", scope.back) {
         if (scope.alarmLocked) item { LockedBanner(alarm = true) }
         item {
-            SettingsGroup {
+            SettingsGroup("Que no te escapes") {
+                val escape = prefs.blockLeaveAlarm && prefs.blockPowerMenu && prefs.blockVolumeDown && prefs.resumeAfterReboot
                 SwitchSetting(
-                    "No dejar salir de la alarma",
-                    prefs.blockLeaveAlarm,
-                    editable || !prefs.blockLeaveAlarm,
-                    "Si abres otra app o vas al inicio, la alarma vuelve al frente."
-                ) { prefs.blockLeaveAlarm = it; scope.refresh() }
-                RowDivider()
-                SwitchSetting(
-                    "Cerrar el menú de apagado",
-                    prefs.blockPowerMenu,
-                    editable || !prefs.blockPowerMenu,
-                    "También el panel de ajustes rápidos."
-                ) { prefs.blockPowerMenu = it; scope.refresh() }
-                RowDivider()
-                SwitchSetting("No dejar bajar el volumen", prefs.blockVolumeDown, editable || !prefs.blockVolumeDown) {
-                    prefs.blockVolumeDown = it; scope.refresh()
+                    "No te deja escapar",
+                    escape,
+                    editable || !escape,
+                    "La alarma vuelve al frente si sales, sin menú de apagado, sin bajar el volumen y vuelve a sonar si reinicias."
+                ) {
+                    prefs.blockLeaveAlarm = it; prefs.blockPowerMenu = it; prefs.blockVolumeDown = it; prefs.resumeAfterReboot = it
+                    scope.refresh()
                 }
-                RowDivider()
-                SwitchSetting(
-                    "Parpadear el flash",
-                    prefs.alarmFlash,
-                    editable || !prefs.alarmFlash,
-                    "La linterna parpadea mientras suena. Se aparta sola al escanear el código."
-                ) { prefs.alarmFlash = it; scope.refresh() }
-                RowDivider()
-                SwitchSetting(
-                    "Brillo como un amanecer",
-                    prefs.alarmBrightness,
-                    editable || !prefs.alarmBrightness,
-                    "La pantalla pasa de tenue a todo el brillo en 45 s y luego late."
-                ) { prefs.alarmBrightness = it; scope.refresh() }
-                RowDivider()
-                SwitchSetting(
-                    "Volumen en oleadas",
-                    prefs.alarmVolumeWaves,
-                    editable || !prefs.alarmVolumeWaves,
-                    "Sube y baja entre el 70 % y el máximo, para que el oído no se acostumbre."
-                ) { prefs.alarmVolumeWaves = it; scope.refresh() }
-                RowDivider()
-                SwitchSetting(
-                    "Vibración loca",
-                    prefs.alarmRandomVibration,
-                    editable || !prefs.alarmRandomVibration,
-                    "A golpes al azar, cortos y largos, sin ritmo: el cuerpo no se acostumbra."
-                ) { prefs.alarmRandomVibration = it; scope.refresh() }
-                RowDivider()
-                SwitchSetting(
-                    "Pantalla loca",
-                    prefs.alarmScreenStrobe,
-                    editable || !prefs.alarmScreenStrobe,
-                    "Destellos de colores al azar sobre la alarma (a partir de 15 s). Se apartan al escanear."
-                ) { prefs.alarmScreenStrobe = it; scope.refresh() }
-                RowDivider()
-                val after = prefs.alarmSecondToneAfterSeconds
-                StepperSetting(
-                    "Cambiar de tono a",
-                    if (after == 0) "Nunca" else if (after % 60 == 0) "${after / 60} min" else "${after / 60} min ${after % 60} s",
-                    editable || after > 0,
-                    if (after == 0) "Suena siempre el mismo tono." else "Pasado ese tiempo sonando, el tono cambia a «${com.sweak.qralarm.plus.guard.AlarmChaos.Tone.of(prefs.alarmSecondTone).label}», y cada vez que pasa otro tanto, a otro distinto.",
-                    // Sooner is always allowed; later or never, only away from the alarm.
-                    canDecrease = after > 30 || (editable && after > 0),
-                    canIncrease = editable && after < 600,
-                    onDecrease = { prefs.alarmSecondToneAfterSeconds = if (after <= 30) 0 else after - 30; scope.refresh() },
-                    onIncrease = { prefs.alarmSecondToneAfterSeconds = if (after == 0) 60 else after + 30; scope.refresh() }
-                )
-                if (after > 0) {
+                MoreOptions("ringing_escape", "Personalizar") {
+                    SwitchSetting(
+                        "No dejar salir de la alarma",
+                        prefs.blockLeaveAlarm,
+                        editable || !prefs.blockLeaveAlarm,
+                        "Si abres otra app o vas al inicio, la alarma vuelve al frente."
+                    ) { prefs.blockLeaveAlarm = it; scope.refresh() }
                     RowDivider()
-                    ChoiceSetting(
-                        "Segundo tono",
-                        com.sweak.qralarm.plus.guard.AlarmChaos.Tone.entries.map { it.key },
-                        prefs.alarmSecondTone,
-                        { com.sweak.qralarm.plus.guard.AlarmChaos.Tone.of(it).label },
-                        true
-                    ) { prefs.alarmSecondTone = it; scope.refresh() }
+                    SwitchSetting(
+                        "Cerrar el menú de apagado",
+                        prefs.blockPowerMenu,
+                        editable || !prefs.blockPowerMenu,
+                        "También el panel de ajustes rápidos."
+                    ) { prefs.blockPowerMenu = it; scope.refresh() }
+                    RowDivider()
+                    SwitchSetting("No dejar bajar el volumen", prefs.blockVolumeDown, editable || !prefs.blockVolumeDown) {
+                        prefs.blockVolumeDown = it; scope.refresh()
+                    }
+                    RowDivider()
+                    SwitchSetting(
+                        "Volver a sonar tras reiniciar",
+                        prefs.resumeAfterReboot,
+                        editable || !prefs.resumeAfterReboot,
+                        "Si apagas el móvil mientras suena, sonará al encenderlo."
+                    ) { prefs.resumeAfterReboot = it; scope.refresh() }
                 }
-                RowDivider()
-                SwitchSetting(
-                    "Volver a sonar tras reiniciar",
-                    prefs.resumeAfterReboot,
-                    editable || !prefs.resumeAfterReboot,
-                    "Si apagas el móvil mientras suena, sonará al encenderlo."
-                ) { prefs.resumeAfterReboot = it; scope.refresh() }
             }
         }
-        item { MissionSettings(scope) }
+        item {
+            SettingsGroup("Alarma loca") {
+                val crazy = prefs.alarmFlash && prefs.alarmBrightness && prefs.alarmVolumeWaves && prefs.alarmRandomVibration && prefs.alarmScreenStrobe
+                SwitchSetting(
+                    "Todo a la vez",
+                    crazy,
+                    editable || !crazy,
+                    "Flash, brillo, volumen en oleadas, vibración al azar y destellos de colores."
+                ) {
+                    prefs.alarmFlash = it; prefs.alarmBrightness = it; prefs.alarmVolumeWaves = it
+                    prefs.alarmRandomVibration = it; prefs.alarmScreenStrobe = it
+                    scope.refresh()
+                }
+                MoreOptions("ringing_crazy", "Personalizar") {
+                    SwitchSetting(
+                        "Parpadear el flash",
+                        prefs.alarmFlash,
+                        editable || !prefs.alarmFlash,
+                        "La linterna parpadea mientras suena. Se aparta sola al escanear el código."
+                    ) { prefs.alarmFlash = it; scope.refresh() }
+                    RowDivider()
+                    SwitchSetting(
+                        "Brillo como un amanecer",
+                        prefs.alarmBrightness,
+                        editable || !prefs.alarmBrightness,
+                        "La pantalla pasa de tenue a todo el brillo en 45 s y luego late."
+                    ) { prefs.alarmBrightness = it; scope.refresh() }
+                    RowDivider()
+                    SwitchSetting(
+                        "Volumen en oleadas",
+                        prefs.alarmVolumeWaves,
+                        editable || !prefs.alarmVolumeWaves,
+                        "Sube y baja entre el 70 % y el máximo, para que el oído no se acostumbre."
+                    ) { prefs.alarmVolumeWaves = it; scope.refresh() }
+                    RowDivider()
+                    SwitchSetting(
+                        "Vibración loca",
+                        prefs.alarmRandomVibration,
+                        editable || !prefs.alarmRandomVibration,
+                        "A golpes al azar, cortos y largos, sin ritmo: el cuerpo no se acostumbra."
+                    ) { prefs.alarmRandomVibration = it; scope.refresh() }
+                    RowDivider()
+                    SwitchSetting(
+                        "Pantalla loca",
+                        prefs.alarmScreenStrobe,
+                        editable || !prefs.alarmScreenStrobe,
+                        "Destellos de colores al azar sobre la alarma (a partir de 15 s). Se apartan al escanear."
+                    ) { prefs.alarmScreenStrobe = it; scope.refresh() }
+                    RowDivider()
+                    val after = prefs.alarmSecondToneAfterSeconds
+                    StepperSetting(
+                        "Cambiar de tono a",
+                        if (after == 0) "Nunca" else if (after % 60 == 0) "${after / 60} min" else "${after / 60} min ${after % 60} s",
+                        editable || after > 0,
+                        if (after == 0) "Suena siempre el mismo tono." else "Pasado ese tiempo sonando, el tono cambia a «${com.sweak.qralarm.plus.guard.AlarmChaos.Tone.of(prefs.alarmSecondTone).label}», y cada vez que pasa otro tanto, a otro distinto.",
+                        // Sooner is always allowed; later or never, only away from the alarm.
+                        canDecrease = after > 30 || (editable && after > 0),
+                        canIncrease = editable && after < 600,
+                        onDecrease = { prefs.alarmSecondToneAfterSeconds = if (after <= 30) 0 else after - 30; scope.refresh() },
+                        onIncrease = { prefs.alarmSecondToneAfterSeconds = if (after == 0) 60 else after + 30; scope.refresh() }
+                    )
+                    if (after > 0) {
+                        RowDivider()
+                        ChoiceSetting(
+                            "Segundo tono",
+                            com.sweak.qralarm.plus.guard.AlarmChaos.Tone.entries.map { it.key },
+                            prefs.alarmSecondTone,
+                            { com.sweak.qralarm.plus.guard.AlarmChaos.Tone.of(it).label },
+                            true
+                        ) { prefs.alarmSecondTone = it; scope.refresh() }
+                    }
+                }
+            }
+        }
         item {
             SettingsGroup("Seguridad") {
                 ChoiceSetting(
@@ -464,6 +491,42 @@ internal fun SetupScreen(scope: ModuleScope) {
     }
 }
 
+@Composable
+internal fun MissionScreen(scope: ModuleScope) {
+    PlusScreenScaffold("Retos para apagarla", scope.back) {
+        if (scope.alarmLocked) item { LockedBanner(alarm = true) }
+        item { MissionSettings(scope) }
+        item { MissionExtras(scope) }
+        item {
+            Note(
+                "Escanear el código es solo la primera mitad: la alarma sigue sonando hasta que haces estos retos. " +
+                    "Si sales de la pantalla, vuelve. A los 30 min se rinde, para que nunca suene para siempre."
+            )
+        }
+    }
+}
+
+/** Calm challenges, done after the physical ones: quiet while you do them. */
+@Composable
+private fun MissionExtras(scope: ModuleScope) {
+    val prefs = scope.prefs
+    val editable = !scope.alarmLocked
+    if (!prefs.missionEnabled) return
+    SettingsGroup("Para la cabeza (en silencio mientras los haces)") {
+        com.sweak.qralarm.plus.wake.WakeMission.Extra.entries.forEachIndexed { i, e ->
+            if (i > 0) RowDivider()
+            val on = e.key in prefs.missionExtras
+            val empty = e == com.sweak.qralarm.plus.wake.WakeMission.Extra.CREED && com.sweak.qralarm.plus.mind.Creed.isEmpty(prefs)
+            SwitchSetting(
+                e.title,
+                on,
+                editable || !on,
+                if (empty) "Escribe antes tu código en «Mi código»." else e.how
+            ) { prefs.missionExtras = if (it) prefs.missionExtras + e.key else prefs.missionExtras - e.key; scope.refresh() }
+        }
+    }
+}
+
 /** After the code, Despertar keeps ringing until these are done. Locked: only harder. */
 @Composable
 private fun MissionSettings(scope: ModuleScope) {
@@ -479,7 +542,7 @@ private fun MissionSettings(scope: ModuleScope) {
             scope.refresh()
         }
     }
-    SettingsGroup("Para apagarla del todo") {
+    SettingsGroup("Para el cuerpo") {
         SwitchSetting(
             "Retos después del código",
             prefs.missionEnabled,

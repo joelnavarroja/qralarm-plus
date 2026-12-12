@@ -201,21 +201,6 @@ internal fun BlockAppsScreen(scope: ModuleScope) {
             }
         }
         item {
-            SettingsGroup("Sin atajos") {
-                val before = prefs.blockLockBeforeMinutes
-                StepperSetting(
-                    "Bloquear los ajustes antes",
-                    if (before == 0) "No" else "$before min",
-                    editable,
-                    "Antes de que empiece cada horario, para que no puedas quitarlo en el último momento.",
-                    canDecrease = before > 0,
-                    canIncrease = before < 120,
-                    onDecrease = { prefs.blockLockBeforeMinutes = (before - 5).coerceAtLeast(0); scope.refresh() },
-                    onIncrease = { prefs.blockLockBeforeMinutes = (before + 5).coerceAtMost(120); scope.refresh() }
-                )
-            }
-        }
-        item {
             SettingsGroup("Desbloqueo") {
                 ActionSetting(
                     title = "Código de desbloqueo",
@@ -232,32 +217,45 @@ internal fun BlockAppsScreen(scope: ModuleScope) {
                     if (hasCode) changingCode = true
                     else registerCode.launch(null to "Escanea el código que usarás para desbloquear")
                 }
-                RowDivider()
-                ChoiceSetting(
-                    "Al escanearlo, usarlas durante",
-                    listOf(5, 10, 15, 30),
-                    prefs.unlockMinutes,
-                    { "$it min" },
-                    editable
-                ) { prefs.unlockMinutes = it; scope.refresh() }
-                RowDivider()
-                ChoiceSetting(
-                    "Esperar antes de poder escanear",
-                    listOf(0, 15, 30, 60),
-                    prefs.unlockWaitSeconds,
-                    { if (it == 0) "Nada" else "$it s" },
-                    editable,
-                    "El antojo suele pasar antes de que acabe la espera."
-                ) { prefs.unlockWaitSeconds = it; scope.refresh() }
-                RowDivider()
-                ChoiceSetting(
-                    "Desbloqueos en cada bloqueo",
-                    listOf(1, 2, 3, 0),
-                    prefs.unlocksPerNight,
-                    { if (it == 0) "Sin límite" else "$it" },
-                    editable,
-                    "La cuenta vuelve a cero cuando empieza otro bloqueo."
-                ) { prefs.unlocksPerNight = it; scope.refresh() }
+                MoreOptions("block_unlock") {
+                    ChoiceSetting(
+                        "Al escanearlo, usarlas durante",
+                        listOf(5, 10, 15, 30),
+                        prefs.unlockMinutes,
+                        { "$it min" },
+                        editable
+                    ) { prefs.unlockMinutes = it; scope.refresh() }
+                    RowDivider()
+                    ChoiceSetting(
+                        "Esperar antes de poder escanear",
+                        listOf(0, 15, 30, 60),
+                        prefs.unlockWaitSeconds,
+                        { if (it == 0) "Nada" else "$it s" },
+                        editable,
+                        "El antojo suele pasar antes de que acabe la espera."
+                    ) { prefs.unlockWaitSeconds = it; scope.refresh() }
+                    RowDivider()
+                    ChoiceSetting(
+                        "Desbloqueos en cada bloqueo",
+                        listOf(1, 2, 3, 0),
+                        prefs.unlocksPerNight,
+                        { if (it == 0) "Sin límite" else "$it" },
+                        editable,
+                        "La cuenta vuelve a cero cuando empieza otro bloqueo."
+                    ) { prefs.unlocksPerNight = it; scope.refresh() }
+                    RowDivider()
+                    val before = prefs.blockLockBeforeMinutes
+                    StepperSetting(
+                        "Bloquear los ajustes antes",
+                        if (before == 0) "No" else "$before min",
+                        editable,
+                        "Antes de que empiece cada horario, para que no puedas quitarlo en el último momento.",
+                        canDecrease = before > 0,
+                        canIncrease = before < 120,
+                        onDecrease = { prefs.blockLockBeforeMinutes = (before - 5).coerceAtLeast(0); scope.refresh() },
+                        onIncrease = { prefs.blockLockBeforeMinutes = (before + 5).coerceAtMost(120); scope.refresh() }
+                    )
+                }
             }
         }
         item {

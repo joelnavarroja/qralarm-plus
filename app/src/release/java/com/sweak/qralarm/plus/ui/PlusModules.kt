@@ -138,6 +138,15 @@ internal val plusModules: List<PlusModule> = listOf(
             if (prefs.wakeCheckMinutes > 0) "Te lo pregunta ${prefs.wakeCheckMinutes} min después de apagarla"
             else "Desactivado"
         },
+        screen = { TabbedScreen("La alarma", ALARM_TABS, 3) { t -> alarmPage(it, t) } }
+    ),
+    PlusModule(
+        key = "missions",
+        group = null,
+        title = "Retos para apagarla",
+        icon = Icons.Rounded.Alarm,
+        isActive = { _, prefs -> com.sweak.qralarm.plus.wake.WakeMission.isEnabled(prefs) },
+        summary = { _, _ -> "Sentadillas, luz, agua fría, gratitud…" },
         screen = { TabbedScreen("La alarma", ALARM_TABS, 2) { t -> alarmPage(it, t) } }
     ),
     PlusModule(
@@ -658,12 +667,13 @@ internal fun appsPage(scope: ModuleScope, tab: Int) = when (tab) {
     else -> BlockAppsScreen(scope)
 }
 
-internal val ALARM_TABS = listOf("Sonido", "Mientras suena", "¿Sigues despierto?")
+internal val ALARM_TABS = listOf("Sonido", "Mientras suena", "Retos", "¿Sigues despierto?")
 
 @Composable
 internal fun alarmPage(scope: ModuleScope, tab: Int) = when (tab) {
     1 -> RingingScreen(scope)
-    2 -> WakeCheckScreen(scope)
+    2 -> MissionScreen(scope)
+    3 -> WakeCheckScreen(scope)
     else -> SoundScreen(scope)
 }
 

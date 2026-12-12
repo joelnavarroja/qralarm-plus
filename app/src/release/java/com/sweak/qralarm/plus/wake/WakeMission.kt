@@ -9,6 +9,9 @@ import android.os.Looper
 import com.sweak.qralarm.plus.PlusPrefs
 import com.sweak.qralarm.plus.guard.AlarmChaos
 import com.sweak.qralarm.plus.guard.GuardService
+import com.sweak.qralarm.plus.mind.Creed
+import com.sweak.qralarm.plus.mind.Guide
+import com.sweak.qralarm.plus.mind.PracticeActivity
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
@@ -44,15 +47,34 @@ object WakeMission {
     fun waterNeeded(prefs: PlusPrefs) = prefs.missionWater && !prefs.missionWaterCode.isNullOrBlank()
 
     fun isEnabled(prefs: PlusPrefs) =
-        prefs.missionEnabled && (squatsNeeded(prefs) > 0 || prefs.missionLight || waterNeeded(prefs))
+        prefs.missionEnabled &&
+            (squatsNeeded(prefs) > 0 || prefs.missionLight || waterNeeded(prefs) || extrasNeeded(prefs).isNotEmpty())
 
     fun isActive(prefs: PlusPrefs, now: Long = System.currentTimeMillis()) =
         prefs.missionSince > 0 && now - prefs.missionSince < GIVE_UP_MS
 
+    /** Calm challenges for the mind, done after (or between) the physical ones; quiet while you do them. */
+    enum class Extra(val key: String, val title: String, val how: String, val guide: Guide?, val minutes: Int) {
+        GRATITUDE("gratitude", "Gratitud", "Escribe algo bueno de ayer o de hoy. Esta noche lo vuelves a ver.", Guide.GRATITUDE, 4),
+        BREATH("breath", "Respirar 1 min", "Un minuto de respiración, con el ritmo en pantalla.", Guide.BREATH, 1),
+        MEDITATION("meditation", "Meditar 3 min", "Una meditación corta, con música.", Guide.MEDITATION, 3),
+        AFFIRMATIONS("affirmations", "Afirmaciones", "Las tuyas, en grande. Léelas en voz alta.", Guide.AFFIRMATIONS, 3),
+        CREED("creed", "Leer mi código", "Tus principios y tu palabra dada, antes de empezar el día.", null, 2);
+
+        companion object {
+            fun of(key: String) = entries.firstOrNull { it.key == key }
+        }
+    }
+
+    fun extrasNeeded(prefs: PlusPrefs): List<Extra> = Extra.entries.filter { e ->
+        e.key in prefs.missionExtras && (e != Extra.CREED || !Creed.isEmpty(prefs))
+    }
+
     fun allDone(prefs: PlusPrefs) =
         prefs.missionSquatsDone >= squatsNeeded(prefs) &&
             (!prefs.missionLight || prefs.missionLightDone) &&
-            (!waterNeeded(prefs) || prefs.missionWaterDone)
+            (!waterNeeded(prefs) || prefs.missionWaterDone) &&
+            extrasNeeded(prefs).all { it.key in prefs.missionExtrasDone }
 
     fun mutesLeft(prefs: PlusPrefs) = (prefs.missionMaxMutes - prefs.missionMutesUsed).coerceAtLeast(0)
 
@@ -75,6 +97,7 @@ object WakeMission {
         prefs.missionSquatsDone = 0
         prefs.missionLightDone = false
         prefs.missionWaterDone = false
+        prefs.missionExtrasDone = emptySet()
         prefs.missionMutesUsed = 0
         quietUntil = 0L
         volumeFloor = -1
@@ -153,6 +176,30 @@ object WakeMission {
     fun onWater(context: Context) {
         val prefs = PlusPrefs(context)
         prefs.missionWaterDone = true
+        quiet(QUIET_AFTER_DONE_MS)
+        check(context)
+    }
+
+    /** «Empezar» on a calm challenge: quiet while you do it; the practice screen opens. */
+    fun startExtra(context: Context, extra: Extra) {
+        quiet((extra.minutes + 1) * 60_000L)
+        extra.guide?.let { PracticeActivity.launch(context, it, minutes = extra.minutes.takeIf { _ -> it != Guide.GRATITUDE }) }
+    }
+
+    /** A practice finished (from its own screen): the matching challenge is done. */
+    fun onPractice(context: Context, guide: Guide) {
+        val prefs = PlusPrefs(context)
+        if (!isActive(prefs)) return
+        val extra = Extra.entries.firstOrNull { it.guide == guide } ?: return
+        onExtra(context, extra)
+    }
+
+    fun onExtra(context: Context, extra: Extra) {
+        val prefs = PlusPrefs(context)
+        if (extra.key in prefs.missionExtrasDone) return
+        prefs.missionExtrasDone = prefs.missionExtrasDone + extra.key
+        if (extra == Extra.CREED) Creed.markRead(prefs)
+        quietUntil = 0L
         quiet(QUIET_AFTER_DONE_MS)
         check(context)
     }

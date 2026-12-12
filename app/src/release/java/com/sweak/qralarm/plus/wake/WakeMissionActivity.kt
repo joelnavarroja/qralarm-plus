@@ -30,7 +30,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FitnessCenter
+import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.SelfImprovement
 import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Button
@@ -102,6 +105,7 @@ private fun MissionScreen(onClose: () -> Unit) {
     val quietLeft = WakeMission.quietLeft()
     var lux by remember { mutableFloatStateOf(-1f) }
     var noCounter by remember { mutableStateOf(false) }
+    var reading by remember { mutableStateOf(false) }
 
     // Finished (or given up): a moment to see it, then on with the morning.
     LaunchedEffect(active) {
@@ -227,6 +231,60 @@ private fun MissionScreen(onClose: () -> Unit) {
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = Hot, contentColor = Color.Black)
                         ) { Text("Escanear el código", fontWeight = FontWeight.Bold) }
+                    }
+                }
+            }
+
+            val extras = WakeMission.extrasNeeded(prefs)
+            if (extras.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "Para la cabeza · en silencio mientras los haces",
+                    color = Color.White.copy(alpha = 0.6f),
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(4.dp))
+            }
+            extras.forEach { extra ->
+                val done = extra.key in prefs.missionExtrasDone
+                Challenge(
+                    when (extra) {
+                        WakeMission.Extra.GRATITUDE -> Icons.Rounded.Favorite
+                        WakeMission.Extra.CREED -> Icons.Rounded.MenuBook
+                        else -> Icons.Rounded.SelfImprovement
+                    },
+                    extra.title,
+                    extra.how,
+                    done = done,
+                    progress = if (done) 1f else 0f,
+                    status = if (done) "Hecho" else null
+                ) {
+                    if (!done && active) {
+                        if (extra == WakeMission.Extra.CREED && reading) {
+                            Column(Modifier.fillMaxWidth()) {
+                                com.sweak.qralarm.plus.mind.CreedPart.entries.forEach { part ->
+                                    val text = com.sweak.qralarm.plus.mind.Creed.current(prefs, part)
+                                    if (text.isNotBlank()) {
+                                        Text(part.title, color = Hot, fontWeight = FontWeight.Bold)
+                                        Text(text, color = Color.White, modifier = Modifier.padding(bottom = 10.dp))
+                                    }
+                                }
+                                Button(
+                                    onClick = { WakeMission.onExtra(context, extra) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Hot, contentColor = Color.Black),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("Lo he leído", fontWeight = FontWeight.Bold) }
+                            }
+                        } else {
+                            Button(
+                                onClick = {
+                                    if (extra == WakeMission.Extra.CREED) reading = true
+                                    WakeMission.startExtra(context, extra)
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = Hot, contentColor = Color.Black)
+                            ) { Text(if (extra == WakeMission.Extra.CREED) "Leer" else "Empezar", fontWeight = FontWeight.Bold) }
+                        }
                     }
                 }
             }

@@ -50,36 +50,20 @@ private val TIPS = listOf(
         "Muévete nada más levantarte",
         "Unas sentadillas suben el pulso y la temperatura del cuerpo, y cortan la inercia del sueño. " +
             "El móvil las cuenta: no se puede hacer trampa.",
-        step = RoutineStep(
-            title = "Sentadillas",
-            mode = StepMode.MOVE,
-            minutes = 0,
-            exercise = Exercise.SQUATS.key,
-            reps = 10
-        )
+        open = "missions" to "Retos"
     ),
     Tip(
         Icons.Rounded.WbSunny,
         "Luz fuerte en cuanto te levantas",
         "Es lo que mejor pone en hora el reloj interno: quita la melatonina y te despierta de verdad. " +
             "Persiana arriba o 5–10 minutos fuera; en invierno, todas las luces encendidas.",
-        step = RoutineStep(
-            title = "Luz natural",
-            instructions = "Sube la persiana o sal fuera. Mira al cielo (no al sol) unos minutos.",
-            mode = StepMode.TIMER,
-            minutes = 5
-        )
+        open = "missions" to "Retos"
     ),
     Tip(
         Icons.Rounded.AcUnit,
         "Agua fría",
         "En la cara y la nuca, o 30 segundos al final de la ducha. El frío dispara la alerta del cuerpo en segundos.",
-        step = RoutineStep(
-            title = "Agua fría",
-            instructions = "Agua fría en la cara y la nuca, o 30 segundos al final de la ducha.",
-            mode = StepMode.MANUAL,
-            minutes = 0
-        )
+        open = "missions" to "Retos"
     ),
     Tip(
         Icons.AutoMirrored.Rounded.DirectionsWalk,

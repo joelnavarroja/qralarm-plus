@@ -186,6 +186,19 @@ internal fun RoutineScreen(scope: ModuleScope, kind: RoutineKind) {
             }
         }
 
+        if (kind == RoutineKind.MORNING) item {
+            SettingsGroup {
+                ActionSetting(
+                    "Retos para apagar la alarma",
+                    if (com.sweak.qralarm.plus.wake.WakeMission.isEnabled(prefs))
+                        "Sentadillas, luz, agua fría, gratitud… van antes de la rutina: sin ellos la alarma no se calla."
+                    else "Sentadillas, luz o agua fría obligatorias para que la alarma se calle.",
+                    "Configurar",
+                    ok = null
+                ) { scope.open("missions") }
+            }
+        }
+
         if (kind == RoutineKind.NIGHT && steps.none { com.sweak.qralarm.plus.mind.Guide.of(it.mediaLink) == com.sweak.qralarm.plus.mind.Guide.GRATITUDE }) item {
             SettingsGroup("Idea") {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
