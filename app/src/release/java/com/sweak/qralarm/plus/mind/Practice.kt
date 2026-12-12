@@ -113,14 +113,68 @@ object Breath {
 /** Your own affirmations: one per line, in the present, as already true. */
 object Affirmations {
     val examples = listOf(
+        // Palabra
         "Cumplo lo que prometo, empezando por lo que me prometo a mí.",
-        "Me levanto a la primera: mi día empieza ganado.",
+        "Mi palabra vale: lo que digo, lo hago.",
         "Cierro lo que empiezo.",
+        "Soy alguien en quien se puede confiar, también yo mismo.",
+        "Hago hoy lo que dije que haría.",
+        // Mañana
+        "Me levanto a la primera: mi día empieza ganado.",
+        "Cuando suena la alarma, me levanto. Sin negociar.",
+        "Las mañanas son mías.",
+        "Empiezo el día haciendo lo más importante.",
+        "Me muevo, me mojo la cara y la luz me despierta: estoy listo.",
+        // Disciplina
         "Mi disciplina me hace libre.",
-        "Cada no me acerca a un sí.",
+        "Hago lo que toca, aunque no me apetezca.",
+        "Elijo el dolor de la disciplina, no el del arrepentimiento.",
+        "No necesito ganas: tengo un sistema.",
+        "Un día malo no me define; dos seguidos, no los permito.",
+        "Soy constante. Lo pequeño, cada día, me lleva lejos.",
+        "Cada vez que cumplo, voto por la persona que quiero ser.",
+        // Foco
         "Mi energía y mi foco crean resultados.",
-        "Soy la persona que decido ser, hoy."
+        "Pongo mi atención donde están mis objetivos.",
+        "Trabajo en una cosa cada vez y la termino.",
+        "El móvil no decide por mí: yo decido.",
+        "Lo urgente espera; lo importante va primero.",
+        "Protejo mi tiempo como protejo mi dinero.",
+        // Ventas y trabajo
+        "Cada no me acerca a un sí.",
+        "Ayudo a la gente a conseguir lo que quiere, y eso me hace crecer.",
+        "Hago la llamada que me da miedo.",
+        "Escucho más de lo que hablo.",
+        "Aporto valor en cada conversación.",
+        "Mi trabajo de hoy construye mi libertad de mañana.",
+        // Mente y emoción
+        "Soy la persona que decido ser, hoy.",
+        "Respiro, me calmo y elijo cómo responder.",
+        "Lo que no depende de mí, lo suelto.",
+        "Me hablo con respeto, como a alguien a quien quiero.",
+        "Merezco las cosas buenas que estoy construyendo.",
+        "Estoy agradecido por lo que tengo mientras voy a por lo que quiero.",
+        "Los errores me enseñan; no me paran.",
+        "Puedo con lo que venga hoy.",
+        "Mi valor no depende de un resultado.",
+        "Estoy orgulloso de quién me estoy convirtiendo.",
+        // Cuerpo y descanso
+        "Cuido mi cuerpo: es el que me lleva a todo lo demás.",
+        "Me acuesto a mi hora: mañana empieza esta noche.",
+        "Duermo bien porque hoy he hecho lo que tocaba.",
+        "Mi cuerpo está fuerte y lleno de energía.",
+        // Futuro
+        "Cada día me acerco a la vida que quiero.",
+        "Lo que imagino con claridad, lo construyo con trabajo.",
+        "Voy a por mis premios: me los gano día a día.",
+        "Hoy es un buen día para ganar."
     )
+
+    /** For a practice with no affirmations of your own: seven of the examples, a different set each day. */
+    fun today(): List<String> {
+        val day = (System.currentTimeMillis() / 86_400_000L).toInt()
+        return examples.shuffled(java.util.Random(day.toLong())).take(7)
+    }
 
     fun list(prefs: PlusPrefs): List<String> =
         prefs.affirmationsText.lines().map { it.trim() }.filter { it.isNotEmpty() }

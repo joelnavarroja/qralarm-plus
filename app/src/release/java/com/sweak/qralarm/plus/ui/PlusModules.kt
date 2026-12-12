@@ -57,10 +57,10 @@ import com.sweak.qralarm.plus.update.Updater
 
 /** The home's sections, in the order of a day: the routines that frame it, the day itself, the mind, what it adds up to, and the alarm and bed. */
 internal enum class ModuleGroup(val title: String) {
+    PROGRESS("Tus logros"),
     ROUTINES("Rutinas"),
     DAY("Tu día"),
     MIND("Tu mente"),
-    PROGRESS("Tus logros"),
     SLEEP("Despertar y dormir"),
     APP("La app")
 }

@@ -255,6 +255,9 @@ private fun HomeScreen(scope: ModuleScope) {
             }
         }
 
+        item(key = "prize") { PrizeHero(scope) }
+        item(key = "wins") { WinsCard(scope) }
+
         item(key = "now") { NowCard(scope) }
 
         // What matters at this hour goes first: the day by day, the alarm at night.
@@ -265,8 +268,6 @@ private fun HomeScreen(scope: ModuleScope) {
             item { TodayCard(scope) }
             item { NextAlarmCard(scope) }
         }
-
-        item { WinsCard(scope) }
 
         ModuleGroup.entries.forEach { group ->
             val modules = plusModules.filter { it.group == group }

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -113,7 +114,6 @@ internal fun WinsCard(scope: ModuleScope) {
     val today = remember(scope.version) { Wins.forDay(prefs, com.sweak.qralarm.plus.plan.DayPlans.dayKey(prefs, 0)) }
     val run = remember(scope.version) { com.sweak.qralarm.plus.stats.Rewards.status(prefs) }
     val streak = run.won
-    val prize = remember(scope.version) { com.sweak.qralarm.plus.stats.Rewards.next(prefs) }
     SettingsGroup {
         Column(
             Modifier
@@ -163,25 +163,6 @@ internal fun WinsCard(scope: ModuleScope) {
                     color = if (run.todayWon) Ok else Fire,
                     modifier = Modifier.padding(top = 4.dp)
                 )
-            }
-            if (prize != null) {
-                Row(
-                    Modifier.padding(top = 10.dp).clickable { scope.open("rewards") },
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (prize.reward.photo.isNotBlank()) {
-                        RewardPhoto(prize.reward.photo, prize.fraction, Modifier.size(40.dp), rounded = 10)
-                    } else {
-                        Icon(Icons.Rounded.CardGiftcard, contentDescription = null, tint = Gold, modifier = Modifier.size(18.dp))
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        "«${prize.reward.text}» · " + if (prize.left == 1) "¡te falta 1!" else "te faltan ${prize.left}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 1,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                    )
-                }
             }
         }
     }
@@ -324,4 +305,124 @@ private fun Dot(applies: Boolean, done: Boolean, size: Int) {
                 }
             )
     )
+}
+
+/**
+ * The first thing on the home screen: the prize you are going for, its photo uncovering as you
+ * win days, how many are left, your run and your piggy bank. Nothing motivates if it is hidden.
+ */
+@Composable
+internal fun PrizeHero(scope: ModuleScope) {
+    val prefs = scope.prefs
+    val prize = remember(scope.version) { com.sweak.qralarm.plus.stats.Rewards.next(prefs) }
+    val run = remember(scope.version) { com.sweak.qralarm.plus.stats.Rewards.status(prefs) }
+    val bank = remember(scope.version) { com.sweak.qralarm.plus.stats.Rewards.piggyBank(prefs) }
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp)
+    androidx.compose.material3.Card(
+        shape = shape,
+        colors = androidx.compose.material3.CardDefaults.cardColors(
+            containerColor = Color(0xFF2B1D0E),
+            contentColor = Color.White
+        ),
+        modifier = Modifier.fillMaxWidth().clickable { scope.open("rewards") }
+    ) {
+        if (prize == null) {
+            Column(Modifier.fillMaxWidth().padding(20.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.CardGiftcard, contentDescription = null, tint = Gold, modifier = Modifier.size(28.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text("Ponte un premio", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                }
+                Text(
+                    "Algo que te apetezca de verdad, con una foto. Se va descubriendo a medida que ganas días, y cuando llegas, es tuyo.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White.copy(alpha = 0.8f),
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+                if (run.won > 0) HeroStats(run.won, run.best, bank)
+            }
+            return@Card
+        }
+        val r = prize.reward
+        if (r.photo.isNotBlank()) {
+            Box {
+                RewardPhoto(
+                    r.photo,
+                    prize.fraction,
+                    Modifier.fillMaxWidth().height(170.dp),
+                    rounded = 0
+                )
+                Text(
+                    "${(prize.fraction * 100).toInt()} % descubierto",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(10.dp)
+                        .background(Color.Black.copy(alpha = 0.5f), androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
+        }
+        Column(Modifier.fillMaxWidth().padding(20.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.CardGiftcard, contentDescription = null, tint = Gold, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Vas a por", style = MaterialTheme.typography.labelLarge, color = Gold)
+            }
+            Text(
+                r.text,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(top = 2.dp)
+            )
+            androidx.compose.material3.LinearProgressIndicator(
+                progress = { prize.fraction },
+                color = Gold,
+                trackColor = Color.White.copy(alpha = 0.15f),
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp).height(10.dp)
+            )
+            Text(
+                when (prize.left) {
+                    0 -> "¡Lo tienes!"
+                    1 -> "¡Te falta 1! Gana hoy y es tuyo."
+                    else -> "Te faltan ${prize.left} · llevas ${prize.won} de ${r.days} ${r.unit}"
+                },
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(top = 8.dp)
+            )
+            prize.eta?.let {
+                Text(
+                    "A tu ritmo, hacia el " + java.text.SimpleDateFormat("d 'de' MMMM", java.util.Locale("es")).format(java.util.Date(it)),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.7f)
+                )
+            }
+            if (r.why.isNotBlank()) {
+                Text(
+                    "Por qué: ${r.why}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White.copy(alpha = 0.85f),
+                    maxLines = 2,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
+            }
+            HeroStats(run.won, run.best, bank)
+        }
+    }
+}
+
+@Composable
+private fun HeroStats(won: Int, best: Int, bank: Int) {
+    Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.LocalFireDepartment, contentDescription = null, tint = Fire, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(4.dp))
+            Text(if (won == 1) "1 día seguido" else "$won días seguidos", fontWeight = FontWeight.Bold)
+        }
+        if (best > won) Text("Récord: $best", color = Color.White.copy(alpha = 0.7f))
+        if (bank > 0) Text("Hucha: $bank €", color = Gold, fontWeight = FontWeight.Bold)
+    }
 }

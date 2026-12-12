@@ -468,7 +468,7 @@ private fun Breathing(minutes: Int, haptics: Boolean, onDone: (Guide) -> Unit, o
 private fun AffirmationsPlayer(onDone: (Guide) -> Unit, onClose: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { PlusPrefs(context) }
-    val list = remember { Affirmations.list(prefs).ifEmpty { Affirmations.examples } }
+    val list = remember { Affirmations.list(prefs).ifEmpty { Affirmations.today() } }
     var index by remember { mutableIntStateOf(0) }
     val finished = index >= list.size * 2
     LaunchedEffect(index) {
