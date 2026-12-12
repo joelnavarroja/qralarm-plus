@@ -209,6 +209,7 @@ class GuardService : AccessibilityService() {
         handOverScanMute()
         capCancelLock()
         ClockGuard.onTick(this, prefs)
+        if (com.sweak.qralarm.plus.wake.WakeMission.isActive(prefs)) com.sweak.qralarm.plus.wake.WakeMission.resume(this)
         ContextCompat.registerReceiver(
             this,
             timeReceiver,
@@ -406,6 +407,22 @@ class GuardService : AccessibilityService() {
     /** The user got the alarm off for good: log it, plan the wake-up check, start the routine. */
     private fun onUp(alarmId: Long?, ringStartedAt: Long = 0) {
         val firstUp = WakeLog.onDismiss(prefs, ringStartedAt = ringStartedAt)
+        // The code is only the first half: Despertar keeps ringing until the challenges are done.
+        if (com.sweak.qralarm.plus.wake.WakeMission.isActive(prefs)) {
+            com.sweak.qralarm.plus.wake.WakeMission.resume(this)
+            return
+        }
+        if (firstUp && com.sweak.qralarm.plus.wake.WakeMission.isEnabled(prefs)) {
+            com.sweak.qralarm.plus.wake.WakeMission.start(this, alarmId)
+            return
+        }
+        afterUp(alarmId, firstUp)
+    }
+
+    /** The challenges are done: on with the morning as after a plain dismissal. */
+    fun afterMission(alarmId: Long?) = afterUp(alarmId, firstUp = true)
+
+    private fun afterUp(alarmId: Long?, firstUp: Boolean) {
         if (alarmId != null) WakeCheck.schedule(this, alarmId)
         val routine = prefs.routineEnabled || prefs.routineActive
         val interrupted = prefs.routineActive && !RoutineEngine.isStale(prefs)

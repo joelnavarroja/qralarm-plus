@@ -127,6 +127,7 @@ internal fun RingingScreen(scope: ModuleScope) {
                 ) { prefs.resumeAfterReboot = it; scope.refresh() }
             }
         }
+        item { MissionSettings(scope) }
         item {
             SettingsGroup("Seguridad") {
                 ChoiceSetting(
@@ -459,6 +460,106 @@ internal fun SetupScreen(scope: ModuleScope) {
                     ) { setup.onAction(context, scope.prefs) }
                 }
             }
+        }
+    }
+}
+
+/** After the code, Despertar keeps ringing until these are done. Locked: only harder. */
+@Composable
+private fun MissionSettings(scope: ModuleScope) {
+    val prefs = scope.prefs
+    val editable = !scope.alarmLocked
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val register = androidx.activity.compose.rememberLauncherForActivityResult(
+        com.sweak.qralarm.plus.scan.CodeScanActivity.Contract()
+    ) { code ->
+        if (code != null) {
+            prefs.missionWaterCode = code
+            android.widget.Toast.makeText(context, "Código del lavabo guardado", android.widget.Toast.LENGTH_SHORT).show()
+            scope.refresh()
+        }
+    }
+    SettingsGroup("Para apagarla del todo") {
+        SwitchSetting(
+            "Retos después del código",
+            prefs.missionEnabled,
+            editable || !prefs.missionEnabled,
+            "Al escanear el código sigue sonando hasta que haces los retos. Mientras los haces se calla " +
+                "sola un rato después de cada sentadilla y de cada reto."
+        ) { prefs.missionEnabled = it; scope.refresh() }
+        if (prefs.missionEnabled) {
+            RowDivider()
+            val n = prefs.missionSquats
+            StepperSetting(
+                "Sentadillas",
+                if (n == 0) "No" else "$n",
+                true,
+                "El móvil las cuenta: solo valen las de verdad.",
+                canDecrease = editable && n > 0,
+                canIncrease = n < 50,
+                onDecrease = { prefs.missionSquats = (n - 5).coerceAtLeast(0); scope.refresh() },
+                onIncrease = { prefs.missionSquats = n + 5; scope.refresh() }
+            )
+            RowDivider()
+            val muteS = prefs.missionMuteSeconds
+            StepperSetting(
+                "Cada silencio dura",
+                com.sweak.qralarm.plus.wake.WakeMission.muteLabel(muteS),
+                true,
+                "Con el botón «Silenciar» de los retos, para ir a la luz o al lavabo.",
+                // Shorter is always allowed; longer, only away from the alarm.
+                canDecrease = muteS > 15,
+                canIncrease = editable && muteS < 300,
+                onDecrease = { prefs.missionMuteSeconds = if (muteS <= 60) muteS - 15 else muteS - 30; scope.refresh() },
+                onIncrease = { prefs.missionMuteSeconds = if (muteS < 60) muteS + 15 else muteS + 30; scope.refresh() }
+            )
+            RowDivider()
+            val mutes = prefs.missionMaxMutes
+            StepperSetting(
+                "Silencios por mañana",
+                if (mutes == 0) "Ninguno" else "$mutes",
+                true,
+                null,
+                canDecrease = mutes > 0,
+                canIncrease = editable && mutes < 10,
+                onDecrease = { prefs.missionMaxMutes = mutes - 1; scope.refresh() },
+                onIncrease = { prefs.missionMaxMutes = mutes + 1; scope.refresh() }
+            )
+            RowDivider()
+            SwitchSetting(
+                "Encender la luz",
+                prefs.missionLight,
+                editable || !prefs.missionLight,
+                "El sensor de luz del móvil tiene que notar luz de verdad."
+            ) { prefs.missionLight = it; scope.refresh() }
+            RowDivider()
+            SwitchSetting(
+                "Agua fría en la cara",
+                prefs.missionWater,
+                editable || !prefs.missionWater,
+                "Pega un código junto al lavabo: después de mojarte la cara, lo escaneas."
+            ) { prefs.missionWater = it; scope.refresh() }
+            if (prefs.missionWater) {
+                RowDivider()
+                val code = prefs.missionWaterCode
+                ActionSetting(
+                    "Código del lavabo",
+                    if (code == null) "Sin código, este reto no se pide. Imprime o pega cualquier QR o código de barras junto al lavabo."
+                    else "Registrado.",
+                    "Registrar",
+                    ok = code != null,
+                    enabled = editable || code == null,
+                    doneAction = "Cambiar"
+                ) { register.launch(null to "Escanea el código que has puesto junto al lavabo") }
+            }
+            RowDivider()
+            ActionSetting(
+                "Probar los retos",
+                "Suenan y se ven como por la mañana.",
+                "Probar",
+                ok = null,
+                enabled = com.sweak.qralarm.plus.wake.WakeMission.isEnabled(prefs)
+            ) { com.sweak.qralarm.plus.wake.WakeMission.start(context, null, test = true) }
         }
     }
 }

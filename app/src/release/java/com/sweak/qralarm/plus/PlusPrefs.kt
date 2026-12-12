@@ -86,6 +86,53 @@ class PlusPrefs(context: Context) {
     var scanMuteSeconds: Int
         get() = sp.getInt("scan_mute_s", 8)
         set(v) = sp.edit { putInt("scan_mute_s", v) }
+
+    /** Wake-up challenges: after the code, Despertar keeps ringing until they are done. */
+    var missionEnabled: Boolean
+        get() = sp.getBoolean("mission_on", true)
+        set(v) = sp.edit { putBoolean("mission_on", v) }
+    var missionSquats: Int
+        get() = sp.getInt("mission_squats", 15)
+        set(v) = sp.edit { putInt("mission_squats", v) }
+    var missionLight: Boolean
+        get() = sp.getBoolean("mission_light", true)
+        set(v) = sp.edit { putBoolean("mission_light", v) }
+    var missionWater: Boolean
+        get() = sp.getBoolean("mission_water", true)
+        set(v) = sp.edit { putBoolean("mission_water", v) }
+    /** The code stuck by the washbasin: scanned after cold water on the face. */
+    var missionWaterCode: String?
+        get() = sp.getString("mission_water_code", null)
+        set(v) = sp.edit { putString("mission_water_code", v) }
+    /** The challenges under way (0 = none), and how far they got. */
+    var missionSince: Long
+        get() = sp.getLong("mission_since", 0L)
+        set(v) = sp.edit { putLong("mission_since", v) }
+    var missionAlarmId: Long
+        get() = sp.getLong("mission_alarm", -1L)
+        set(v) = sp.edit { putLong("mission_alarm", v) }
+    var missionTest: Boolean
+        get() = sp.getBoolean("mission_test", false)
+        set(v) = sp.edit { putBoolean("mission_test", v) }
+    var missionSquatsDone: Int
+        get() = sp.getInt("mission_squats_done", 0)
+        set(v) = sp.edit { putInt("mission_squats_done", v) }
+    var missionLightDone: Boolean
+        get() = sp.getBoolean("mission_light_done", false)
+        set(v) = sp.edit { putBoolean("mission_light_done", v) }
+    var missionWaterDone: Boolean
+        get() = sp.getBoolean("mission_water_done", false)
+        set(v) = sp.edit { putBoolean("mission_water_done", v) }
+    /** «Silenciar» during the challenges: how long each silence lasts and how many there are. */
+    var missionMuteSeconds: Int
+        get() = sp.getInt("mission_mute_s", 60)
+        set(v) = sp.edit { putInt("mission_mute_s", v) }
+    var missionMaxMutes: Int
+        get() = sp.getInt("mission_max_mutes", 3)
+        set(v) = sp.edit { putInt("mission_max_mutes", v) }
+    var missionMutesUsed: Int
+        get() = sp.getInt("mission_mutes", 0)
+        set(v) = sp.edit { putInt("mission_mutes", v) }
     /** QRAlarm's own per-alarm mute was switched off once, so only [scanMuteSeconds] applies. */
     var scanMuteMigrated: Boolean
         get() = sp.getBoolean("scan_mute_migrated", false)

@@ -183,7 +183,10 @@ object AlarmChaos {
         }
     }
 
-    private fun startPlayer(ctx: Context): MediaPlayer? {
+    private fun startPlayer(ctx: Context): MediaPlayer? = player(ctx, tone)
+
+    /** A looping, prepared (not started) alarm player for [tone]. */
+    fun player(ctx: Context, tone: Tone): MediaPlayer? {
         val uri = when (tone) {
             Tone.PHONE -> android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM)
             Tone.AIR_HORN -> raw(ctx, R.raw.air_horn)
