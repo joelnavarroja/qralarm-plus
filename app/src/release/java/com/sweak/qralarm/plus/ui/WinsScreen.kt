@@ -414,15 +414,28 @@ internal fun PrizeHero(scope: ModuleScope) {
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun HeroStats(won: Int, best: Int, bank: Int) {
-    Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+    androidx.compose.foundation.layout.FlowRow(
+        Modifier.fillMaxWidth().padding(top = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(18.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.LocalFireDepartment, contentDescription = null, tint = Fire, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(4.dp))
-            Text(if (won == 1) "1 día seguido" else "$won días seguidos", fontWeight = FontWeight.Bold)
+            Text(
+                when (won) {
+                    0 -> "Empieza hoy tu racha"
+                    1 -> "1 día seguido"
+                    else -> "$won días seguidos"
+                },
+                fontWeight = FontWeight.Bold,
+                softWrap = false
+            )
         }
-        if (best > won) Text("Récord: $best", color = Color.White.copy(alpha = 0.7f))
-        if (bank > 0) Text("Hucha: $bank €", color = Gold, fontWeight = FontWeight.Bold)
+        if (best > won) Text("Récord: $best", color = Color.White.copy(alpha = 0.7f), softWrap = false)
+        if (bank > 0) Text("Hucha: $bank\u00A0€", color = Gold, fontWeight = FontWeight.Bold, softWrap = false)
     }
 }
