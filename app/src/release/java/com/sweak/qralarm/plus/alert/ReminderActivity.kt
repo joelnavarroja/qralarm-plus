@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.DateRange
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Timer
@@ -113,6 +114,9 @@ class ReminderActivity : ComponentActivity() {
                 open("focus")
             }
             action == ACTION_FOCUS_DONE -> Pomodoro.markTaskDone(this)
+            action == ACTION_JOURNAL_PAPER -> com.sweak.qralarm.plus.mind.Journal.save(
+                prefs, com.sweak.qralarm.plus.mind.JournalEntry(day = com.sweak.qralarm.plus.plan.DayPlans.dayKey(prefs, 0), paper = true)
+            )
             action == ACTION_CARRY -> {
                 DayPlans.carry(this)
                 open(DayPlans.PLAN_TOMORROW)
@@ -149,11 +153,14 @@ class ReminderActivity : ComponentActivity() {
         const val KIND_WEEK = "week"
         const val KIND_ROUTINE = "routine"
         const val KIND_KEY_DAY = "keyday"
+        const val KIND_JOURNAL = "journal"
 
         const val ACTION_FOCUS = "focus"
         /** Ticks what the pomodoro was for, and celebrates it. */
         const val ACTION_FOCUS_DONE = "focus_done"
         const val ACTION_CARRY = "carry"
+        /** The journal was written on paper tonight: it counts. */
+        const val ACTION_JOURNAL_PAPER = "journal_paper"
         /** Opens the running routine and starts its step's music or guide. */
         const val ACTION_ROUTINE = "routine"
         /** The night routine's step comes back in a few minutes. */
@@ -232,6 +239,7 @@ private fun Reminder(
                     ReminderActivity.KIND_BEDTIME -> Icons.Rounded.Bedtime
                     ReminderActivity.KIND_WEEK -> Icons.Rounded.DateRange
                     ReminderActivity.KIND_KEY_DAY -> Icons.Rounded.EmojiEvents
+                    ReminderActivity.KIND_JOURNAL -> Icons.Rounded.EditNote
                     else -> Icons.Rounded.NightsStay
                 },
                 contentDescription = null,

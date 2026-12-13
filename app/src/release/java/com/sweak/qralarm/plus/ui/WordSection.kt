@@ -52,6 +52,12 @@ internal fun WordSection(onChange: () -> Unit = {}) {
     var editing by remember { mutableStateOf<WordItem?>(null) }
     fun changed() { version++; onChange() }
 
+    val minimumDay = remember(version) { com.sweak.qralarm.plus.stats.Sleep.minimumDay(prefs) }
+    val morning = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) < 14 }
+    if (minimumDay || (morning && com.sweak.qralarm.plus.stats.Sleep.today(prefs) == null)) {
+        SleepQuestion(prefs) { changed() }
+        Spacer(Modifier.padding(top = 12.dp))
+    }
     Note("Toca el círculo para marcar que lo has cumplido (también desde «Hoy»). Los diarios se reinician cada día; los semanales, cada lunes.")
     Spacer(Modifier.padding(top = 8.dp))
     listOf(false to "Cada día", true to "Esta semana").forEach { (weekly, title) ->
@@ -60,7 +66,7 @@ internal fun WordSection(onChange: () -> Unit = {}) {
         SettingsGroup(if (group.isEmpty()) title else "$title · $done de ${group.size}") {
             group.forEachIndexed { index, item ->
                 if (index > 0) RowDivider()
-                WordRow(item, remember(version) { Word.isDone(prefs, item) },
+                WordRow(item, remember(version) { Word.isDone(prefs, item) }, minimumDay && !item.weekly,
                     onToggle = { Word.toggle(prefs, item); changed() },
                     onEdit = { editing = item })
             }
@@ -91,7 +97,7 @@ internal fun WordSection(onChange: () -> Unit = {}) {
 }
 
 @Composable
-private fun WordRow(item: WordItem, done: Boolean, onToggle: () -> Unit, onEdit: () -> Unit) {
+private fun WordRow(item: WordItem, done: Boolean, minimumDay: Boolean, onToggle: () -> Unit, onEdit: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onEdit).padding(start = 4.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -113,9 +119,12 @@ private fun WordRow(item: WordItem, done: Boolean, onToggle: () -> Unit, onEdit:
                 fontWeight = FontWeight.Medium,
                 textDecoration = if (done) TextDecoration.LineThrough else null
             )
+            if (minimumDay && item.minimum.isNotBlank()) {
+                Text("Hoy vale con: ${item.minimum}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = androidx.compose.ui.graphics.Color(0xFFFFC56B))
+            }
             val details = listOfNotNull(
                 item.minute.takeIf { it >= 0 }?.let { AppBlocker.minuteLabel(it) },
-                item.minimum.takeIf { it.isNotBlank() }?.let { "mínimo: $it" }
+                item.minimum.takeIf { it.isNotBlank() && !minimumDay }?.let { "mínimo: $it" }
             )
             if (details.isNotEmpty()) Text(details.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = muted())
         }

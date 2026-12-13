@@ -482,6 +482,22 @@ class PlusPrefs(context: Context) {
     var planReview: Boolean
         get() = sp.getBoolean("plan_review", true)
         set(v) = sp.edit { putBoolean("plan_review", v) }
+    /** How each night was slept (day key → bad/so/good), from the morning question. */
+    var sleepJson: String?
+        get() = sp.getString("sleep_json", null)
+        set(v) = sp.edit { putString("sleep_json", v) }
+    /** The three-line journal, one entry per evening. */
+    var journalJson: String?
+        get() = sp.getString("journal_json", null)
+        set(v) = sp.edit { putString("journal_json", v) }
+    /** The evening review asks for the journal (at [planReviewMinute]). */
+    var journalEnabled: Boolean
+        get() = sp.getBoolean("journal_enabled", true)
+        set(v) = sp.edit { putBoolean("journal_enabled", v) }
+    /** First evening the journal counted as a win: older ones are not judged by it. */
+    var journalSince: String
+        get() = sp.getString("journal_since", "") ?: ""
+        set(v) = sp.edit { putString("journal_since", v) }
     var planReviewMinute: Int
         get() = sp.getInt("plan_review_min", 21 * 60)
         set(v) = sp.edit { putInt("plan_review_min", v) }

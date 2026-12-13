@@ -214,6 +214,7 @@ private fun GoodMorning(withRoutine: Boolean, onClose: () -> Unit) {
         } else {
             Text("Ya estás en pie: ahora, a por el día.", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
         }
+        com.sweak.qralarm.plus.ui.SleepQuestion(prefs)
         if (newMedals.isNotEmpty()) {
             SettingsGroup(if (newMedals.size == 1) "¡Medalla nueva!" else "¡${newMedals.size} medallas nuevas!") {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {

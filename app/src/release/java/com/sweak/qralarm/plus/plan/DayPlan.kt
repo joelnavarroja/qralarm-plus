@@ -401,6 +401,30 @@ object DayPlans {
         prefs.planReviewDay = today
         reschedule(context)
         if (!prefs.planReview) return
+        // The journal, early (not last thing at night): asked here, with the review, until written.
+        if (prefs.journalEnabled && !com.sweak.qralarm.plus.mind.Journal.isDone(prefs, today)) {
+            if (prefs.journalSince.isBlank()) prefs.journalSince = today
+            val title = "Tu bitácora: 3 líneas"
+            val text = "Ahora, antes de que llegue el cansancio: una victoria, qué mejorarías y lo primero de mañana. Dos minutos."
+            channel(context)
+            val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_qralarm)
+                .setColor(com.sweak.qralarm.plus.PlusNotify.ACCENT)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .setAutoCancel(true)
+                .setTimeoutAfter(6 * 3_600_000L)
+                .setContentIntent(openIntent(context, RC_REVIEW_OPEN, "journal"))
+            val screen = ReminderActivity.intent(
+                context, ReminderActivity.KIND_JOURNAL, CHANNEL_ID, REVIEW_NOTIFICATION_ID, title, text,
+                primary = ReminderActivity.Answer("Escribir 3 líneas", ReminderActivity.open("journal")),
+                secondary = ReminderActivity.Answer("Ya la he hecho en papel", ReminderActivity.ACTION_JOURNAL_PAPER),
+                close = "Luego"
+            )
+            AlarmLike.show(context, REVIEW_NOTIFICATION_ID, builder, screen, RC_REVIEW_ALERT)
+            return
+        }
         val written = today(prefs).written
         val tomorrow = tomorrow(prefs).written
         if (written.isEmpty() && tomorrow.isNotEmpty()) return // nothing to look back on, tomorrow is ready

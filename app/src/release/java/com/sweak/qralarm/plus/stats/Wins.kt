@@ -11,7 +11,8 @@ enum class WinKind(val title: String) {
     GOALS("Objetivos del día"),
     FOCUS("Jardín del pomodoro"),
     WORD("Palabra dada"),
-    NIGHT_ROUTINE("Rutina de noche")
+    NIGHT_ROUTINE("Rutina de noche"),
+    JOURNAL("Bitácora")
 }
 
 /** One win on one day: whether it counts, whether it is done, and a short line on how it went. */
@@ -130,7 +131,21 @@ object Wins {
                 else -> "No se hizo"
             }
         )
-        return DayWins(day, listOf(wake, routine, goals, focus, word, night))
+        val journalSince = prefs.journalSince
+        val written = com.sweak.qralarm.plus.mind.Journal.isDone(prefs, day)
+        val journal = Win(
+            WinKind.JOURNAL,
+            // Counted from the first evening it was asked for; written ones always count.
+            applies = (prefs.journalEnabled && journalSince.isNotBlank() && day >= journalSince) || written,
+            done = written,
+            detail = when {
+                written -> "Escrita"
+                !prefs.journalEnabled -> "Desactivada"
+                isToday -> "Esta tarde, 3 líneas"
+                else -> "No se escribió"
+            }
+        )
+        return DayWins(day, listOf(wake, routine, goals, focus, word, night, journal))
     }
 
     /** The last [count] days, oldest first, ending today. */

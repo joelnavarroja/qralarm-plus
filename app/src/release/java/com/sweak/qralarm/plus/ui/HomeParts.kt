@@ -36,6 +36,8 @@ import com.sweak.qralarm.plus.PlusPrefs
 import com.sweak.qralarm.plus.focus.AppBlocker
 import com.sweak.qralarm.plus.focus.AppLimit
 import com.sweak.qralarm.plus.focus.Pomodoro
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import com.sweak.qralarm.plus.routine.RoutineKind
 import com.sweak.qralarm.plus.sleep.Bedtime
@@ -75,6 +77,12 @@ private fun nowItems(context: android.content.Context, prefs: PlusPrefs, now: Lo
         add(NowItem(Icons.Rounded.WbSunny, "${kind.label} en marcha", kind.key))
     }
     else earlyRoutine(context, prefs, now)?.let { add(it) }
+    if (com.sweak.qralarm.plus.stats.Sleep.minimumDay(prefs)) {
+        add(NowItem(Icons.Rounded.Bedtime, "Día de mínimos: hoy lo mínimo cuenta", "creed"))
+    }
+    if (com.sweak.qralarm.plus.mind.Journal.canRecover(prefs)) {
+        add(NowItem(Icons.Rounded.EditNote, "Bitácora de anoche: aún cuenta hasta las ${com.sweak.qralarm.plus.mind.Journal.RECOVER_UNTIL_HOUR}:00", "journal"))
+    }
     if (Pomodoro.isRunning(prefs)) {
         val left = (Pomodoro.remainingMs(prefs, now) + 59_999) / 60_000
         val what = if (Pomodoro.isFocus(prefs, now)) "Pomodoro" else "Descanso"

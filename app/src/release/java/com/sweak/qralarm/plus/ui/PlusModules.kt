@@ -18,6 +18,7 @@ import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material.icons.rounded.SelfImprovement
 import androidx.compose.material.icons.rounded.HourglassBottom
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Block
@@ -189,6 +190,22 @@ internal val plusModules: List<PlusModule> = listOf(
             }
         },
         screen = { CreedScreen(it) }
+    ),
+    PlusModule(
+        key = "journal",
+        group = ModuleGroup.MIND,
+        title = "Bitácora",
+        icon = Icons.Rounded.EditNote,
+        isActive = { _, prefs -> prefs.journalEnabled },
+        summary = { _, prefs ->
+            val j = com.sweak.qralarm.plus.mind.Journal
+            when {
+                j.canRecover(prefs) -> "Anoche se escapó: escríbela antes de las 12"
+                j.isDone(prefs, DayPlans.dayKey(prefs, 0)) -> "Escrita hoy · ${j.doneOfLast(prefs)} de 30 días"
+                else -> "3 líneas, a las ${com.sweak.qralarm.plus.focus.AppBlocker.minuteLabel(prefs.planReviewMinute)}"
+            }
+        },
+        screen = { JournalScreen(it) }
     ),
     PlusModule(
         key = "mind",

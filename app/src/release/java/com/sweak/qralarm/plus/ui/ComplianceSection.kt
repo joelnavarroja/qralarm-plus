@@ -187,6 +187,7 @@ internal fun ComplianceSection(scope: ModuleScope) {
                         WinKind.NIGHT_ROUTINE -> "night" to "Rutina de noche"
                         WinKind.MORNING_ROUTINE -> "morning" to "Rutina de mañana"
                         WinKind.WAKE -> "mornings" to "Tus mañanas"
+                        WinKind.JOURNAL -> "journal" to "Ir a la bitácora"
                     }
                     TextButton(colors = dialogButtonColors(), onClick = { scope.open(target.first) }) { Text(target.second) }
                 }

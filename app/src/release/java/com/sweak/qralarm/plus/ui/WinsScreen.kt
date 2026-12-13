@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Alarm
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Flag
@@ -58,6 +59,7 @@ internal fun WinKind.icon(): ImageVector = when (this) {
     WinKind.FOCUS -> Icons.Rounded.Timer
     WinKind.WORD -> Icons.Rounded.Handshake
     WinKind.NIGHT_ROUTINE -> Icons.Rounded.NightsStay
+    WinKind.JOURNAL -> Icons.Rounded.EditNote
 }
 
 internal fun WinKind.short(): String = when (this) {
@@ -67,6 +69,7 @@ internal fun WinKind.short(): String = when (this) {
     WinKind.FOCUS -> "Foco"
     WinKind.WORD -> "Palabra"
     WinKind.NIGHT_ROUTINE -> "Noche"
+    WinKind.JOURNAL -> "Bitácora"
 }
 
 /** "Te falta 1 para ganar el día", "¡Día ganado!"… */
