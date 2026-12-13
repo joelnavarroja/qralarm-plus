@@ -21,8 +21,11 @@ import java.util.UUID
 /** What a reward counts. */
 enum class RewardGoal(val key: String, val label: String) {
     DAYS("days", "Días ganados"),
-    FAST("fast", "En pie rápido"),
-    ROUTINE("routine", "Rutina hecha");
+    /** One daily commitment of Palabra dada: "Ordenar la habitación". */
+    WORD("word", "Un compromiso"),
+    ROUTINE("routine", "Rutina de mañana"),
+    NIGHT("night", "Rutina de noche"),
+    FAST("fast", "En pie rápido");
 
     companion object {
         fun of(key: String) = entries.firstOrNull { it.key == key } ?: DAYS
@@ -49,15 +52,21 @@ class Reward(
     /** A photo of it (a file in the app), revealed as you get closer. */
     val photo: String = "",
     /** Why you want it: read it when it gets hard. */
-    val why: String = ""
+    val why: String = "",
+    /** WORD: the Palabra dada commitment counted, and its text when it was chosen. */
+    val wordId: Long = 0,
+    val wordText: String = "",
+    /** In a row: one miss and it starts again (else only two misses in a row do). */
+    val strict: Boolean = false
 ) {
     val earned: Boolean get() = earnedOn != null
 
     fun copy(
         text: String = this.text, days: Int = this.days, since: String = this.since, earnedOn: String? = this.earnedOn,
         enjoyed: Boolean = this.enjoyed, goal: RewardGoal = this.goal, limitMinutes: Int = this.limitMinutes,
-        amount: Int = this.amount, auto: Boolean = this.auto, photo: String = this.photo, why: String = this.why
-    ) = Reward(id, text, days, since, earnedOn, enjoyed, goal, limitMinutes, amount, auto, photo, why)
+        amount: Int = this.amount, auto: Boolean = this.auto, photo: String = this.photo, why: String = this.why,
+        wordId: Long = this.wordId, wordText: String = this.wordText, strict: Boolean = this.strict
+    ) = Reward(id, text, days, since, earnedOn, enjoyed, goal, limitMinutes, amount, auto, photo, why, wordId, wordText, strict)
 
     /** "días ganados", "mañanas en pie en menos de 5 min"… */
     val unit: String
@@ -65,7 +74,9 @@ class Reward(
             RewardGoal.DAYS -> "días ganados"
             RewardGoal.FAST -> "mañanas en pie en menos de $limitMinutes min"
             RewardGoal.ROUTINE -> "mañanas con la rutina hecha"
-        }
+            RewardGoal.NIGHT -> "noches con la rutina hecha"
+            RewardGoal.WORD -> "días con «${wordText.ifBlank { "tu compromiso" }}»"
+        } + if (strict) " seguidos" else ""
 }
 
 class RewardProgress(val reward: Reward, val won: Int, /** Estimated day it is reached, at your recent pace. */ val eta: Long? = null) {
@@ -107,6 +118,8 @@ object Rewards {
     private const val KEEP_DAYS = 400
     /** Days closer than this are read live (a night routine can still finish after midnight). */
     private const val LIVE_DAYS = 2
+    /** Palabra dada and night routines keep two months of ticks. */
+    private const val KEEP_WORD_DAYS = 59
     private const val CHANNEL_ID = "plus_key_day"
     private const val NOTIFICATION_ID = 7_981
     private const val RC_FIRE = 7_982
@@ -155,7 +168,10 @@ object Rewards {
                 amount = o.optInt("amount", 0).coerceAtLeast(0),
                 auto = o.optBoolean("auto", false),
                 photo = o.optString("photo"),
-                why = o.optString("why")
+                why = o.optString("why"),
+                wordId = o.optLong("wordId", 0),
+                wordText = o.optString("wordText"),
+                strict = o.optBoolean("strict", false)
             )
         }
     } catch (_: Throwable) {
@@ -178,6 +194,9 @@ object Rewards {
                     put("auto", it.auto)
                     put("photo", it.photo)
                     put("why", it.why)
+                    put("wordId", it.wordId)
+                    put("wordText", it.wordText)
+                    put("strict", it.strict)
                 })
             }
         }.toString()
@@ -366,8 +385,8 @@ object Rewards {
         return all to todayWon
     }
 
-    /** Replays days from [from]: days won, reset when two are missed in a row. */
-    private class Replay(days: List<Pair<String, Char>>, from: String?, todayWon: Boolean) {
+    /** Replays days from [from]: days won, reset when two are missed in a row (one, if [strict]). */
+    private class Replay(days: List<Pair<String, Char>>, from: String?, todayWon: Boolean, strict: Boolean = false) {
         var won = 0
         var best = 0
         var lastMissed = false
@@ -377,7 +396,7 @@ object Rewards {
             days.filter { from == null || it.first >= from }.forEach { (day, o) ->
                 when (o) {
                     'W' -> { won++; lastMissed = false }
-                    'M' -> if (lastMissed) {
+                    'M' -> if (lastMissed || strict) {
                         best = maxOf(best, won)
                         won = 0
                         lastMissed = false
@@ -439,6 +458,18 @@ object Rewards {
             }
         }.toMap().toSortedMap().toList()
 
+    /** Every day from [since] (two months at most) as done (W) or not (M); today only once done. */
+    private fun dailyDays(prefs: PlusPrefs, since: String, done: (String) -> Boolean): List<Pair<String, Char>> =
+        (KEEP_WORD_DAYS downTo 0).mapNotNull { back ->
+            val day = DayPlans.dayKey(prefs, -back)
+            when {
+                day < since -> null
+                done(day) -> day to 'W'
+                back == 0 -> null // still being played
+                else -> day to 'M'
+            }
+        }
+
     /** Good days per day lately (last 14), to guess when a reward is reached. */
     private fun pace(list: List<Pair<String, Char>>, from: String): Double =
         list.count { it.first >= from && it.second == 'W' } / 14.0
@@ -457,10 +488,14 @@ object Rewards {
             val list: List<Pair<String, Char>>
             val won = if (reward.goal == RewardGoal.DAYS) {
                 list = days + if (todayWon) listOf(today to 'W') else emptyList()
-                Replay(days, reward.since, todayWon && today >= reward.since).won
+                Replay(days, reward.since, todayWon && today >= reward.since, reward.strict).won
             } else {
-                list = morningDays(prefs, reward, mornings, today)
-                Replay(list, reward.since, false).won
+                list = when (reward.goal) {
+                    RewardGoal.WORD -> dailyDays(prefs, reward.since) { "$it/${reward.wordId}" in prefs.wordDone }
+                    RewardGoal.NIGHT -> dailyDays(prefs, reward.since) { it in prefs.nightDoneDays }
+                    else -> morningDays(prefs, reward, mornings, today)
+                }
+                Replay(list, reward.since, false, reward.strict).won
             }
             val left = reward.days - won
             val rate = pace(list, from14)

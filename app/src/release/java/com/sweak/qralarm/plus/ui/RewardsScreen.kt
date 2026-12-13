@@ -9,9 +9,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -323,13 +320,21 @@ private fun Stepper(label: String, value: String, canLess: Boolean, canMore: Boo
 private val AMOUNTS = listOf(0, 5, 10, 15, 20, 25, 30, 40, 50, 60, 75, 100, 150, 200, 300, 500, 750, 1000)
 
 @Composable
-private fun RewardDialog(initial: Reward, isNew: Boolean, today: String, onDismiss: () -> Unit, onDelete: () -> Unit, onSave: (Reward) -> Unit) {
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+private fun RewardDialog(
+    prefs: com.sweak.qralarm.plus.PlusPrefs, initial: Reward, isNew: Boolean, today: String,
+    onDismiss: () -> Unit, onDelete: () -> Unit, onSave: (Reward) -> Unit
+) {
     var text by remember { mutableStateOf(initial.text) }
     var index by remember {
         mutableStateOf(Rewards.LENGTHS.indexOf(initial.days).takeIf { it >= 0 } ?: Rewards.LENGTHS.indexOf(7))
     }
     var goal by remember { mutableStateOf(initial.goal) }
     var limit by remember { mutableStateOf(initial.limitMinutes) }
+    var strict by remember { mutableStateOf(initial.strict) }
+    val words = remember { com.sweak.qralarm.plus.mind.Word.items(prefs).filter { !it.weekly } }
+    var wordId by remember { mutableStateOf(initial.wordId.takeIf { id -> words.any { it.id == id } } ?: 0L) }
+    var newWord by remember { mutableStateOf(if (words.isEmpty()) initial.wordText else "") }
     var amountIndex by remember { mutableStateOf(AMOUNTS.indexOfFirst { it >= initial.amount }.takeIf { it >= 0 } ?: 0) }
     var auto by remember { mutableStateOf(initial.auto) }
     var photo by remember { mutableStateOf(initial.photo) }
@@ -338,7 +343,8 @@ private fun RewardDialog(initial: Reward, isNew: Boolean, today: String, onDismi
     val pick = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
     ) { uri -> if (uri != null) Rewards.importPhoto(context, uri)?.let { photo = it } }
-    val preview = initial.copy(goal = goal, limitMinutes = limit)
+    val chosenText = words.firstOrNull { it.id == wordId }?.text ?: newWord.trim()
+    val preview = initial.copy(goal = goal, limitMinutes = limit, strict = strict, wordText = chosenText)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (isNew) "Nuevo premio" else "Cambiar premio") },
@@ -373,26 +379,70 @@ private fun RewardDialog(initial: Reward, isNew: Boolean, today: String, onDismi
                     placeholder = { Text("Para estrenarla el día que…") },
                     modifier = Modifier.fillMaxWidth()
                 )
-                // One score for everything: new rewards count days won. Older ones may still be switched to it.
-                if (initial.goal != RewardGoal.DAYS) {
                 Text("Qué cuenta", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    RewardGoal.entries.forEachIndexed { i, g ->
-                        SegmentedButton(
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    RewardGoal.entries.forEach { g ->
+                        androidx.compose.material3.FilterChip(
                             selected = goal == g,
-                            onClick = { goal = g },
-                            shape = SegmentedButtonDefaults.itemShape(index = i, count = RewardGoal.entries.size),
-                            label = { Text(g.label, maxLines = 1) }
+                            onClick = {
+                                // A single commitment is a habit: by default it counts days in a row.
+                                if (g == RewardGoal.WORD && goal != g && isNew) strict = true
+                                goal = g
+                            },
+                            label = { Text(g.label) }
                         )
                     }
                 }
                 if (goal == RewardGoal.FAST) {
                     Stepper("En pie en menos de", "$limit min", limit > 1, limit < 30, { limit-- }, { limit++ })
                 }
+                if (goal == RewardGoal.WORD) {
+                    if (words.isNotEmpty()) {
+                        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            words.forEach { w ->
+                                androidx.compose.material3.FilterChip(
+                                    selected = wordId == w.id,
+                                    onClick = { wordId = w.id; newWord = "" },
+                                    label = { Text(w.text, maxLines = 1) }
+                                )
+                            }
+                            androidx.compose.material3.FilterChip(
+                                selected = wordId == 0L,
+                                onClick = { wordId = 0L },
+                                label = { Text("+ Otro") }
+                            )
+                        }
+                    }
+                    if (wordId == 0L) {
+                        OutlinedTextField(
+                            value = newWord,
+                            onValueChange = { newWord = it.take(60) },
+                            label = { Text("Qué vas a cumplir cada día") },
+                            placeholder = { Text("Mantener la habitación ordenada") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    Text(
+                        "Se marca en Palabra dada: cada día que lo marques, cuenta.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = muted()
+                    )
                 }
                 Stepper("Cuántos", Rewards.lengthLabel(Rewards.LENGTHS[index]), index > 0, index < Rewards.LENGTHS.lastIndex, { index-- }, { index++ })
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Seguidos", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            if (strict) "Un día sin cumplir y vuelve a 0." else "Un fallo se perdona; dos seguidos, vuelve a 0.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = muted()
+                        )
+                    }
+                    Switch(checked = strict, onCheckedChange = { strict = it }, colors = plusSwitchColors())
+                }
                 Text(
-                    "${Rewards.LENGTHS[index]} ${preview.unit}, sin fallar dos seguidos.",
+                    "${Rewards.LENGTHS[index]} ${preview.unit}" + if (strict) "." else ", sin fallar dos seguidos.",
                     style = MaterialTheme.typography.bodySmall,
                     color = muted()
                 )
@@ -413,15 +463,24 @@ private fun RewardDialog(initial: Reward, isNew: Boolean, today: String, onDismi
         confirmButton = {
             TextButton(
                 colors = dialogButtonColors(),
-                enabled = text.isNotBlank(),
+                enabled = text.isNotBlank() && (goal != RewardGoal.WORD || chosenText.isNotBlank()),
                 onClick = {
                     val days = Rewards.LENGTHS[index]
+                    // A commitment written here becomes a daily one in Palabra dada, where it is ticked.
+                    val word = if (goal != RewardGoal.WORD) 0L else wordId.takeIf { it != 0L }
+                        ?: System.currentTimeMillis().also { id ->
+                            com.sweak.qralarm.plus.mind.Word.upsert(
+                                prefs, com.sweak.qralarm.plus.mind.WordItem(id = id, area = "", text = chosenText)
+                            )
+                        }
                     // A new goal or rule counts from today; a new name or amount keeps the days done.
-                    val rule = goal != initial.goal || limit != initial.limitMinutes
+                    val rule = goal != initial.goal || limit != initial.limitMinutes ||
+                        strict != initial.strict || word != initial.wordId
                     onSave(
                         initial.copy(
                             text = text.trim(), days = days, goal = goal, limitMinutes = limit,
                             amount = AMOUNTS[amountIndex], auto = auto, photo = photo, why = why.trim(),
+                            wordId = word, wordText = if (word != 0L) chosenText else "", strict = strict,
                             since = if (rule && !isNew) today else initial.since,
                             earnedOn = if (days > initial.days || rule) null else initial.earnedOn
                         )
@@ -864,7 +923,8 @@ internal fun RewardsScreen(scope: ModuleScope) {
         item {
             Note(
                 "Los premios cuentan días ganados: ganas el día con más de la mitad de lo que toca hoy. " +
-                    "Fallar un día no borra nada; dos seguidos, sí: ese premio vuelve a empezar. Por la tarde te avisa si hoy es día clave, " +
+                    "Fallar un día no borra nada; dos seguidos, sí: ese premio vuelve a empezar (o uno, si lo pones «Seguidos»). " +
+                    "También puede contar un solo compromiso, como ordenar la habitación. Por la tarde te avisa si hoy es día clave, " +
                     "si hoy puedes conseguir uno o si te ha tocado una sorpresa."
             )
         }
@@ -872,7 +932,7 @@ internal fun RewardsScreen(scope: ModuleScope) {
 
     editing?.let { (reward, isNew) ->
         RewardDialog(
-            reward, isNew, com.sweak.qralarm.plus.plan.DayPlans.dayKey(prefs, 0),
+            prefs, reward, isNew, com.sweak.qralarm.plus.plan.DayPlans.dayKey(prefs, 0),
             onDismiss = { editing = null },
             onDelete = { Rewards.remove(prefs, reward.id); editing = null; scope.refresh() }
         ) {
