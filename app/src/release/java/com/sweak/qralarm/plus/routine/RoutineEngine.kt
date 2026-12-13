@@ -242,6 +242,8 @@ object RoutineEngine {
         if (interrupted) {
             if (alarmId != null) prefs.routineAlarmId = alarmId
             goTo(context, prefs.routineStepIndex, previous = null)
+        } else if (prefs.earlyMorningDone == com.sweak.qralarm.plus.plan.DayPlans.dayKey(prefs, 0)) {
+            // Already done before the alarm: nothing to repeat.
         } else {
             start(context, RoutineKind.MORNING, alarmId ?: -1)
         }
@@ -510,7 +512,9 @@ object RoutineEngine {
         val notificationManager = context.getSystemService(NotificationManager::class.java)
         notificationManager.cancel(NOTIFICATION_ID)
         if (completed) {
-            if (kind == RoutineKind.MORNING) WakeLog.onRoutineDone(prefs)
+            if (kind == RoutineKind.MORNING && !WakeLog.onRoutineDone(prefs)) {
+                prefs.earlyMorningDone = com.sweak.qralarm.plus.plan.DayPlans.dayKey(prefs, 0)
+            }
             if (kind == RoutineKind.NIGHT) Wins.onNightRoutineDone(prefs)
             CelebrateActivity.launch(
                 context,

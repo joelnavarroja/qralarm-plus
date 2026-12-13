@@ -36,6 +36,7 @@ import com.sweak.qralarm.plus.PlusPrefs
 import com.sweak.qralarm.plus.focus.AppBlocker
 import com.sweak.qralarm.plus.focus.AppLimit
 import com.sweak.qralarm.plus.focus.Pomodoro
+import androidx.compose.material.icons.rounded.PlayArrow
 import com.sweak.qralarm.plus.routine.RoutineKind
 import com.sweak.qralarm.plus.sleep.Bedtime
 import java.text.SimpleDateFormat
@@ -65,7 +66,7 @@ internal fun greetingLine(): String {
     return "$hello · $date"
 }
 
-private class NowItem(val icon: ImageVector, val text: String, val module: String)
+private class NowItem(val icon: ImageVector, val text: String, val module: String, val action: (() -> Unit)? = null)
 
 /** What is running right now: blocks, pomodoro, routines, apps with time, the alarm's protection. */
 private fun nowItems(context: android.content.Context, prefs: PlusPrefs, now: Long = System.currentTimeMillis()): List<NowItem> = buildList {
@@ -73,6 +74,7 @@ private fun nowItems(context: android.content.Context, prefs: PlusPrefs, now: Lo
         val kind = RoutineKind.of(prefs.routineKind)
         add(NowItem(Icons.Rounded.WbSunny, "${kind.label} en marcha", kind.key))
     }
+    else earlyRoutine(context, prefs, now)?.let { add(it) }
     if (Pomodoro.isRunning(prefs)) {
         val left = (Pomodoro.remainingMs(prefs, now) + 59_999) / 60_000
         val what = if (Pomodoro.isFocus(prefs, now)) "Pomodoro" else "Descanso"
@@ -106,6 +108,20 @@ private fun nowItems(context: android.content.Context, prefs: PlusPrefs, now: Lo
     }
 }
 
+/** Before its time, a routine can be started (and counts): mornings 4–12 h, evenings from 18 h. */
+private fun earlyRoutine(context: android.content.Context, prefs: PlusPrefs, now: Long): NowItem? {
+    val hour = java.util.Calendar.getInstance().apply { timeInMillis = now + prefs.clockOffset }.get(java.util.Calendar.HOUR_OF_DAY)
+    val kind = when {
+        hour in 4..11 && prefs.routineEnabled && !com.sweak.qralarm.plus.stats.WakeLog.routineDoneToday(prefs, now) -> RoutineKind.MORNING
+        (hour >= 18 || hour < 3) && prefs.nightRoutineEnabled && !com.sweak.qralarm.plus.routine.NightRoutine.doneTonight(prefs) -> RoutineKind.NIGHT
+        else -> return null
+    }
+    if (com.sweak.qralarm.plus.routine.RoutineStore.load(prefs, kind).isEmpty()) return null
+    val text = if (kind == RoutineKind.MORNING) "Empezar la rutina de mañana ya" else "Empezar la rutina de noche ya"
+    // start() opens the routine screen itself.
+    return NowItem(Icons.Rounded.PlayArrow, text, kind.key) { com.sweak.qralarm.plus.routine.RoutineEngine.start(context, kind) }
+}
+
 /** "Ahora mismo": one line per thing in force, each opening its module. Nothing in force, no card. */
 @Composable
 internal fun NowCard(scope: ModuleScope) {
@@ -117,7 +133,7 @@ internal fun NowCard(scope: ModuleScope) {
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .clickable { scope.open(item.module) }
+                    .clickable { item.action?.invoke() ?: scope.open(item.module) }
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {

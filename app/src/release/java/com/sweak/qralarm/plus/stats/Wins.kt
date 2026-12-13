@@ -31,7 +31,7 @@ class DayWins(val day: String, val wins: List<Win>) {
  */
 object Wins {
 
-    private const val KEEP_DAYS = 60
+    private const val KEEP_DAYS = 400
 
     /** The night routine was finished: it counts for the evening it started (after midnight too). */
     fun onNightRoutineDone(prefs: PlusPrefs) {

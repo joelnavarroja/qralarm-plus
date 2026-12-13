@@ -58,8 +58,8 @@ object Word {
 
     fun toggle(prefs: PlusPrefs, item: WordItem) {
         val k = key(prefs, item)
-        val cutoff = DayPlans.dayKey(prefs, -60)
-        // Keep two months: enough for a streak, small enough to stay light.
+        val cutoff = DayPlans.dayKey(prefs, -400)
+        // Keep a year and a bit: long rewards on one commitment count all of it.
         val kept = prefs.wordDone.filter { it.removePrefix("w").substringBefore('/') >= cutoff }.toSet()
         prefs.wordDone = if (k in kept) kept - k else kept + k
     }

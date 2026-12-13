@@ -456,6 +456,7 @@ internal val plusModules: List<PlusModule> = listOf(
         summary = { _, prefs ->
             val next = com.sweak.qralarm.plus.stats.Rewards.next(prefs)
             when {
+                next != null && next.reward.earned -> "¡${next.reward.text} es tuyo! Dátelo"
                 next != null -> "${next.reward.text} · ${(next.fraction * 100).toInt()} %"
                 com.sweak.qralarm.plus.stats.Rewards.load(prefs).isEmpty() -> "Prométete algo por cumplir"
                 else -> "Todos conseguidos: ¡canjéalos!"

@@ -57,11 +57,15 @@ object NightRoutine {
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
 
+    /** Already done tonight (started early): the evening it counts for, as in Wins. */
+    fun doneTonight(prefs: PlusPrefs): Boolean =
+        com.sweak.qralarm.plus.stats.FocusLog.dayKey(System.currentTimeMillis() + prefs.clockOffset - 6 * 3_600_000L) in prefs.nightDoneDays
+
     internal fun onStart(context: Context) {
         val prefs = PlusPrefs(context)
         // A morning routine left open all day (a manual step never tapped) gives way to the night one.
         val free = !prefs.routineActive || RoutineEngine.isStale(prefs)
-        if (prefs.nightRoutineEnabled && free && !Upstream.isAlarmRinging(context)) {
+        if (prefs.nightRoutineEnabled && free && !doneTonight(prefs) && !Upstream.isAlarmRinging(context)) {
             RoutineEngine.start(context, RoutineKind.NIGHT, alert = true)
         }
         // A fixed time (or fixed bedtime) repeats tomorrow; one counted from the alarm waits for the next alarm.

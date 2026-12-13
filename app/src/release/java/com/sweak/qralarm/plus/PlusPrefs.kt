@@ -398,6 +398,10 @@ class PlusPrefs(context: Context) {
     var nightDoneDays: Set<String>
         get() = sp.getStringSet("night_done_days", null) ?: emptySet()
         set(v) = sp.edit { putStringSet("night_done_days", v) }
+    /** Day the morning routine was finished before the alarm rang: that morning counts it done. */
+    var earlyMorningDone: String
+        get() = sp.getString("early_morning_done", "") ?: ""
+        set(v) = sp.edit { putString("early_morning_done", v) }
 
     // Mind: quotes, "Mi código", celebrations and their moments.
     var quotesEnabled: Boolean

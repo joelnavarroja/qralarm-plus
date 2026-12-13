@@ -246,7 +246,7 @@ internal fun RoutineScreen(scope: ModuleScope, kind: RoutineKind) {
                 ) {
                     Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(if (running) "En marcha" else "Probar")
+                    Text(if (running) "En marcha" else "Empezar ya")
                 }
             }
         }

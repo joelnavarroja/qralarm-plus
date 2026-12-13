@@ -23,9 +23,68 @@ object Soundscape {
 
     private const val RATE = 44_100
 
-    enum class Ambient(val label: String) {
-        NONE("Silencio"), RAIN("Lluvia"), SEA("Mar"), DRONE("Cuenco largo"),
-        FLUTE("Flauta"), PIANO("Piano suave"), BOWLS("Cuencos"), SONG("Tu música")
+    /**
+     * Background sounds. Most are real recordings (CC0 or public domain, see [Track]), downloaded
+     * the first time and kept; until then, or offline, the old generated sound plays instead.
+     * Saved by ordinal: new ones only ever go at the end.
+     */
+    enum class Ambient(val label: String, val track: Track? = null) {
+        NONE("Silencio"),
+        RAIN("Lluvia", Track("rain", "https://cdn.freesound.org/previews/399/399072_3710957-hq.mp3")),
+        SEA("Mar", Track("sea", "https://cdn.freesound.org/previews/578/578524_5487341-hq.mp3")),
+        DRONE("Ambiente", Track("ambient", "https://cdn.freesound.org/previews/455/455855_7038073-hq.mp3")),
+        FLUTE("Coro suave", Track("choir", "https://cdn.freesound.org/previews/808/808032_11532701-hq.mp3")),
+        PIANO("Piano · Satie", Track("satie", "https://upload.wikimedia.org/wikipedia/commons/transcoded/9/90/Erik_Satie_-_gymnopedies_-_la_1_ere._lent_et_douloureux.ogg/Erik_Satie_-_gymnopedies_-_la_1_ere._lent_et_douloureux.ogg.mp3")),
+        BOWLS("Cuencos tibetanos", Track("bowls", "https://cdn.freesound.org/previews/697/697041_847303-hq.mp3")),
+        SONG("Tu música"),
+        FOREST("Bosque al amanecer", Track("forest", "https://cdn.freesound.org/previews/554/554513_7241289-hq.mp3")),
+        LOFI("Lo-fi para concentrarte", Track("lofi", "https://cdn.freesound.org/previews/678/678119_13511351-hq.mp3")),
+        PIANO2("Piano · Clair de lune", Track("debussy", "https://upload.wikimedia.org/wikipedia/commons/transcoded/b/be/Clair_de_lune_%28Claude_Debussy%29_Suite_bergamasque.ogg/Clair_de_lune_%28Claude_Debussy%29_Suite_bergamasque.ogg.mp3")),
+        LOFI2("Lo-fi piano", Track("lofi_piano", "https://cdn.freesound.org/previews/688/688675_10859468-hq.mp3")),
+        MORNING("Grieg · La mañana", Track("grieg", "https://upload.wikimedia.org/wikipedia/commons/1/1a/Musopen_-_Morning.ogg"));
+
+        /** Without a generated fallback: silent until downloaded (needs the internet once). */
+        val recordedOnly: Boolean get() = ordinal > SONG.ordinal
+    }
+
+    /**
+     * A recording kept in the app's files. Sources (all CC0 / public domain): Freesound users
+     * Snoopy20111, SamsterBirdies, Andrewkn, deadrobotmusic, Headphaze, BurghRecords, noel.wav, ZHRØ;
+     * Musopen / Wikimedia Commons (Satie by Robin Alciatore, Debussy by Laurens Goedhart, Grieg).
+     */
+    class Track(val key: String, val url: String) {
+        fun file(context: Context) = java.io.File(java.io.File(context.filesDir, "sounds").apply { mkdirs() }, "$key.audio")
+        fun ready(context: Context) = file(context).let { it.exists() && it.length() > 50_000 }
+    }
+
+    private val downloading = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    /** Downloads [track] in the background (once at a time); [then] runs on success. */
+    fun download(context: Context, track: Track, then: (() -> Unit)? = null) {
+        val app = context.applicationContext
+        if (track.ready(app) || !downloading.add(track.key)) return
+        Thread {
+            try {
+                val part = java.io.File(track.file(app).path + ".part")
+                val connection = java.net.URL(track.url).openConnection() as java.net.HttpURLConnection
+                connection.connectTimeout = 15_000
+                connection.readTimeout = 30_000
+                connection.setRequestProperty("User-Agent", "Despertar/1.0 (Android)")
+                connection.inputStream.use { input -> part.outputStream().use { input.copyTo(it) } }
+                if (connection.responseCode == 200 && part.length() > 50_000 && part.renameTo(track.file(app))) then?.invoke()
+                else part.delete()
+            } catch (_: Throwable) {
+            } finally {
+                downloading.remove(track.key)
+            }
+        }.start()
+    }
+
+    /** On an unmetered network, fetch every recording so they also play offline later. */
+    fun prefetch(context: Context) {
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return
+        if (cm.isActiveNetworkMetered) return
+        Ambient.entries.mapNotNull { it.track }.forEach { download(context, it) }
     }
 
     private val attributes = AudioAttributes.Builder()
@@ -135,19 +194,24 @@ object Soundscape {
             Ambient.NONE -> return
             Ambient.SONG -> {
                 val uri = song?.let { android.net.Uri.parse(it) } ?: return
-                player = runCatching {
-                    android.media.MediaPlayer().apply {
-                        setAudioAttributes(attributes)
-                        setDataSource(context.applicationContext, uri)
-                        isLooping = true
-                        setVolume(0.7f, 0.7f)
-                        prepare()
-                        start()
-                    }
-                }.getOrNull()
+                startPlayer(context, uri)
                 return
             }
             else -> Unit
+        }
+        val track = ambient.track
+        if (track != null) {
+            if (track.ready(context)) {
+                startPlayer(context, android.net.Uri.fromFile(track.file(context)))
+                prefetch(context)
+                return
+            }
+            // First time: fetch it and switch to the recording as soon as it is here.
+            val wanted = ++generation
+            download(context, track) {
+                handler.post { if (generation == wanted && player == null) startAmbient(context, ambient, song) }
+            }
+            if (ambient.recordedOnly) return
         }
         stopRequested = false
         val thread = Thread { playAmbient(ambient) }.apply { priority = Thread.MAX_PRIORITY }
@@ -155,7 +219,28 @@ object Soundscape {
         thread.start()
     }
 
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    /** Bumped by every start and stop: a download finishing late only switches the sound still wanted. */
+    @Volatile private var generation = 0
+
+    /** A looping recording, fading in over ~3 s. */
+    private fun startPlayer(context: Context, uri: android.net.Uri) {
+        player = runCatching {
+            android.media.MediaPlayer().apply {
+                setAudioAttributes(attributes)
+                setDataSource(context.applicationContext, uri)
+                isLooping = true
+                setVolume(0f, 0f)
+                prepare()
+                start()
+            }
+        }.getOrNull()
+        val p = player ?: return
+        for (step in 1..15) handler.postDelayed({ if (player === p) runCatching { (0.7f * step / 15).let { p.setVolume(it, it) } } }, step * 200L)
+    }
+
     fun stopAmbient() {
+        generation++
         player?.let { runCatching { it.stop() }; it.release() }
         player = null
         stopRequested = true

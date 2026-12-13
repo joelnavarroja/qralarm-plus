@@ -77,7 +77,9 @@ object WakeLog {
         val mornings = load(prefs)
         val current = mornings.lastOrNull()
         if (current != null && now - current.ringAt <= MORNING_SPAN_MS) return
-        save(prefs, mornings + Morning(ringAt = now))
+        // Routine already done before this alarm: the morning starts with it done.
+        val early = prefs.earlyMorningDone == FocusLog.dayKey(now + prefs.clockOffset)
+        save(prefs, mornings + Morning(ringAt = now, routineDone = early))
     }
 
     fun onSnooze(prefs: PlusPrefs, now: Long = System.currentTimeMillis()) {
@@ -115,8 +117,20 @@ object WakeLog {
         }
     }
 
-    fun onRoutineDone(prefs: PlusPrefs, now: Long = System.currentTimeMillis()) {
+    /** False when no alarm has rung yet this morning (the routine was done early). */
+    fun onRoutineDone(prefs: PlusPrefs, now: Long = System.currentTimeMillis()): Boolean {
+        val current = load(prefs).lastOrNull()
+        if (current == null || now - current.ringAt > MORNING_SPAN_MS) return false
         updateCurrent(prefs, now) { it.copy(routineDone = true) }
+        return true
+    }
+
+    /** The morning routine already counts for today (after the alarm, or done before it). */
+    fun routineDoneToday(prefs: PlusPrefs, now: Long = System.currentTimeMillis()): Boolean {
+        val today = com.sweak.qralarm.plus.plan.DayPlans.dayKey(prefs, 0)
+        if (prefs.earlyMorningDone == today) return true
+        val current = load(prefs).lastOrNull() ?: return false
+        return now - current.ringAt <= MORNING_SPAN_MS && current.routineDone
     }
 
     /** Quick notes on what shaped a morning (both ways): to see what helps you most. */

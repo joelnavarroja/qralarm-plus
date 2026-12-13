@@ -88,6 +88,8 @@ class PlusActivity : ComponentActivity() {
     private val openRequest = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // The real recordings, on Wi-Fi, so meditations and pomodoros sound right offline too.
+        runCatching { com.sweak.qralarm.plus.mind.Soundscape.prefetch(this) }
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT)

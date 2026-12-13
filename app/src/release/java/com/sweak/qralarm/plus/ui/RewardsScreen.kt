@@ -167,9 +167,9 @@ private fun euros(amount: Int) = "$amount €"
 
 /** The reward closest to being reached, big: what today's effort is for. */
 @Composable
-private fun NextRewardCard(next: RewardProgress?, piggy: Int, enjoyed: Int) {
+private fun NextRewardCard(next: RewardProgress?, piggy: Int, enjoyed: Int, onEdit: (() -> Unit)? = null) {
     Card(
-        Modifier.fillMaxWidth(),
+        Modifier.fillMaxWidth().then(if (onEdit != null) Modifier.clickable(onClick = onEdit) else Modifier),
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = Prize.copy(alpha = 0.16f), contentColor = LocalContentColor.current)
     ) {
@@ -247,7 +247,7 @@ private fun RewardRow(
     onRepeat: () -> Unit
 ) {
     val reward = progress.reward
-    Column(Modifier.fillMaxWidth().clickable(enabled = !reward.earned, onClick = onEdit).padding(horizontal = 16.dp, vertical = 14.dp)) {
+    Column(Modifier.fillMaxWidth().clickable(onClick = onEdit).padding(horizontal = 16.dp, vertical = 14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (reward.photo.isNotBlank()) {
                 RewardPhoto(reward.photo, progress.fraction, Modifier.size(56.dp), rounded = 14)
@@ -385,8 +385,6 @@ private fun RewardDialog(
                         androidx.compose.material3.FilterChip(
                             selected = goal == g,
                             onClick = {
-                                // A single commitment is a habit: by default it counts days in a row.
-                                if (g == RewardGoal.WORD && goal != g && isNew) strict = true
                                 goal = g
                             },
                             label = { Text(g.label) }
@@ -481,8 +479,10 @@ private fun RewardDialog(
                             text = text.trim(), days = days, goal = goal, limitMinutes = limit,
                             amount = AMOUNTS[amountIndex], auto = auto, photo = photo, why = why.trim(),
                             wordId = word, wordText = if (word != 0L) chosenText else "", strict = strict,
-                            since = if (rule && !isNew) today else initial.since,
-                            earnedOn = if (days > initial.days || rule) null else initial.earnedOn
+                            // A reward already given starts a fresh round when what it asks for changes.
+                            since = if ((rule || (initial.enjoyed && days != initial.days)) && !isNew) today else initial.since,
+                            earnedOn = if (days > initial.days || rule || (initial.enjoyed && days != initial.days)) null else initial.earnedOn,
+                            enjoyed = initial.enjoyed && !rule && days == initial.days
                         )
                     )
                 }
@@ -810,10 +810,11 @@ private fun PiggyGroup(scope: ModuleScope, piggy: Rewards.Piggy?) {
             onDismissRequest = { spending = false },
             title = { Text("Sacar de la hucha") },
             text = {
-                Stepper("Cantidad", euros(amount), amount > 1, true, { amount = (amount - 1).coerceAtLeast(1) }, { amount += if (amount >= 20) 5 else 1 })
+                val max = piggy.balance.coerceAtLeast(0)
+                Stepper("Cantidad", euros(amount), amount > 1, amount < max, { amount = (amount - 1).coerceAtLeast(1) }, { amount = (amount + if (amount >= 20) 5 else 1).coerceAtMost(max) })
             },
             confirmButton = {
-                TextButton(colors = dialogButtonColors(), onClick = { Rewards.spend(prefs, amount); spending = false; scope.refresh() }) { Text("Gastar") }
+                TextButton(colors = dialogButtonColors(), enabled = piggy.balance > 0, onClick = { Rewards.spend(prefs, amount); spending = false; scope.refresh() }) { Text("Gastar") }
             },
             dismissButton = { TextButton(colors = dialogButtonColors(), onClick = { spending = false }) { Text("Cancelar") } }
         )
@@ -830,7 +831,11 @@ internal fun RewardsScreen(scope: ModuleScope) {
     val piggy = remember(scope.version) { Rewards.piggy(prefs) }
     val hidden = remember(scope.version) { Rewards.hiddenSurprise(prefs) }
     val hasPool = remember(scope.version) { Rewards.surprises(prefs).isNotEmpty() }
-    var celebrating by remember(scope.version) { mutableStateOf(fresh.toList()) }
+    var celebrating by remember(scope.version) {
+        // Celebrated here: the evening check must not show them a second time.
+        Rewards.markRevealed(prefs, fresh)
+        mutableStateOf(fresh.toList())
+    }
     var redeeming by remember { mutableStateOf<Reward?>(null) }
     var editing by remember { mutableStateOf<Pair<Reward, Boolean>?>(null) }
     val active = rewards.filter { !it.reward.earned }.sortedBy { it.left }
@@ -845,12 +850,12 @@ internal fun RewardsScreen(scope: ModuleScope) {
             SettingsGroup("Listos para darte") {
                 ready.forEachIndexed { i, p ->
                     if (i > 0) RowDivider()
-                    RewardRow(p, onEdit = {}, onEnjoy = { redeeming = p.reward }, onRepeat = {})
+                    RewardRow(p, onEdit = { editing = p.reward to false }, onEnjoy = { redeeming = p.reward }, onRepeat = {})
                 }
             }
         }
 
-        if (active.isNotEmpty()) item { NextRewardCard(active.first(), 0, 0) }
+        if (active.isNotEmpty()) item { NextRewardCard(active.first(), 0, 0) { editing = active.first().reward to false } }
 
         item {
             SettingsGroup(if (rewards.isEmpty()) "Tu escalera de premios" else if (active.size > 1) "Y después" else "Tu camino") {

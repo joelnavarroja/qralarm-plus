@@ -119,7 +119,7 @@ object Rewards {
     /** Days closer than this are read live (a night routine can still finish after midnight). */
     private const val LIVE_DAYS = 2
     /** Palabra dada and night routines keep two months of ticks. */
-    private const val KEEP_WORD_DAYS = 59
+    private const val KEEP_WORD_DAYS = 399
     private const val CHANNEL_ID = "plus_key_day"
     private const val NOTIFICATION_ID = 7_981
     private const val RC_FIRE = 7_982
@@ -236,19 +236,21 @@ object Rewards {
 
     /** You gave it to yourself: into the history (and the piggy bank), and again if it repeats. */
     fun enjoy(prefs: PlusPrefs, id: String) {
-        val reward = load(prefs).firstOrNull { it.id == id } ?: return
+        // Only once per round: a second tap (or a second celebration screen) changes nothing.
+        val reward = load(prefs).firstOrNull { it.id == id }?.takeIf { it.earned && !it.enjoyed } ?: return
         prefs.rewardsHistoryJson = JSONArray(prefs.rewardsHistoryJson ?: "[]").apply {
             put(
                 JSONObject().put("text", reward.text).put("amount", reward.amount).put("at", System.currentTimeMillis())
                     .put("photo", keepPhoto(reward))
             )
         }.toString()
-        if (prefs.piggyPerDay > 0 && reward.amount > 0) prefs.piggySpent += reward.amount
-        val today = DayPlans.dayKey(prefs, 0)
+        // Paid from the piggy bank, as far as it goes: never below zero.
+        val balance = piggy(prefs)?.balance ?: 0
+        if (reward.amount > 0 && balance > 0) prefs.piggySpent += minOf(reward.amount, balance)
         save(prefs, load(prefs).map {
             when {
                 it.id != id -> it
-                it.auto -> it.copy(since = today, earnedOn = null, enjoyed = false)
+                it.auto -> it.copy(since = nextRoundStart(prefs, it), earnedOn = null, enjoyed = false)
                 else -> it.copy(enjoyed = true)
             }
         })
@@ -256,7 +258,18 @@ object Rewards {
 
     /** The same reward again, counting from today. */
     fun repeat(prefs: PlusPrefs, id: String) =
-        save(prefs, load(prefs).map { if (it.id == id) it.copy(since = DayPlans.dayKey(prefs, 0), earnedOn = null, enjoyed = false) else it })
+        save(prefs, load(prefs).map { if (it.id == id) it.copy(since = nextRoundStart(prefs, it), earnedOn = null, enjoyed = false) else it })
+
+    /** A new round starts today, or tomorrow when today already counted for the round just won. */
+    private fun nextRoundStart(prefs: PlusPrefs, reward: Reward): String {
+        val today = DayPlans.dayKey(prefs, 0)
+        return if (reward.earnedOn == today) DayPlans.dayKey(prefs, 1) else today
+    }
+
+    /** These earned rewards had their moment on screen: the evening check won't show them again. */
+    fun markRevealed(prefs: PlusPrefs, rewards: List<Reward>) {
+        if (rewards.isNotEmpty()) prefs.rewardRevealed = prefs.rewardRevealed + rewards.map { "${it.id}/${it.since}" }
+    }
 
     fun enjoyedList(prefs: PlusPrefs): List<Enjoyed> = try {
         val array = JSONArray(prefs.rewardsHistoryJson ?: "[]")
@@ -300,7 +313,7 @@ object Rewards {
     }
 
     /** Money taken out of the piggy bank by hand (something bought outside the rewards). */
-    fun spend(prefs: PlusPrefs, euros: Int) { prefs.piggySpent += euros.coerceAtLeast(0) }
+    fun spend(prefs: PlusPrefs, euros: Int) { prefs.piggySpent += euros.coerceIn(0, (piggy(prefs)?.balance ?: 0).coerceAtLeast(0)) }
 
     // ---- Surprises ----
 
@@ -471,8 +484,11 @@ object Rewards {
         }
 
     /** Good days per day lately (last 14), to guess when a reward is reached. */
-    private fun pace(list: List<Pair<String, Char>>, from: String): Double =
-        list.count { it.first >= from && it.second == 'W' } / 14.0
+    private fun pace(list: List<Pair<String, Char>>, from: String, since: String): Double {
+        val start = maxOf(from, since)
+        val days = list.count { it.first >= start }.coerceIn(1, 14)
+        return list.count { it.first >= start && it.second == 'W' } / days.toDouble()
+    }
 
     /** Every reward with its days; marks the ones just earned and returns them in [newlyEarned]. */
     fun progress(prefs: PlusPrefs, newlyEarned: MutableList<Reward>? = null): List<RewardProgress> {
@@ -498,7 +514,7 @@ object Rewards {
                 Replay(list, reward.since, false, reward.strict).won
             }
             val left = reward.days - won
-            val rate = pace(list, from14)
+            val rate = pace(list, from14, reward.since)
             val eta = if (!reward.earned && left > 0 && rate > 0) now + (left / rate * 86_400_000L).toLong() else null
             if (!reward.earned && won >= reward.days) {
                 changed = true
@@ -513,7 +529,7 @@ object Rewards {
 
     /** The reward in progress closest to being reached. */
     fun next(prefs: PlusPrefs): RewardProgress? =
-        progress(prefs).filter { !it.reward.earned }.minByOrNull { it.left }
+        progress(prefs).filter { !it.reward.enjoyed }.minByOrNull { it.left }
 
     // ---- Evening check ----
 
@@ -557,7 +573,7 @@ object Rewards {
         val all = progress(prefs).map { it.reward }
         val recent = DayPlans.dayKey(prefs, -3)
         val earned = all.filter { r ->
-            r.earned && "${r.id}/${r.since}" !in prefs.rewardRevealed && (r.earnedOn ?: "") >= recent
+            r.earned && !r.enjoyed && "${r.id}/${r.since}" !in prefs.rewardRevealed && (r.earnedOn ?: "") >= recent
         }
         if (earned.isNotEmpty()) prefs.rewardRevealed = prefs.rewardRevealed + earned.map { "${it.id}/${it.since}" }
         var shown = false

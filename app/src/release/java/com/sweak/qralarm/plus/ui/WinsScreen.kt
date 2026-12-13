@@ -361,7 +361,7 @@ private fun PrizeLine(scope: ModuleScope) {
                 Text(
                     when (prize.left) {
                         0 -> "¡Lo tienes!"
-                        1 -> "¡Te falta 1! Gana hoy y es tuyo"
+                        1 -> if (r.goal == com.sweak.qralarm.plus.stats.RewardGoal.DAYS && !todayWon) "¡Te falta 1! Gana hoy y es tuyo" else "¡Te falta 1!"
                         else -> "Te faltan ${prize.left} ${r.unit}"
                     } + if (bank > 0) " · hucha $bank\u00A0€" else "",
                     style = MaterialTheme.typography.bodySmall,

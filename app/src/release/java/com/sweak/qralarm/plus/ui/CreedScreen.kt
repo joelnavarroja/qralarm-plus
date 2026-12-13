@@ -2,6 +2,14 @@ package com.sweak.qralarm.plus.ui
 
 import androidx.compose.material3.Button
 import android.content.Intent
+import androidx.compose.ui.text.withStyle
+import com.sweak.qralarm.plus.mind.CreedEntry
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -114,21 +122,166 @@ internal fun CreedEditor(part: CreedPart, year: Int = Creed.year(), readOnly: Bo
         }
     }
     if (showVersions) {
-        AlertDialog(
-            onDismissRequest = { showVersions = false },
-            title = { Text(part.title + if (part == CreedPart.TESTAMENT) " $year" else "") },
-            text = {
-                LazyColumn(Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    items(versions) { v ->
-                        Column {
-                            Text(dateLabel(v.at), style = MaterialTheme.typography.labelMedium, color = muted())
-                            Text(v.text, style = MaterialTheme.typography.bodyMedium)
+        VersionHistory(
+            title = part.title + if (part == CreedPart.TESTAMENT) " $year" else "",
+            versions = versions,
+            onRestore = if (readOnly) null else { v: CreedEntry ->
+                Creed.save(prefs, part, v.text, year)
+                saved = Creed.current(prefs, part, year)
+                text = saved
+                onSaved()
+                showVersions = false
+            },
+            onClose = { showVersions = false }
+        )
+    }
+}
+
+/** A word of a version, and whether it was added since the previous one (or removed from it). */
+private class DiffWord(val text: String, val kind: Int) // 0 same, 1 added, -1 removed
+
+/** Word by word, what changed from [old] to [new] (longest common subsequence). */
+private fun wordDiff(old: String, new: String): List<DiffWord> {
+    val a = old.split(Regex("(?<=\\s)|(?=\\s)")).filter { it.isNotEmpty() }
+    val b = new.split(Regex("(?<=\\s)|(?=\\s)")).filter { it.isNotEmpty() }
+    if (a.size * b.size > 1_500_000) return listOf(DiffWord(new, 0))
+    val lcs = Array(a.size + 1) { IntArray(b.size + 1) }
+    for (i in a.indices.reversed()) for (j in b.indices.reversed()) {
+        lcs[i][j] = if (a[i] == b[j]) lcs[i + 1][j + 1] + 1 else maxOf(lcs[i + 1][j], lcs[i][j + 1])
+    }
+    val out = ArrayList<DiffWord>()
+    var i = 0
+    var j = 0
+    while (i < a.size || j < b.size) {
+        when {
+            i < a.size && j < b.size && a[i] == b[j] -> { out += DiffWord(b[j], 0); i++; j++ }
+            j < b.size && (i == a.size || lcs[i][j + 1] >= lcs[i + 1][j]) -> { out += DiffWord(b[j], 1); j++ }
+            else -> { out += DiffWord(a[i], -1); i++ }
+        }
+    }
+    return out
+}
+
+private fun wordCount(text: String) = text.split(Regex("\\s+")).count { it.isNotBlank() }
+
+private fun agoLabel(at: Long): String {
+    val days = ((System.currentTimeMillis() - at) / 86_400_000L).toInt()
+    return when {
+        days <= 0 -> "hoy"
+        days == 1 -> "ayer"
+        days < 30 -> "hace $days días"
+        days < 365 -> "hace ${days / 30} ${if (days / 30 == 1) "mes" else "meses"}"
+        else -> "hace ${days / 365} ${if (days / 365 == 1) "año" else "años"}"
+    }
+}
+
+/**
+ * Every version of one part, newest first, as a timeline on paper: when, how long ago, how many
+ * words came and went, and the words themselves marked (added in amber, removed struck through).
+ */
+@Composable
+private fun VersionHistory(title: String, versions: List<CreedEntry>, onRestore: ((CreedEntry) -> Unit)?, onClose: () -> Unit) {
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onClose,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        var open by remember { mutableStateOf(versions.firstOrNull()?.at) }
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.92f)
+                .padding(horizontal = 12.dp)
+                .background(Parchment, androidx.compose.foundation.shape.RoundedCornerShape(24.dp))
+                .padding(top = 20.dp)
+        ) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("HISTORIAL", style = MaterialTheme.typography.labelSmall, letterSpacing = 2.sp, color = Ink.copy(alpha = 0.5f))
+                    Text(title, style = MaterialTheme.typography.headlineSmall, fontFamily = androidx.compose.ui.text.font.FontFamily.Serif, color = Ink)
+                    Text(
+                        "${versions.size} versiones · desde ${dateLabel(versions.last().at).substringBefore(",")}",
+                        style = MaterialTheme.typography.bodySmall, color = Ink.copy(alpha = 0.6f)
+                    )
+                }
+                TextButton(onClick = onClose) { Text("Cerrar", color = Ink) }
+            }
+            Spacer(Modifier.height(12.dp))
+            LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
+                items(versions.size) { index ->
+                    val v = versions[index]
+                    val previous = versions.getOrNull(index + 1)
+                    val diff = remember(v.at) { previous?.let { wordDiff(it.text, v.text) } }
+                    val added = diff?.count { it.kind == 1 && it.text.isNotBlank() } ?: wordCount(v.text)
+                    val removed = diff?.count { it.kind == -1 && it.text.isNotBlank() } ?: 0
+                    val expanded = open == v.at
+                    Row(Modifier.height(androidx.compose.foundation.layout.IntrinsicSize.Min)) {
+                        // The timeline: a dot per version on a thin line.
+                        Box(Modifier.width(22.dp).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
+                            if (index < versions.lastIndex) Box(Modifier.padding(top = 14.dp).width(2.dp).fillMaxHeight().background(Ink.copy(alpha = 0.12f)))
+                            Box(
+                                Modifier.padding(top = 6.dp).size(if (index == 0) 14.dp else 10.dp)
+                                    .background(if (index == 0) Amber else Ink.copy(alpha = 0.3f), androidx.compose.foundation.shape.CircleShape)
+                            )
+                        }
+                        Column(
+                            Modifier.weight(1f).padding(start = 8.dp, bottom = 18.dp)
+                                .clickable { open = if (expanded) null else v.at }
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(dateLabel(v.at), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = Ink)
+                                if (index == 0) {
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        "ACTUAL", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = Ink,
+                                        modifier = Modifier.background(Amber, androidx.compose.foundation.shape.RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                agoLabel(v.at) + when {
+                                    previous == null -> " · primera versión · ${wordCount(v.text)} palabras"
+                                    else -> " · +$added / −$removed palabras"
+                                },
+                                style = MaterialTheme.typography.bodySmall, color = Ink.copy(alpha = 0.55f)
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            val body = androidx.compose.ui.text.buildAnnotatedString {
+                                if (diff == null) append(v.text)
+                                else diff.forEach { w ->
+                                    when (w.kind) {
+                                        1 -> withStyle(androidx.compose.ui.text.SpanStyle(background = Amber.copy(alpha = 0.45f))) { append(w.text) }
+                                        -1 -> withStyle(
+                                            androidx.compose.ui.text.SpanStyle(
+                                                color = Color(0xFFB23B3B).copy(alpha = 0.7f),
+                                                textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough
+                                            )
+                                        ) { append(w.text) }
+                                        else -> append(w.text)
+                                    }
+                                }
+                            }
+                            Text(
+                                body,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                                color = Ink,
+                                maxLines = if (expanded) Int.MAX_VALUE else 3,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(Color.White.copy(alpha = if (expanded) 0.55f else 0.3f), androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                                    .padding(12.dp)
+                            )
+                            if (expanded && index > 0 && onRestore != null) {
+                                TextButton(onClick = { onRestore(v) }) { Text("Volver a esta versión", color = Ink, fontWeight = FontWeight.SemiBold) }
+                            } else if (!expanded) {
+                                Text("Toca para leerla entera", style = MaterialTheme.typography.labelSmall, color = Ink.copy(alpha = 0.4f), modifier = Modifier.padding(top = 4.dp))
+                            }
                         }
                     }
                 }
-            },
-            confirmButton = { TextButton(colors = dialogButtonColors(), onClick = { showVersions = false }) { Text("Cerrar") } }
-        )
+            }
+        }
     }
 }
 
