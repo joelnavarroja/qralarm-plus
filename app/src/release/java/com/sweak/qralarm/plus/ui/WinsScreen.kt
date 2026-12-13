@@ -51,7 +51,7 @@ import java.util.Calendar
 private val Gold = Color(0xFFFFC857)
 private val Fire = Color(0xFFFFB74D)
 
-private fun WinKind.icon(): ImageVector = when (this) {
+internal fun WinKind.icon(): ImageVector = when (this) {
     WinKind.WAKE -> Icons.Rounded.Alarm
     WinKind.MORNING_ROUTINE -> Icons.Rounded.WbSunny
     WinKind.GOALS -> Icons.Rounded.Flag
@@ -60,7 +60,7 @@ private fun WinKind.icon(): ImageVector = when (this) {
     WinKind.NIGHT_ROUTINE -> Icons.Rounded.NightsStay
 }
 
-private fun WinKind.short(): String = when (this) {
+internal fun WinKind.short(): String = when (this) {
     WinKind.WAKE -> "Arriba"
     WinKind.MORNING_ROUTINE -> "Rutina"
     WinKind.GOALS -> "Plan"
@@ -278,6 +278,8 @@ internal fun WinsScreen(scope: ModuleScope) {
                 }
             }
         }
+
+        item { ComplianceSection(scope) }
 
         item { MorningsSummary(mornings) { scope.open("mornings") } }
 
