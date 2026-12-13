@@ -96,7 +96,9 @@ object RingBar {
                     cornerRadius = dp(18).toFloat()
                     setColor(0xE6301A00.toInt())
                 }
-            })
+            }, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
         }
         if (bar.childCount > 0) root.addView(bar, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
