@@ -738,6 +738,42 @@ class PlusPrefs(context: Context) {
         get() = sp.getInt("week_summary_min", 19 * 60)
         set(v) = sp.edit { putInt("week_summary_min", v) }
 
+    // --- Piggy bank: euros put aside for every day won (stats/Rewards.kt) ---
+    var piggyPerDay: Int
+        get() = sp.getInt("piggy_per_day", 0)
+        set(v) = sp.edit { putInt("piggy_per_day", v) }
+    /** First day counted at the current rate. */
+    var piggySince: String?
+        get() = sp.getString("piggy_since", null)
+        set(v) = sp.edit { putString("piggy_since", v) }
+    /** Euros saved at earlier rates. */
+    var piggyBanked: Int
+        get() = sp.getInt("piggy_banked", 0)
+        set(v) = sp.edit { putInt("piggy_banked", v) }
+    var piggySpent: Int
+        get() = sp.getInt("piggy_spent", 0)
+        set(v) = sp.edit { putInt("piggy_spent", v) }
+
+    // --- Surprises: small treats that turn up at random on days won ---
+    var surprisesJson: String?
+        get() = sp.getString("surprises", null)
+        set(v) = sp.edit { putString("surprises", v) }
+    /** One day won in this many brings a surprise (0 = off). */
+    var surpriseOdds: Int
+        get() = sp.getInt("surprise_odds", 3)
+        set(v) = sp.edit { putInt("surprise_odds", v) }
+    val surpriseSeed: Long
+        get() = sp.getLong("surprise_seed", 0L).takeIf { it != 0L }
+            ?: java.util.Random().nextLong().also { seed -> sp.edit { putLong("surprise_seed", seed) } }
+    var surpriseShownDay: String?
+        get() = sp.getString("surprise_shown", null)
+        set(v) = sp.edit { putString("surprise_shown", v) }
+
+    /** "Mañana me levanto para…", by day ("yyyy-MM-dd" → text), as JSON. */
+    var wakePurposeJson: String?
+        get() = sp.getString("wake_purpose", null)
+        set(v) = sp.edit { putString("wake_purpose", v) }
+
     /** Warm colours, without blue, at night: the whole app, QRAlarm's own screens too. */
     var nightColors: Boolean
         get() = sp.getBoolean("night_colors", true)

@@ -161,11 +161,12 @@ object Pomodoro {
                         context,
                         "¡Tu planta ha florecido! Descanso de $rest min",
                         "$tally " + if (long) "Has cerrado el ciclo: sal a caminar o estírate." else "Levántate, bebe agua y mira lejos.",
-                        startAgain = false
+                        startAgain = false,
+                        canFinish = isTaskOpen(prefs)
                     )
                 } else {
                     stop(context, prefs)
-                    notifyDone(context, "¡Tu planta ha florecido!", tally, startAgain = true)
+                    notifyDone(context, "¡Tu planta ha florecido!", tally, startAgain = true, canFinish = isTaskOpen(prefs))
                 }
             }
             BREAK -> {
@@ -187,6 +188,47 @@ object Pomodoro {
                 }
             }
         }
+    }
+
+    /** The goal this focus was for ("week:<monday>:<index>" for a goal of the week). */
+    private fun weekRef(id: String): Pair<String, Int>? =
+        id.takeIf { it.startsWith("week:") }?.split(":")?.takeIf { it.size == 3 }?.let { it[1] to (it[2].toIntOrNull() ?: return null) }
+
+    /** The focus was for something on today's plan or this week's goals that is not done yet. */
+    fun isTaskOpen(prefs: PlusPrefs): Boolean {
+        val id = prefs.focusGoalId
+        if (id.isBlank()) return false
+        weekRef(id)?.let { (week, i) ->
+            return com.sweak.qralarm.plus.stats.WeeklyReview.all(prefs).firstOrNull { it.week == week }?.goals?.getOrNull(i)?.done == false
+        }
+        val plan = com.sweak.qralarm.plus.plan.DayPlans.today(prefs)
+        return (plan.goals + plan.extras).any { it.id == id && !it.done }
+    }
+
+    /** "¡Lo he terminado!": ticks what the focus was for, and celebrates it. */
+    fun markTaskDone(context: Context) {
+        val prefs = PlusPrefs(context)
+        val id = prefs.focusGoalId
+        if (!isTaskOpen(prefs)) return
+        val celebrate = com.sweak.qralarm.plus.mind.CelebrateActivity
+        weekRef(id)?.let { (week, i) ->
+            val review = com.sweak.qralarm.plus.stats.WeeklyReview
+            review.toggleGoal(prefs, week, i)
+            val after = review.all(prefs).firstOrNull { it.week == week }
+            celebrate.launch(
+                context,
+                if (after?.allDone == true) celebrate.KIND_WEEK_ALL else celebrate.KIND_WEEK_GOAL,
+                prefs.focusTask
+            )
+            prefs.focusGoalId = ""
+            return
+        }
+        val plans = com.sweak.qralarm.plus.plan.DayPlans
+        val plan = plans.today(prefs)
+        plans.setDone(context, plan.day, id, true)
+        if (plan.goals.any { it.id == id }) celebrate.goalDone(context, plan.day, prefs.focusTask)
+        else celebrate.extraDone(context, prefs.focusTask)
+        prefs.focusGoalId = ""
     }
 
     private fun taskLine(prefs: PlusPrefs) = prefs.focusTask.takeIf { it.isNotBlank() }?.let { "«$it»" }
@@ -300,7 +342,7 @@ object Pomodoro {
         }
     }
 
-    private fun notifyDone(context: Context, title: String, text: String, startAgain: Boolean) {
+    private fun notifyDone(context: Context, title: String, text: String, startAgain: Boolean, canFinish: Boolean = false) {
         val prefs = PlusPrefs(context)
         val builder = NotificationCompat.Builder(context, CHANNEL_DONE)
             .setSmallIcon(R.drawable.ic_qralarm)
@@ -324,8 +366,16 @@ object Pomodoro {
             NOTIFICATION_DONE,
             title,
             text,
-            primary = if (startAgain) ReminderActivity.Answer("Plantar otra", ReminderActivity.ACTION_FOCUS) else null,
-            secondary = if (startAgain) null else ReminderActivity.Answer("Ver mi jardín", ReminderActivity.open("focus")),
+            primary = when {
+                canFinish -> ReminderActivity.Answer("¡Lo he terminado!", ReminderActivity.ACTION_FOCUS_DONE)
+                startAgain -> ReminderActivity.Answer("Plantar otra", ReminderActivity.ACTION_FOCUS)
+                else -> null
+            },
+            secondary = when {
+                canFinish && startAgain -> ReminderActivity.Answer("Plantar otra", ReminderActivity.ACTION_FOCUS)
+                startAgain -> null
+                else -> ReminderActivity.Answer("Ver mi jardín", ReminderActivity.open("focus"))
+            },
             close = if (startAgain) "Ahora no" else "Vale"
         )
         AlarmLike.show(context, NOTIFICATION_DONE, builder, screen, RC_ALERT)

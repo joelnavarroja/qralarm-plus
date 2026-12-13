@@ -112,6 +112,7 @@ class ReminderActivity : ComponentActivity() {
                 Pomodoro.start(this, prefs.focusTask, prefs.focusGoalId)
                 open("focus")
             }
+            action == ACTION_FOCUS_DONE -> Pomodoro.markTaskDone(this)
             action == ACTION_CARRY -> {
                 DayPlans.carry(this)
                 open(DayPlans.PLAN_TOMORROW)
@@ -150,6 +151,8 @@ class ReminderActivity : ComponentActivity() {
         const val KIND_KEY_DAY = "keyday"
 
         const val ACTION_FOCUS = "focus"
+        /** Ticks what the pomodoro was for, and celebrates it. */
+        const val ACTION_FOCUS_DONE = "focus_done"
         const val ACTION_CARRY = "carry"
         /** Opens the running routine and starts its step's music or guide. */
         const val ACTION_ROUTINE = "routine"

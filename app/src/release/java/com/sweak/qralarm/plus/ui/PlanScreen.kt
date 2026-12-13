@@ -242,6 +242,7 @@ internal fun ExtrasEditor(day: String, showDone: Boolean) {
         draft = ""
     }
 
+    val extrasContext = androidx.compose.ui.platform.LocalContext.current
     Column(Modifier.padding(vertical = 8.dp)) {
         extras.forEach { goal ->
             Row(
@@ -251,7 +252,10 @@ internal fun ExtrasEditor(day: String, showDone: Boolean) {
                 if (showDone) {
                     Checkbox(
                         checked = goal.done,
-                        onCheckedChange = { done -> store(extras.map { if (it.id == goal.id) it.copy(done = done) else it }) }
+                        onCheckedChange = { done ->
+                            store(extras.map { if (it.id == goal.id) it.copy(done = done) else it })
+                            if (done) CelebrateActivity.extraDone(extrasContext, goal.text)
+                        }
                     )
                 } else {
                     Text("·", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 18.dp))
@@ -368,6 +372,23 @@ internal fun PlanScreen(scope: ModuleScope) {
         }
         // The week's goals above the day's: each day's 3 should move one of them forward.
         item { WeekGoalsCard(scope) }
+
+        // The reason to get up, written the night before: shown big while the alarm rings.
+        if (tomorrow) item(key = "purpose_$day") {
+            var purpose by remember(day) { mutableStateOf(com.sweak.qralarm.plus.wake.WakePurpose.get(prefs, day)) }
+            OutlinedTextField(
+                value = purpose,
+                onValueChange = {
+                    purpose = it.replace('\n', ' ').take(120)
+                    com.sweak.qralarm.plus.wake.WakePurpose.set(prefs, day, purpose)
+                },
+                label = { Text("Mañana me levanto para…") },
+                placeholder = { Text("Ver amanecer, entrenar, avanzar en mi proyecto…") },
+                supportingText = { Text("Lo verás en grande cuando suene la alarma.") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
 
         item {
             val written = current.written

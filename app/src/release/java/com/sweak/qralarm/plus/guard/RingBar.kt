@@ -37,7 +37,8 @@ object RingBar {
 
     fun show(service: AccessibilityService, prefs: PlusPrefs) {
         if (view != null) return
-        if (prefs.missionMaxMutes <= 0 && !BackupCode.isSet(prefs)) return
+        val purpose = runCatching { com.sweak.qralarm.plus.wake.WakePurpose.forToday(prefs) }.getOrNull()
+        if (prefs.missionMaxMutes <= 0 && !BackupCode.isSet(prefs) && purpose == null) return
         this.service = service
         val density = service.resources.displayMetrics.density
         fun dp(v: Int) = (v * density).toInt()
@@ -78,6 +79,28 @@ object RingBar {
                 ).apply { leftMargin = dp(8) })
             }
         }
+        val root = LinearLayout(service).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+        if (purpose != null) {
+            root.addView(TextView(service).apply {
+                text = if (purpose.startsWith("Hoy: ")) purpose else "Hoy te levantas para:\n$purpose"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(0xFFFFE6B0.toInt())
+                gravity = Gravity.CENTER
+                maxWidth = (service.resources.displayMetrics.widthPixels * 0.86f).toInt()
+                setPadding(dp(18), dp(12), dp(18), dp(12))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(18).toFloat()
+                    setColor(0xE6301A00.toInt())
+                }
+            })
+        }
+        if (bar.childCount > 0) root.addView(bar, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(8) })
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -89,8 +112,8 @@ object RingBar {
             y = dp(100)
         }
         try {
-            service.getSystemService(WindowManager::class.java).addView(bar, params)
-            view = bar
+            service.getSystemService(WindowManager::class.java).addView(root, params)
+            view = root
             handler.post(refresh)
         } catch (_: Throwable) {
             muteButton = null

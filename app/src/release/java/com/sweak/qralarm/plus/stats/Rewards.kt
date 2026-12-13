@@ -224,6 +224,7 @@ object Rewards {
                     .put("photo", keepPhoto(reward))
             )
         }.toString()
+        if (prefs.piggyPerDay > 0 && reward.amount > 0) prefs.piggySpent += reward.amount
         val today = DayPlans.dayKey(prefs, 0)
         save(prefs, load(prefs).map {
             when {
@@ -250,6 +251,80 @@ object Rewards {
     /** Euros earned: the ones enjoyed plus the ones waiting to be enjoyed. */
     fun piggyBank(prefs: PlusPrefs): Int =
         enjoyedList(prefs).sumOf { it.amount } + load(prefs).filter { it.earned && !it.enjoyed }.sumOf { it.amount }
+
+    // ---- Piggy bank ----
+
+    /** Euros put aside for every day won: real money you keep for your rewards. */
+    class Piggy(val perDay: Int, val saved: Int, val spent: Int) {
+        val balance: Int get() = saved - spent
+    }
+
+    /** Days won from [since] on, today included once it is won. */
+    fun wonSince(prefs: PlusPrefs, since: String): Int {
+        val (days, todayWon) = history(prefs)
+        return days.count { it.first >= since && it.second == 'W' } + if (todayWon && DayPlans.dayKey(prefs, 0) >= since) 1 else 0
+    }
+
+    fun piggy(prefs: PlusPrefs): Piggy? {
+        if (prefs.piggyPerDay <= 0 && prefs.piggyBanked <= 0) return null
+        val since = prefs.piggySince ?: DayPlans.dayKey(prefs, 0)
+        return Piggy(prefs.piggyPerDay, prefs.piggyBanked + wonSince(prefs, since) * prefs.piggyPerDay, prefs.piggySpent)
+    }
+
+    /** A new rate counts from now on: what was saved at the old one stays saved. */
+    fun setPiggyPerDay(prefs: PlusPrefs, euros: Int) {
+        val today = DayPlans.dayKey(prefs, 0)
+        prefs.piggySince?.let { prefs.piggyBanked += wonSince(prefs, it) * prefs.piggyPerDay }
+        // Today, once won, is already in the bank: the new rate starts tomorrow.
+        prefs.piggySince = if (status(prefs).todayWon) DayPlans.dayKey(prefs, 1) else today
+        prefs.piggyPerDay = euros.coerceIn(0, 100)
+    }
+
+    /** Money taken out of the piggy bank by hand (something bought outside the rewards). */
+    fun spend(prefs: PlusPrefs, euros: Int) { prefs.piggySpent += euros.coerceAtLeast(0) }
+
+    // ---- Surprises ----
+
+    const val MAX_SURPRISES = 30
+
+    val SURPRISE_IDEAS = listOf(
+        "Un capítulo de tu serie sin culpa", "Tu café o batido favorito", "Ese dulce que te gusta",
+        "30 min de videojuego", "Un baño o ducha larga", "Pedir tu comida favorita",
+        "Una tarde libre de pendientes", "Un libro o cómic nuevo", "Una canción nueva en bucle"
+    )
+
+    fun surprises(prefs: PlusPrefs): List<String> = runCatching {
+        val a = JSONArray(prefs.surprisesJson ?: "[]")
+        (0 until a.length()).map { a.getString(it) }.filter { it.isNotBlank() }
+    }.getOrDefault(emptyList())
+
+    fun setSurprises(prefs: PlusPrefs, list: List<String>) {
+        prefs.surprisesJson = JSONArray().apply { list.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(MAX_SURPRISES).forEach { put(it) } }.toString()
+    }
+
+    private fun mix(x: Long): Long {
+        var z = x + -0x61c8864680b583ebL
+        z = (z xor (z ushr 30)) * -0x40a7b892e31b1a47L
+        z = (z xor (z ushr 27)) * -0x6b2fb644ecceee15L
+        return z xor (z ushr 31)
+    }
+
+    /**
+     * The surprise hidden in [day], fixed for the day and unknown until it is won: a reward that
+     * comes when you do not expect it keeps you going more than one you can count on.
+     */
+    fun hiddenSurprise(prefs: PlusPrefs, day: String = DayPlans.dayKey(prefs, 0)): String? {
+        val pool = surprises(prefs)
+        val odds = prefs.surpriseOdds
+        if (pool.isEmpty() || odds <= 0) return null
+        val roll = mix(prefs.surpriseSeed xor day.hashCode().toLong()) and Long.MAX_VALUE
+        if (roll % odds != 0L) return null
+        return pool[((roll / odds) % pool.size).toInt()]
+    }
+
+    /** Today's surprise, once today is won. */
+    fun surpriseToday(prefs: PlusPrefs): String? =
+        hiddenSurprise(prefs)?.takeIf { Wins.forDay(prefs, DayPlans.dayKey(prefs, 0)).won }
 
     // ---- Days ----
 
@@ -486,6 +561,26 @@ object Rewards {
 
         // One alarm-like moment a night: a second one would replace the first at once.
         if (shown) return
+        val today = DayPlans.dayKey(prefs, 0)
+        surpriseToday(prefs)?.takeIf { prefs.surpriseShownDay != today }?.let { surprise ->
+            prefs.surpriseShownDay = today
+            channel(context)
+            val title = "¡Sorpresa! Hoy te has ganado…"
+            val text = "$surprise. Día ganado: dátelo hoy."
+            val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_qralarm)
+                .setColor(com.sweak.qralarm.plus.PlusNotify.ACCENT)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setAutoCancel(true)
+            val screen = ReminderActivity.intent(
+                context, ReminderActivity.KIND_KEY_DAY, CHANNEL_ID, NOTIFICATION_ID + 3, title, text,
+                primary = ReminderActivity.Answer("Ver mis premios", ReminderActivity.open("rewards")),
+                close = "¡A disfrutarla!"
+            )
+            AlarmLike.show(context, NOTIFICATION_ID + 3, builder, screen, RC_EARNED + 2, canRepeat = false)
+            return
+        }
         val run = status(prefs)
         val near = progress(prefs).firstOrNull { !it.reward.earned && it.left == 1 && it.reward.goal == RewardGoal.DAYS }
         if (near != null && !run.todayWon && !run.keyDay) {

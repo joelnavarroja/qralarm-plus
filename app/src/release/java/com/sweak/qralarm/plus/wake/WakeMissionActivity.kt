@@ -192,6 +192,16 @@ private fun MissionScreen(onClose: () -> Unit) {
                 color = Color.White.copy(alpha = 0.8f),
                 textAlign = TextAlign.Center
             )
+            WakePurpose.forToday(prefs)?.let { purpose ->
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    if (purpose.startsWith("Hoy: ")) purpose else "Hoy te levantas para: $purpose",
+                    color = Color(0xFFFFE6B0),
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
+            }
             Spacer(Modifier.height(16.dp))
 
             if (active) {

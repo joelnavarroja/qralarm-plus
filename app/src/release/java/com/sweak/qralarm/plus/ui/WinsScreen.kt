@@ -312,7 +312,11 @@ private fun Dot(applies: Boolean, done: Boolean, size: Int) {
 @Composable
 private fun PrizeLine(scope: ModuleScope) {
     val prize = remember(scope.version) { com.sweak.qralarm.plus.stats.Rewards.next(scope.prefs) }
-    val bank = remember(scope.version) { com.sweak.qralarm.plus.stats.Rewards.piggyBank(scope.prefs) }
+    val bank = remember(scope.version) {
+        com.sweak.qralarm.plus.stats.Rewards.piggy(scope.prefs)?.balance ?: com.sweak.qralarm.plus.stats.Rewards.piggyBank(scope.prefs)
+    }
+    val surprise = remember(scope.version) { com.sweak.qralarm.plus.stats.Rewards.hiddenSurprise(scope.prefs) }
+    val todayWon = remember(scope.version) { com.sweak.qralarm.plus.stats.Rewards.status(scope.prefs).todayWon }
     val waiting = remember(scope.version) {
         com.sweak.qralarm.plus.stats.Rewards.load(scope.prefs).firstOrNull { it.earned && !it.enjoyed }
     }
@@ -360,6 +364,15 @@ private fun PrizeLine(scope: ModuleScope) {
                     } + if (bank > 0) " · hucha $bank\u00A0€" else "",
                     style = MaterialTheme.typography.bodySmall,
                     color = muted()
+                )
+            }
+            if (surprise != null) {
+                Text(
+                    if (todayWon) "🎉 Sorpresa de hoy: $surprise" else "🎁 Hoy hay sorpresa: gana el día y la descubres",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Gold,
+                    maxLines = 2
                 )
             }
         }

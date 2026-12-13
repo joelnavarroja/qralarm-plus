@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.sweak.qralarm.plus.stats.Reward
 import com.sweak.qralarm.plus.stats.RewardGoal
 import com.sweak.qralarm.plus.stats.RewardProgress
@@ -522,69 +523,328 @@ private fun RewardMoment(rewards: List<Reward>, redeem: (() -> Unit)?, onDismiss
     }
 }
 
+/** Three numbers on top: the run, the piggy bank and what you have already given yourself. */
+@Composable
+private fun RewardsHeader(run: RunStatus, piggy: Rewards.Piggy?, enjoyed: Int) {
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        HeaderTile("${run.won}", if (run.won == 1) "día ganado" else "días ganados", Flame, Modifier.weight(1f))
+        HeaderTile(piggy?.let { euros(it.balance) } ?: "—", "en tu hucha", Prize, Modifier.weight(1f))
+        HeaderTile("$enjoyed", if (enjoyed == 1) "premio disfrutado" else "premios disfrutados", Color(0xFF8FD6A0), Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun HeaderTile(value: String, label: String, color: Color, modifier: Modifier) {
+    Column(
+        modifier.clip(RoundedCornerShape(18.dp)).background(color.copy(alpha = 0.13f)).padding(horizontal = 12.dp, vertical = 14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = color, maxLines = 1)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = muted(), textAlign = TextAlign.Center, maxLines = 2)
+    }
+}
+
+/** Today's hidden surprise: a teaser until the day is won, the treat once it is. */
+@Composable
+private fun SurpriseCard(hidden: String?, won: Boolean, onOpen: () -> Unit) {
+    val revealed = hidden != null && won
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(
+                androidx.compose.ui.graphics.Brush.horizontalGradient(
+                    if (revealed) listOf(Color(0xFFFFC94D), Color(0xFFFF8A3D)) else listOf(Color(0xFF6E4BD8), Color(0xFF3A2C7A))
+                )
+            )
+            .clickable(onClick = onOpen)
+            .padding(18.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(if (revealed) "🎉" else "🎁", fontSize = 34.sp)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            val ink = if (revealed) Color(0xFF2A1400) else Color.White
+            Text(
+                when {
+                    revealed -> "¡Sorpresa de hoy!"
+                    hidden != null -> "Hoy hay una sorpresa escondida"
+                    else -> "Hoy no toca sorpresa"
+                },
+                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = ink
+            )
+            Text(
+                when {
+                    revealed -> "$hidden. Te la has ganado: dátela hoy."
+                    hidden != null -> "Gana el día y descubres cuál es."
+                    else -> "Gana el día igual: mañana puede que sí."
+                },
+                style = MaterialTheme.typography.bodyMedium, color = ink.copy(alpha = 0.85f)
+            )
+        }
+    }
+}
+
+/** One step of the road: a dot with the days left, joined to the next by a line. */
+@Composable
+private fun PathRow(progress: RewardProgress, last: Boolean, onEdit: () -> Unit) {
+    val reward = progress.reward
+    Row(Modifier.fillMaxWidth().clickable(onClick = onEdit).padding(horizontal = 16.dp)) {
+        Box(Modifier.width(48.dp).height(if (last) 76.dp else 92.dp)) {
+            if (!last) Box(Modifier.align(Alignment.TopCenter).padding(top = 46.dp).width(3.dp).height(46.dp).background(Prize.copy(alpha = 0.35f)))
+            Box(
+                Modifier.align(Alignment.TopCenter).padding(top = 6.dp).size(40.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(Prize.copy(alpha = 0.18f + 0.6f * progress.fraction)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("${progress.left}", fontWeight = FontWeight.Bold, color = if (progress.fraction > 0.5f) Color(0xFF2A1400) else Color.White)
+            }
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f).padding(top = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(reward.text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), maxLines = 2)
+                if (reward.amount > 0) Text(euros(reward.amount), fontWeight = FontWeight.Bold, color = Prize)
+            }
+            Text(
+                (if (progress.left == 1) "Te falta 1" else "Te faltan ${progress.left}") + " ${reward.unit}" +
+                    (progress.eta?.let { " · hacia el ${dateFormat.format(java.util.Date(it))}" } ?: ""),
+                style = MaterialTheme.typography.bodySmall, color = muted()
+            )
+            Spacer(Modifier.height(6.dp))
+            ProgressBar(progress.fraction, Prize)
+        }
+        if (reward.photo.isNotBlank()) {
+            Spacer(Modifier.width(10.dp))
+            RewardPhoto(reward.photo, progress.fraction, Modifier.padding(top = 8.dp).size(48.dp), rounded = 12)
+        }
+    }
+}
+
+/** No rewards yet: a small, a medium and a big one, so there is always one close. */
+@Composable
+private fun LadderBuilder(onCreate: (List<Pair<String, Int>>) -> Unit) {
+    val steps = listOf(7 to "Pequeño · 1 semana", 30 to "Mediano · 1 mes", 90 to "Grande · 3 meses")
+    val texts = remember { steps.map { mutableStateOf("") } }
+    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            "Ponte una escalera de premios: uno cerca para no perder el ritmo, uno a un mes y uno grande que de verdad te ilusione.",
+            style = MaterialTheme.typography.bodyMedium, color = muted()
+        )
+        steps.forEachIndexed { i, (_, label) ->
+            OutlinedTextField(
+                value = texts[i].value,
+                onValueChange = { texts[i].value = it.replace('\n', ' ').take(80) },
+                label = { Text(label) },
+                placeholder = { Text(Rewards.EXAMPLES.getOrNull(i)?.first ?: "") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        val (accent, onAccent) = plusAccent()
+        Button(
+            onClick = {
+                onCreate(steps.mapIndexed { i, (days, _) -> texts[i].value.trim().ifEmpty { Rewards.EXAMPLES[i].first } to days })
+            },
+            colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = onAccent),
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Crear mi escalera") }
+    }
+}
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun SurprisesGroup(scope: ModuleScope) {
+    val prefs = scope.prefs
+    val pool = remember(scope.version) { Rewards.surprises(prefs) }
+    var adding by remember { mutableStateOf("") }
+    SettingsGroup("Sorpresas") {
+        Text(
+            "Caprichos pequeños que salen al azar algunos días ganados. Lo inesperado engancha más que lo seguro.",
+            style = MaterialTheme.typography.bodySmall, color = muted(),
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)
+        )
+        val odds = prefs.surpriseOdds
+        StepperSetting(
+            "Una sorpresa cada",
+            if (odds <= 0) "Nunca" else "$odds días",
+            canDecrease = odds > 0, canIncrease = odds < 7,
+            onDecrease = { prefs.surpriseOdds = if (odds <= 2) 0 else odds - 1; scope.refresh() },
+            onIncrease = { prefs.surpriseOdds = if (odds <= 0) 2 else odds + 1; scope.refresh() }
+        )
+        RowDivider()
+        pool.forEach { item ->
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("🎁  $item", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                IconButton(onClick = { Rewards.setSurprises(prefs, pool - item); scope.refresh() }) {
+                    Icon(Icons.Rounded.Remove, contentDescription = "Quitar")
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = adding,
+                onValueChange = { adding = it.replace('\n', ' ').take(60) },
+                placeholder = { Text("Añadir un capricho") },
+                singleLine = true,
+                modifier = Modifier.weight(1f)
+            )
+            IconButton(
+                enabled = adding.isNotBlank(),
+                onClick = { Rewards.setSurprises(prefs, pool + adding); adding = ""; scope.refresh() }
+            ) { Icon(Icons.Rounded.Add, contentDescription = "Añadir") }
+        }
+        val ideas = Rewards.SURPRISE_IDEAS.filter { it !in pool }.take(if (pool.isEmpty()) 6 else 3)
+        if (ideas.isNotEmpty()) {
+            androidx.compose.foundation.layout.FlowRow(
+                Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                ideas.forEach { idea ->
+                    Text(
+                        "+ $idea",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Prize,
+                        modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(Prize.copy(alpha = 0.12f))
+                            .clickable { Rewards.setSurprises(prefs, pool + idea); scope.refresh() }
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PiggyGroup(scope: ModuleScope, piggy: Rewards.Piggy?) {
+    val prefs = scope.prefs
+    var spending by remember { mutableStateOf(false) }
+    SettingsGroup("Hucha") {
+        Text(
+            "Cada día ganado aparta dinero de verdad para tus premios. Al canjear un premio con precio, sale de aquí.",
+            style = MaterialTheme.typography.bodySmall, color = muted(),
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)
+        )
+        val per = prefs.piggyPerDay
+        StepperSetting(
+            "Por cada día ganado",
+            if (per == 0) "Nada" else euros(per),
+            canDecrease = per > 0, canIncrease = per < 50,
+            onDecrease = { Rewards.setPiggyPerDay(prefs, per - 1); scope.refresh() },
+            onIncrease = { Rewards.setPiggyPerDay(prefs, per + 1); scope.refresh() }
+        )
+        if (piggy != null) {
+            RowDivider()
+            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("${euros(piggy.balance)} ahorrados", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Prize)
+                    Text("${euros(piggy.saved)} ganados · ${euros(piggy.spent)} gastados", style = MaterialTheme.typography.bodySmall, color = muted())
+                }
+                TextButton(colors = dialogButtonColors(), onClick = { spending = true }) { Text("Gastar") }
+            }
+        }
+    }
+    if (spending && piggy != null) {
+        var amount by remember { mutableStateOf(minOf(10, piggy.balance.coerceAtLeast(1))) }
+        AlertDialog(
+            onDismissRequest = { spending = false },
+            title = { Text("Sacar de la hucha") },
+            text = {
+                Stepper("Cantidad", euros(amount), amount > 1, true, { amount = (amount - 1).coerceAtLeast(1) }, { amount += if (amount >= 20) 5 else 1 })
+            },
+            confirmButton = {
+                TextButton(colors = dialogButtonColors(), onClick = { Rewards.spend(prefs, amount); spending = false; scope.refresh() }) { Text("Gastar") }
+            },
+            dismissButton = { TextButton(colors = dialogButtonColors(), onClick = { spending = false }) { Text("Cancelar") } }
+        )
+    }
+}
+
 @Composable
 internal fun RewardsScreen(scope: ModuleScope) {
     val prefs = scope.prefs
     val fresh = remember(scope.version) { mutableListOf<Reward>() }
     val rewards = remember(scope.version) { Rewards.progress(prefs, fresh) }
     val history = remember(scope.version) { Rewards.enjoyedList(prefs) }
-    val piggy = remember(scope.version) { Rewards.piggyBank(prefs) }
+    val run = remember(scope.version) { Rewards.status(prefs) }
+    val piggy = remember(scope.version) { Rewards.piggy(prefs) }
+    val hidden = remember(scope.version) { Rewards.hiddenSurprise(prefs) }
+    val hasPool = remember(scope.version) { Rewards.surprises(prefs).isNotEmpty() }
     var celebrating by remember(scope.version) { mutableStateOf(fresh.toList()) }
     var redeeming by remember { mutableStateOf<Reward?>(null) }
     var editing by remember { mutableStateOf<Pair<Reward, Boolean>?>(null) }
+    val active = rewards.filter { !it.reward.earned }.sortedBy { it.left }
+    val ready = rewards.filter { it.reward.earned && !it.reward.enjoyed }
+    val done = rewards.filter { it.reward.enjoyed }
 
     PlusScreenScaffold("Premios", scope.back) {
-        item { NextRewardCard(rewards.filter { !it.reward.earned }.minByOrNull { it.left }, piggy, history.size) }
+        item { RewardsHeader(run, piggy, history.size) }
+        if (hasPool && prefs.surpriseOdds > 0) item { SurpriseCard(hidden, run.todayWon) { scope.open("wins") } }
+
+        if (ready.isNotEmpty()) item {
+            SettingsGroup("Listos para darte") {
+                ready.forEachIndexed { i, p ->
+                    if (i > 0) RowDivider()
+                    RewardRow(p, onEdit = {}, onEnjoy = { redeeming = p.reward }, onRepeat = {})
+                }
+            }
+        }
+
+        if (active.isNotEmpty()) item { NextRewardCard(active.first(), 0, 0) }
 
         item {
-            SettingsGroup("Tus premios") {
+            SettingsGroup(if (rewards.isEmpty()) "Tu escalera de premios" else if (active.size > 1) "Y después" else "Tu camino") {
                 if (rewards.isEmpty()) {
-                    Text(
-                        "Prométete algo por cumplir: una semana, un mes, seis meses… Cuando llegues, la app te lo celebra y te lo das.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = muted(),
-                        modifier = Modifier.padding(16.dp)
-                    )
-                    Text(
-                        Rewards.EXAMPLES.joinToString("\n") { (text, days) -> "• ${Rewards.lengthLabel(days)}: $text" },
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(horizontal = 16.dp)
-                    )
-                    TextButton(
-                        colors = dialogButtonColors(),
-                        onClick = {
-                            Rewards.EXAMPLES.forEach { (text, days) -> Rewards.add(prefs, text, days, if (days == 30) 30 else 0) }
-                            scope.refresh()
-                        },
-                        modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
-                    ) { Text("Usar estos ejemplos") }
-                }
-                rewards.sortedWith(compareBy({ it.reward.enjoyed }, { !it.reward.earned }, { it.left }))
-                    .forEachIndexed { i, progress ->
-                        if (i > 0) RowDivider()
-                        RewardRow(
-                            progress,
-                            onEdit = { editing = progress.reward to false },
-                            onEnjoy = { redeeming = progress.reward },
-                            onRepeat = { Rewards.repeat(prefs, progress.reward.id); scope.refresh() }
+                    LadderBuilder { list ->
+                        list.forEachIndexed { i, (text, days) -> Rewards.add(prefs, text, days, if (i == 1) 30 else 0) }
+                        scope.refresh()
+                    }
+                } else {
+                    Spacer(Modifier.height(8.dp))
+                    val later = active.drop(1)
+                    later.forEachIndexed { i, p -> PathRow(p, last = i == later.lastIndex) { editing = p.reward to false } }
+                    if (later.isEmpty()) {
+                        Text(
+                            if (active.isEmpty()) "Ningún premio en marcha. Ponte el siguiente: siempre uno cerca."
+                            else "Pon uno más grande para después: siempre uno cerca y otro que te ilusione.",
+                            style = MaterialTheme.typography.bodyMedium, color = muted(), modifier = Modifier.padding(16.dp)
                         )
                     }
-                RowDivider()
-                TextButton(
-                    colors = dialogButtonColors(),
-                    onClick = { editing = Rewards.newReward(prefs) to true },
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Añadir premio")
+                    RowDivider()
+                    TextButton(
+                        colors = dialogButtonColors(),
+                        onClick = { editing = Rewards.newReward(prefs) to true },
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Añadir premio")
+                    }
+                }
+            }
+        }
+
+        item { SurprisesGroup(scope) }
+        item { PiggyGroup(scope, piggy) }
+
+        if (done.isNotEmpty()) item {
+            SettingsGroup("Para repetir") {
+                done.forEachIndexed { i, p ->
+                    if (i > 0) RowDivider()
+                    RewardRow(
+                        p,
+                        onEdit = { editing = p.reward to false },
+                        onEnjoy = {},
+                        onRepeat = { Rewards.repeat(prefs, p.reward.id); scope.refresh() }
+                    )
                 }
             }
         }
 
         if (history.isNotEmpty()) {
             item {
-                SettingsGroup("Canjeados · tu muro de logros") {
+                SettingsGroup("Tu muro de logros") {
                     history.take(20).forEachIndexed { i, e ->
                         if (i > 0) RowDivider()
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -603,9 +863,9 @@ internal fun RewardsScreen(scope: ModuleScope) {
 
         item {
             Note(
-                "Los premios cuentan días ganados, la única puntuación de la app: ganas el día con más de la mitad de lo que toca hoy. " +
-                    "Fallar un día no borra nada; dos seguidos, sí: ese premio vuelve a empezar. Por la tarde te avisa si hoy es día clave " +
-                    "o si hoy puedes conseguir uno."
+                "Los premios cuentan días ganados: ganas el día con más de la mitad de lo que toca hoy. " +
+                    "Fallar un día no borra nada; dos seguidos, sí: ese premio vuelve a empezar. Por la tarde te avisa si hoy es día clave, " +
+                    "si hoy puedes conseguir uno o si te ha tocado una sorpresa."
             )
         }
     }

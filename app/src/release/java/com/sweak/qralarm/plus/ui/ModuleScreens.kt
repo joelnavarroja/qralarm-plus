@@ -238,6 +238,24 @@ internal fun BedtimeScreen(scope: ModuleScope) {
                 }
             }
         }
+        if (next > now) item {
+            SettingsGroup("Para despertar sin modorra") {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val options = listOf(6, 5).map { cycles -> cycles to next - cycles * 90 * 60_000L - 15 * 60_000L }
+                    Text(
+                        options.joinToString("  ·  ") { (cycles, at) -> "${Bedtime.timeLabel(at)} (${cycles * 3 / 2}${if (cycles % 2 == 1) " h 30" else " h"})" },
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "Para tu alarma de las ${Bedtime.timeLabel(next)}. El sueño va en ciclos de unos 90 min: despertar al final de uno, " +
+                            "y no en pleno sueño profundo, quita gran parte de la resaca de la mañana. Ya cuenta 15 min para dormirte.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = muted()
+                    )
+                }
+            }
+        }
         item {
             SettingsGroup {
                 SwitchSetting(

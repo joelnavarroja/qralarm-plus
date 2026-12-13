@@ -123,6 +123,10 @@ class CelebrateActivity : ComponentActivity() {
         const val KIND_MORNING = "morning"
         const val KIND_NIGHT = "night"
         const val KIND_CREED = "creed"
+        const val KIND_EXTRA = "extra"
+        const val KIND_WEEK_GOAL = "week_goal"
+        const val KIND_WEEK_ALL = "week_all"
+        const val KIND_WEEK_PLANNED = "week_planned"
         private const val EXTRA_KIND = "kind"
         private const val EXTRA_WHAT = "what"
 
@@ -145,6 +149,9 @@ class CelebrateActivity : ComponentActivity() {
             val plan = DayPlans.get(prefs, day).written
             launch(context, if (plan.isNotEmpty() && plan.all { it.done }) KIND_ALL_GOALS else KIND_GOAL, goalText)
         }
+
+        /** One of the "if there is time" extras: a smaller win, still felt. */
+        fun extraDone(context: Context, goalText: String) = launch(context, KIND_EXTRA, goalText)
     }
 }
 
@@ -153,6 +160,10 @@ private fun headline(kind: String) = when (kind) {
     CelebrateActivity.KIND_MORNING -> "Mañana ganada"
     CelebrateActivity.KIND_NIGHT -> "Día cerrado"
     CelebrateActivity.KIND_CREED -> "Fiel a tu código"
+    CelebrateActivity.KIND_EXTRA -> "¡Y encima esto!"
+    CelebrateActivity.KIND_WEEK_GOAL -> "Objetivo de la semana"
+    CelebrateActivity.KIND_WEEK_ALL -> "¡Semana cumplida!"
+    CelebrateActivity.KIND_WEEK_PLANNED -> "Semana preparada"
     else -> "¡Hecho!"
 }
 
@@ -162,6 +173,9 @@ private fun tint(kind: String) = when (kind) {
     CelebrateActivity.KIND_MORNING -> Color(0xFFFFB067)
     CelebrateActivity.KIND_NIGHT -> Color(0xFFB9A4FF)
     CelebrateActivity.KIND_CREED -> Color(0xFF6FD6E8)
+    CelebrateActivity.KIND_EXTRA -> Color(0xFF7FD8C9)
+    CelebrateActivity.KIND_WEEK_GOAL, CelebrateActivity.KIND_WEEK_PLANNED -> Color(0xFFFF9EC7)
+    CelebrateActivity.KIND_WEEK_ALL -> Color(0xFFFFC94D)
     else -> Color(0xFF5BD08A)
 }
 
@@ -170,6 +184,7 @@ private fun symbol(kind: String): ImageVector = when (kind) {
     CelebrateActivity.KIND_MORNING -> Icons.Rounded.WbSunny
     CelebrateActivity.KIND_NIGHT -> Icons.Rounded.NightsStay
     CelebrateActivity.KIND_CREED -> Icons.Rounded.Explore
+    CelebrateActivity.KIND_WEEK_ALL -> Icons.Rounded.EmojiEvents
     else -> Icons.Rounded.Check
 }
 
@@ -214,15 +229,30 @@ private fun Celebration(kind: String, what: String, onClose: () -> Unit) {
     }
     val hasSomething = feeling.isNotBlank() || note.isNotBlank() || photoTaken
     // Progress, never a "0 of": right after doing something, show what is done.
+    val extras = remember { DayPlans.today(prefs).extrasWritten }
     val stats = remember {
         listOfNotNull(
             if ((kind == CelebrateActivity.KIND_GOAL || kind == CelebrateActivity.KIND_ALL_GOALS) && goals.isNotEmpty())
                 "${goals.count { it.done }}/${goals.size} objetivos" else null,
+            if (kind == CelebrateActivity.KIND_EXTRA && extras.isNotEmpty()) "${extras.count { it.done }}/${extras.size} extras" else null,
             if (wins.achieved > 0) "${wins.achieved}/${wins.possible} victorias" else null,
             if (wins.won) "Día ganado" else null,
             if (streak > 1) "Racha de $streak días" else null
         )
     }
+    // What this win means for the day: how close the day is, or what winning it brought.
+    val needed = (wins.possible / 2 + 1 - wins.achieved).coerceAtLeast(0)
+    val meaning = remember {
+        when {
+            wins.won || wins.possible == 0 -> null
+            kind == CelebrateActivity.KIND_WEEK_PLANNED || kind == CelebrateActivity.KIND_WEEK_ALL -> null
+            needed == 1 -> "Te falta 1 victoria para ganar el día"
+            else -> "Te faltan $needed victorias para ganar el día"
+        }
+    }
+    val hiddenSurprise = remember { runCatching { com.sweak.qralarm.plus.stats.Rewards.hiddenSurprise(prefs) }.getOrNull() }
+    val surprise = remember { if (dayJustWon) hiddenSurprise else null }
+    val piggyPerDay = remember { prefs.piggyPerDay }
 
     fun save() {
         Moments.add(
@@ -300,6 +330,16 @@ private fun Celebration(kind: String, what: String, onClose: () -> Unit) {
                     }
                 }
             }
+            if (meaning != null) {
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    meaning + if (hiddenSurprise != null) " · hoy hay sorpresa 🎁" else "",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    textAlign = TextAlign.Center
+                )
+            }
             if (dayJustWon) {
                 Spacer(Modifier.height(22.dp))
                 Column(
@@ -318,6 +358,25 @@ private fun Celebration(kind: String, what: String, onClose: () -> Unit) {
                         color = Color(0xFF2A1400),
                         textAlign = TextAlign.Center
                     )
+                    if (surprise != null) {
+                        Text(
+                            "🎁 Sorpresa: $surprise",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF2A1400),
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(top = 6.dp)
+                        )
+                    }
+                    if (piggyPerDay > 0) {
+                        Text(
+                            "+$piggyPerDay € a tu hucha",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFF2A1400),
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
                     if (prize != null) {
                         Text(
                             if (prize.left == 0) "«${prize.reward.text}» ya es tuyo."

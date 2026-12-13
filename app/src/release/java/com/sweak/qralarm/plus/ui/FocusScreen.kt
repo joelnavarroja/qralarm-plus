@@ -153,7 +153,19 @@ internal fun FocusScreen(scope: ModuleScope) {
     val (accent, onAccent) = plusAccent()
     val log = remember(scope.version) { FocusLog.load(prefs) }
     val todayKey = remember(scope.version) { DayPlans.dayKey(prefs) }
-    val todayGoals = remember(scope.version) { DayPlans.today(prefs).written.filter { !it.done } }
+    // What the focus can be for: today's goals, the "if there is time" extras and the week's goals.
+    val focusOptions = remember(scope.version) {
+        val plan = DayPlans.today(prefs)
+        val week = com.sweak.qralarm.plus.stats.WeeklyReview.current(prefs)
+        listOf(
+            "Lo importante de hoy" to plan.written.filter { !it.done }.map { it.id to it.text },
+            "Si te da tiempo" to plan.extrasWritten.filter { !it.done }.map { it.id to it.text },
+            "Objetivos de la semana" to (week?.goals?.mapIndexedNotNull { i, g -> if (g.done) null else "week:${week.week}:$i" to g.text } ?: emptyList())
+        ).filter { it.second.isNotEmpty() }
+    }
+    val canFinishLast = remember(scope.version) {
+        Pomodoro.isTaskOpen(prefs) && prefs.trustedNow() - prefs.focusLastEndAt < 3 * 3_600_000L
+    }
     val grownToday = remember(scope.version) { FocusLog.doneOn(log, todayKey).size }
 
     var task by remember { mutableStateOf("") }
@@ -238,6 +250,14 @@ internal fun FocusScreen(scope: ModuleScope) {
                                 textAlign = TextAlign.Center
                             )
                             Spacer(Modifier.height(16.dp))
+                            if (Pomodoro.isTaskOpen(prefs)) {
+                                Button(
+                                    onClick = { Pomodoro.markTaskDone(context); scope.refresh() },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF5BD08A), contentColor = Color(0xFF0E2A18)),
+                                    modifier = Modifier.fillMaxWidth().height(52.dp)
+                                ) { Text("¡He terminado «${prefs.focusTask}»!", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                                Spacer(Modifier.height(8.dp))
+                            }
                             Button(
                                 onClick = { Pomodoro.start(context, prefs.focusTask, prefs.focusGoalId); scope.refresh() },
                                 colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = onAccent),
@@ -248,6 +268,19 @@ internal fun FocusScreen(scope: ModuleScope) {
                             }
                         }
                         else -> {
+                            if (canFinishLast) {
+                                Column(
+                                    Modifier.fillMaxWidth().padding(bottom = 14.dp)
+                                        .background(Color(0xFF5BD08A).copy(alpha = 0.14f), RoundedCornerShape(16.dp))
+                                        .padding(14.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text("¿Terminaste «${prefs.focusTask}»?", style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
+                                    TextButton(onClick = { Pomodoro.markTaskDone(context); scope.refresh() }) {
+                                        Text("¡Sí, hecho!", color = Color(0xFF5BD08A), fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
                             FocusPlant(0f, Modifier.size(170.dp), variant = grownToday)
                             Text(
                                 if (grownToday == 0) "Planta tu primera semilla de hoy" else "Planta la semilla nº ${grownToday + 1}",
@@ -269,15 +302,15 @@ internal fun FocusScreen(scope: ModuleScope) {
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
-                            if (todayGoals.isNotEmpty()) {
+                            focusOptions.forEach { (header, options) ->
                                 Text(
-                                    "O uno de tus objetivos de hoy:",
+                                    header,
                                     style = MaterialTheme.typography.labelLarge,
                                     color = muted(),
                                     modifier = Modifier.fillMaxWidth().padding(top = 10.dp)
                                 )
-                                todayGoals.forEach { goal ->
-                                    val picked = goalId == goal.id
+                                options.forEach { (id, text) ->
+                                    val picked = goalId == id
                                     Row(
                                         Modifier
                                             .fillMaxWidth()
@@ -287,13 +320,13 @@ internal fun FocusScreen(scope: ModuleScope) {
                                                 RoundedCornerShape(12.dp)
                                             )
                                             .clickable {
-                                                if (picked) { goalId = ""; task = "" } else { goalId = goal.id; task = goal.text }
+                                                if (picked) { goalId = ""; task = "" } else { goalId = id; task = text }
                                             }
                                             .padding(horizontal = 14.dp, vertical = 12.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(if (picked) "✓" else "•", color = if (picked) accent else muted(), modifier = Modifier.width(20.dp))
-                                        Text(goal.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
                             }

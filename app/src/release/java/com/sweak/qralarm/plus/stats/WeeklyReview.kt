@@ -21,9 +21,14 @@ class Review(
     val heldBack: String,
     val change: String,
     val goals: List<WeekGoal>,
-    val at: Long
+    val at: Long,
+    /** How the week felt, 1..5 (0 = not given). */
+    val score: Int = 0,
+    /** What you give yourself if the week's goals are all done. */
+    val treat: String = ""
 ) {
-    fun withGoals(goals: List<WeekGoal>) = Review(week, wentWell, heldBack, change, goals, at)
+    fun withGoals(goals: List<WeekGoal>) = Review(week, wentWell, heldBack, change, goals, at, score, treat)
+    val allDone: Boolean get() = goals.isNotEmpty() && goals.all { it.done }
 }
 
 object WeeklyReview {
@@ -61,7 +66,9 @@ object WeeklyReview {
                     val g = goals.getJSONObject(j)
                     WeekGoal(g.getString("text"), g.optBoolean("done"))
                 },
-                at = o.optLong("at")
+                at = o.optLong("at"),
+                score = o.optInt("score"),
+                treat = o.optString("treat")
             )
         }.sortedBy { it.week }
     }.getOrDefault(emptyList())
@@ -72,6 +79,7 @@ object WeeklyReview {
                 put(
                     JSONObject()
                         .put("week", r.week).put("well", r.wentWell).put("held", r.heldBack).put("change", r.change).put("at", r.at)
+                        .put("score", r.score).put("treat", r.treat)
                         .put("goals", JSONArray().apply { r.goals.forEach { put(JSONObject().put("text", it.text).put("done", it.done)) } })
                 )
             }
