@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -191,7 +192,35 @@ private fun MissionScreen(onClose: () -> Unit) {
                 color = Color.White.copy(alpha = 0.8f),
                 textAlign = TextAlign.Center
             )
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(16.dp))
+
+            if (active) {
+                val mutesLeft = WakeMission.mutesLeft(prefs)
+                val quiet = quietLeft > 0
+                Button(
+                    onClick = { WakeMission.mute(context) },
+                    enabled = mutesLeft > 0 && !quiet,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color.White,
+                        contentColor = Color.Black,
+                        disabledContainerColor = Color.White.copy(alpha = 0.15f),
+                        disabledContentColor = Color.White
+                    ),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                ) {
+                    Icon(Icons.Rounded.VolumeOff, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        when {
+                            quiet -> "En silencio · ${(quietLeft + 999) / 1000} s"
+                            mutesLeft > 0 -> "Silenciar ${WakeMission.muteLabel(prefs.missionMuteSeconds)} · quedan $mutesLeft"
+                            else -> "Sin silencios hoy: termina los retos"
+                        },
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
+            }
 
             if (squatsNeeded > 0) {
                 Challenge(
@@ -291,29 +320,6 @@ private fun MissionScreen(onClose: () -> Unit) {
 
             if (active) {
                 Spacer(Modifier.height(16.dp))
-                val mutesLeft = WakeMission.mutesLeft(prefs)
-                if (quietLeft > 0) {
-                    Text(
-                        "En silencio: ${(quietLeft + 999) / 1000} s",
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(Modifier.height(8.dp))
-                }
-                OutlinedButton(
-                    onClick = { WakeMission.mute(context) },
-                    enabled = mutesLeft > 0,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Rounded.VolumeOff, contentDescription = null, tint = Color.White)
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        if (mutesLeft > 0) "Silenciar ${WakeMission.muteLabel(prefs.missionMuteSeconds)} (te quedan $mutesLeft)"
-                        else "Sin silencios: termina los retos",
-                        color = Color.White
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
                 Text(
                     "Si sales de aquí, vuelve. Las llamadas de emergencia siempre funcionan.",
                     color = Color.White.copy(alpha = 0.55f),

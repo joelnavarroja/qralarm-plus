@@ -63,7 +63,7 @@ object ScanHush {
     }
 
     private fun onScanOpened() {
-        if (used) return
+        if (used || RingBar.isMuted()) return
         val ctx = context ?: return
         used = true
         Upstream.muteRingingFor(ctx, seconds)

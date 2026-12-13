@@ -442,8 +442,15 @@ object Rewards {
 
     fun evening(context: Context) {
         val prefs = PlusPrefs(context)
-        val earned = mutableListOf<Reward>()
-        progress(prefs, earned)
+        // Every reward earned and not yet celebrated: also the ones marked during the day by
+        // [progress] (the home card, the good-morning screen…), which never got their moment.
+        val all = progress(prefs).map { it.reward }
+        val recent = DayPlans.dayKey(prefs, -3)
+        val earned = all.filter { r ->
+            r.earned && "${r.id}/${r.since}" !in prefs.rewardRevealed && (r.earnedOn ?: "") >= recent
+        }
+        if (earned.isNotEmpty()) prefs.rewardRevealed = prefs.rewardRevealed + earned.map { "${it.id}/${it.since}" }
+        var shown = false
         // Half-way there: a first look at the photo, once per reward (and per round of it).
         if (earned.isEmpty()) {
             progress(prefs).firstOrNull { p ->
@@ -451,8 +458,10 @@ object Rewards {
             }?.let { half ->
                 prefs.rewardHalfShown = prefs.rewardHalfShown + "${half.reward.id}/${half.reward.since}"
                 RewardRevealActivity.show(context, half.reward, half = half.won)
+                shown = true
             }
         }
+        if (earned.isNotEmpty()) shown = true
         if (earned.size == 1) {
             // One reward: its own moment, with the photo uncovering itself and a fanfare.
             RewardRevealActivity.show(context, earned.first())
@@ -475,6 +484,8 @@ object Rewards {
             AlarmLike.show(context, NOTIFICATION_ID + 1, builder, screen, RC_EARNED, canRepeat = false)
         }
 
+        // One alarm-like moment a night: a second one would replace the first at once.
+        if (shown) return
         val run = status(prefs)
         val near = progress(prefs).firstOrNull { !it.reward.earned && it.left == 1 && it.reward.goal == RewardGoal.DAYS }
         if (near != null && !run.todayWon && !run.keyDay) {

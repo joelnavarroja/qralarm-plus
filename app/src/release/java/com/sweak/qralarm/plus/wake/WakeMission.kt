@@ -55,7 +55,7 @@ object WakeMission {
 
     /** Calm challenges for the mind, done after (or between) the physical ones; quiet while you do them. */
     enum class Extra(val key: String, val title: String, val how: String, val guide: Guide?, val minutes: Int) {
-        GRATITUDE("gratitude", "Gratitud", "Escribe algo bueno de ayer o de hoy. Esta noche lo vuelves a ver.", Guide.GRATITUDE, 4),
+        GRATITUDE("gratitude", "Gratitud", "Escribe tres cosas buenas de ayer o de hoy, por pequeñas que sean.", Guide.GRATITUDE, 4),
         BREATH("breath", "Respirar 1 min", "Un minuto de respiración, con el ritmo en pantalla.", Guide.BREATH, 1),
         MEDITATION("meditation", "Meditar 3 min", "Una meditación corta, con música.", Guide.MEDITATION, 3),
         AFFIRMATIONS("affirmations", "Afirmaciones", "Las tuyas, en grande. Léelas en voz alta.", Guide.AFFIRMATIONS, 3),
@@ -76,7 +76,7 @@ object WakeMission {
             (!waterNeeded(prefs) || prefs.missionWaterDone) &&
             extrasNeeded(prefs).all { it.key in prefs.missionExtrasDone }
 
-    fun mutesLeft(prefs: PlusPrefs) = (prefs.missionMaxMutes - prefs.missionMutesUsed).coerceAtLeast(0)
+    fun mutesLeft(prefs: PlusPrefs) = Hush.left(prefs)
 
     /** «1 min», «30 s», «1 min 30 s». */
     fun muteLabel(seconds: Int) = when {
@@ -98,7 +98,6 @@ object WakeMission {
         prefs.missionLightDone = false
         prefs.missionWaterDone = false
         prefs.missionExtrasDone = emptySet()
-        prefs.missionMutesUsed = 0
         quietUntil = 0L
         volumeFloor = -1
         resume(context)
@@ -122,6 +121,7 @@ object WakeMission {
         }
         if (!running) {
             running = true
+            holdWake(context.applicationContext)
             handler.post(tick)
         }
         open(context)
@@ -141,8 +141,7 @@ object WakeMission {
     /** «Silenciar»: a few per morning, to walk to the light or the bathroom. */
     fun mute(context: Context): Boolean {
         val prefs = PlusPrefs(context)
-        if (mutesLeft(prefs) <= 0) return false
-        prefs.missionMutesUsed = prefs.missionMutesUsed + 1
+        if (!Hush.take(prefs)) return false
         quiet(prefs.missionMuteSeconds * 1000L)
         return true
     }
@@ -241,7 +240,8 @@ object WakeMission {
                 complete(ctx)
                 return stop()
             }
-            if (now < quietUntil) {
+            if (now < quietUntil || inCall(ctx)) {
+                // A call (an emergency one too) always wins: no sound and no coming back over it.
                 pauseSound()
             } else {
                 playSound(ctx, prefs)
@@ -261,6 +261,30 @@ object WakeMission {
         running = false
         handler.removeCallbacks(tick)
         stopSound()
+        runCatching { wakeLock?.takeIf { it.isHeld }?.release() }
+        wakeLock = null
+    }
+
+    /** Keeps the 1 s tick alive with the screen off (during a silence), for at most the 30 min. */
+    private var wakeLock: android.os.PowerManager.WakeLock? = null
+
+    private fun holdWake(ctx: Context) {
+        if (wakeLock?.isHeld == true) return
+        wakeLock = runCatching {
+            ctx.getSystemService(android.os.PowerManager::class.java)
+                .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "despertar:mission")
+                .apply { acquire(31 * 60_000L) }
+        }.getOrNull()
+    }
+
+    private fun inCall(ctx: Context): Boolean {
+        val audio = ctx.getSystemService(android.media.AudioManager::class.java)
+        val mode = audio?.mode ?: android.media.AudioManager.MODE_NORMAL
+        if (mode == android.media.AudioManager.MODE_IN_CALL || mode == android.media.AudioManager.MODE_IN_COMMUNICATION ||
+            mode == android.media.AudioManager.MODE_RINGTONE
+        ) return true
+        val front = GuardService.instance?.frontPackage() ?: return false
+        return GuardService.instance?.isCallApp(front) == true
     }
 
     private fun playSound(ctx: Context, prefs: PlusPrefs) {

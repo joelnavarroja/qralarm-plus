@@ -44,9 +44,15 @@ data class Goal(
 
 /** The goals of one day (yyyy-MM-dd). */
 @Serializable
-data class DayPlan(val day: String, val goals: List<Goal> = emptyList()) {
+data class DayPlan(
+    val day: String,
+    val goals: List<Goal> = emptyList(),
+    /** Smaller things «if there is time»: they do not count for winning the day. */
+    val extras: List<Goal> = emptyList()
+) {
     /** The goals actually written, in their order of importance. */
     val written: List<Goal> get() = goals.filter { it.text.isNotBlank() }
+    val extrasWritten: List<Goal> get() = extras.filter { it.text.isNotBlank() }
 }
 
 /**
@@ -56,6 +62,7 @@ data class DayPlan(val day: String, val goals: List<Goal> = emptyList()) {
 object DayPlans {
 
     const val MAX_GOALS = 3
+    const val MAX_EXTRAS = 12
 
     private const val ACTION_REMIND = "com.sweak.qralarm.plus.PLAN_REMIND"
     private const val ACTION_DONE = "com.sweak.qralarm.plus.PLAN_DONE"
@@ -106,7 +113,9 @@ object DayPlans {
         val cutoff = dayKey(prefs, -KEEP_DAYS)
         val others = loadAll(prefs).filter { it.day != plan.day && it.day >= cutoff }
         val goals = plan.goals.take(MAX_GOALS)
-        val all = if (goals.none { it.text.isNotBlank() }) others else others + plan.copy(goals = goals)
+        val extras = plan.extrasWritten.take(MAX_EXTRAS)
+        val all = if (goals.none { it.text.isNotBlank() } && extras.isEmpty()) others
+        else others + plan.copy(goals = goals, extras = extras)
         prefs.planJson = json.encodeToString(all.sortedBy { it.day })
         reschedule(context)
     }
@@ -114,7 +123,10 @@ object DayPlans {
     fun setDone(context: Context, day: String, goalId: String, done: Boolean) {
         val prefs = PlusPrefs(context)
         val plan = get(prefs, day)
-        save(context, plan.copy(goals = plan.goals.map { if (it.id == goalId) it.copy(done = done) else it }))
+        save(context, plan.copy(
+            goals = plan.goals.map { if (it.id == goalId) it.copy(done = done) else it },
+            extras = plan.extras.map { if (it.id == goalId) it.copy(done = done) else it }
+        ))
     }
 
     /** "10:30", or null without a time. */

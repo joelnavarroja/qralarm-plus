@@ -65,6 +65,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 class CodeScanActivity : ComponentActivity() {
 
+    private val prefs by lazy { com.sweak.qralarm.plus.PlusPrefs(this) }
     private val analysisExecutor = Executors.newSingleThreadExecutor()
     private val done = AtomicBoolean(false)
     private var surfaceRequest by mutableStateOf<SurfaceRequest?>(null)
@@ -128,6 +129,11 @@ class CodeScanActivity : ComponentActivity() {
             }
         }
 
+        if (expected != null && !BackupCode.isSet(prefs) && expected == BackupCode.ONLY) {
+            Toast.makeText(this, "No tienes código de reserva", Toast.LENGTH_LONG).show()
+            finish()
+            return
+        }
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
             startCamera()
         } else {
@@ -142,6 +148,7 @@ class CodeScanActivity : ComponentActivity() {
 
     private fun startCamera() {
         val expected = intent.getStringExtra(EXTRA_EXPECTED)
+        val allowBackup = intent.getBooleanExtra(EXTRA_ALLOW_BACKUP, false)
         val providerFuture = ProcessCameraProvider.getInstance(this)
         providerFuture.addListener({
             val provider = providerFuture.get()
@@ -152,18 +159,39 @@ class CodeScanActivity : ComponentActivity() {
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .build()
             var lastWrongToast = 0L
+            fun say(text: String, long: Boolean = false) {
+                val now = System.currentTimeMillis()
+                if (now - lastWrongToast < 3_000) return
+                lastWrongToast = now
+                runOnUiThread {
+                    Toast.makeText(this, text, if (long) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
+                }
+            }
             analysis.setAnalyzer(analysisExecutor, CodeAnalyzer { code ->
                 if (done.get()) return@CodeAnalyzer
-                if (expected == null || code == expected) {
-                    if (done.compareAndSet(false, true)) runOnUiThread { deliver(code) }
-                } else {
-                    val now = System.currentTimeMillis()
-                    if (now - lastWrongToast > 3_000) {
-                        lastWrongToast = now
-                        runOnUiThread {
-                            Toast.makeText(this, "Ese no es el código de este paso", Toast.LENGTH_SHORT).show()
+                val backup = BackupCode.matches(prefs, code)
+                when {
+                    expected == null && backup && !allowBackup -> say("Ese es tu código de reserva: escanea otro")
+                    expected == null || (code == expected && expected != BackupCode.ONLY) -> {
+                        if (done.compareAndSet(false, true)) runOnUiThread { deliver(code) }
+                    }
+                    backup && BackupCode.usable(prefs) -> {
+                        if (done.compareAndSet(false, true)) {
+                            BackupCode.record(prefs)
+                            val left = BackupCode.usesLeft(prefs)
+                            runOnUiThread {
+                                Toast.makeText(
+                                    this,
+                                    "Código de reserva usado · " +
+                                        if (left == 0) "no te quedan más este mes" else "te queda $left este mes",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                                deliver(expected ?: code)
+                            }
                         }
                     }
+                    backup -> say(BackupCode.spentMessage(prefs), long = true)
+                    else -> say("Ese no es el código de este paso")
                 }
             })
             try {
@@ -241,9 +269,9 @@ class CodeScanActivity : ComponentActivity() {
     }
 
     /** For `registerForActivityResult`: input = expected code (null = any) to title; output = the code. */
-    class Contract : ActivityResultContract<Pair<String?, String?>, String?>() {
+    class Contract(private val allowBackup: Boolean = false) : ActivityResultContract<Pair<String?, String?>, String?>() {
         override fun createIntent(context: Context, input: Pair<String?, String?>) =
-            intent(context, expected = input.first, title = input.second)
+            intent(context, expected = input.first, title = input.second).putExtra(EXTRA_ALLOW_BACKUP, allowBackup)
 
         override fun parseResult(resultCode: Int, intent: Intent?): String? =
             if (resultCode == Activity.RESULT_OK) intent?.getStringExtra(EXTRA_CODE) else null
@@ -253,6 +281,7 @@ class CodeScanActivity : ComponentActivity() {
         const val EXTRA_EXPECTED = "expected"
         const val EXTRA_TITLE = "title"
         const val EXTRA_CODE = "code"
+        const val EXTRA_ALLOW_BACKUP = "allow_backup"
 
         fun intent(context: Context, expected: String?, title: String?) =
             Intent(context, CodeScanActivity::class.java).apply {

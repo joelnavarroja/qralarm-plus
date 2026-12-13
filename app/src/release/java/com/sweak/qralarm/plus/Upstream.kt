@@ -41,6 +41,8 @@ interface UpstreamEntryPoint {
     fun addOrEditAlarm(): AddOrEditAlarm
     fun rescheduleAlarms(): RescheduleAlarms
     fun codesRepository(): com.sweak.qralarm.core.domain.alarm.CodesRepository
+    fun dismissAlarm(): com.sweak.qralarm.core.domain.alarm.DismissAlarm
+    fun stopAlarmRinging(): com.sweak.qralarm.core.domain.alarm.StopAlarmRinging
 }
 
 object Upstream {
@@ -125,6 +127,56 @@ object Upstream {
         } catch (_: Throwable) {
             /* no-op */
         }
+    }
+
+    // --- Spare code and silences while ringing -------------------------------------------------
+
+    /** How long one emergency mute of QRAlarm lasts; it can be sent again to make it longer. */
+    const val EMERGENCY_MUTE_SECONDS: Int = com.sweak.qralarm.alarm.EMERGENCY_TASK_ALARM_MUTE_DURATION_SECONDS
+
+    /** Silences the ringing alarm (sound and its vibration) for [EMERGENCY_MUTE_SECONDS], as many times as asked. */
+    fun emergencyMute(context: Context) {
+        context.sendBroadcast(
+            Intent(com.sweak.qralarm.alarm.ACTION_EMERGENCY_TASK_ALARM_MUTE).setPackage(context.packageName)
+        )
+    }
+
+    /** Dismisses the ringing alarm as if its code had been scanned (the spare code was). */
+    suspend fun dismissRinging(context: Context, alarmId: Long) {
+        val entry = entryPoint(context)
+        entry.dismissAlarm().invoke(alarmId, com.sweak.qralarm.core.domain.alarm.DismissAlarm.Reason.CodeScanned)
+        entry.stopAlarmRinging().invoke(alarmId)
+    }
+
+    @Volatile
+    private var alarmScreen: java.lang.ref.WeakReference<android.app.Activity>? = null
+    @Volatile
+    private var watching = false
+
+    /** Keeps track of QRAlarm's alarm screen, so it can be closed after [dismissRinging]. */
+    fun watchAlarmScreen(app: android.app.Application) {
+        if (watching) return
+        watching = true
+        app.registerActivityLifecycleCallbacks(object : android.app.Application.ActivityLifecycleCallbacks {
+            override fun onActivityCreated(activity: android.app.Activity, savedInstanceState: android.os.Bundle?) {
+                if (activity is AlarmActivity) alarmScreen = java.lang.ref.WeakReference(activity)
+            }
+            override fun onActivityStarted(activity: android.app.Activity) {
+                if (activity is AlarmActivity) alarmScreen = java.lang.ref.WeakReference(activity)
+            }
+            override fun onActivityResumed(activity: android.app.Activity) = Unit
+            override fun onActivityPaused(activity: android.app.Activity) = Unit
+            override fun onActivityStopped(activity: android.app.Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: android.app.Activity, outState: android.os.Bundle) = Unit
+            override fun onActivityDestroyed(activity: android.app.Activity) {
+                if (alarmScreen?.get() === activity) alarmScreen = null
+            }
+        })
+    }
+
+    fun closeAlarmScreen() {
+        alarmScreen?.get()?.let { if (!it.isFinishing) it.finish() }
+        alarmScreen = null
     }
 
     /** Codes saved in QRAlarm (the ones its alarms use or used): name (if any) and value. */

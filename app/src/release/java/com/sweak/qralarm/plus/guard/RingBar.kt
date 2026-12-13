@@ -1,0 +1,159 @@
+package com.sweak.qralarm.plus.guard
+
+import android.accessibilityservice.AccessibilityService
+import android.content.Intent
+import android.graphics.PixelFormat
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Handler
+import android.os.Looper
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.view.WindowManager
+import com.sweak.qralarm.plus.PlusPrefs
+import com.sweak.qralarm.plus.Upstream
+import com.sweak.qralarm.plus.scan.BackupAlarmActivity
+import com.sweak.qralarm.plus.scan.BackupCode
+import com.sweak.qralarm.plus.wake.Hush
+import com.sweak.qralarm.plus.wake.WakeMission
+
+/**
+ * A small bar over the ringing alarm: «Silenciar» (the morning's silences, to walk to the code
+ * without the whole house awake) and «Código de reserva» (if the real code is lost).
+ */
+object RingBar {
+
+    private val handler = Handler(Looper.getMainLooper())
+    private var view: LinearLayout? = null
+    private var muteButton: TextView? = null
+    private var backupButton: TextView? = null
+    private var service: AccessibilityService? = null
+    private var muteUntil = 0L
+
+    fun isMuted(now: Long = System.currentTimeMillis()) = now < muteUntil
+
+    fun show(service: AccessibilityService, prefs: PlusPrefs) {
+        if (view != null) return
+        if (prefs.missionMaxMutes <= 0 && !BackupCode.isSet(prefs)) return
+        this.service = service
+        val density = service.resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+        fun pill(color: Int) = TextView(service).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(0xFFFFFFFF.toInt())
+            gravity = Gravity.CENTER
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(22).toFloat()
+                setColor(color)
+            }
+        }
+        val bar = LinearLayout(service).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+        }
+        if (prefs.missionMaxMutes > 0) {
+            muteButton = pill(0xE6202020.toInt()).also { b ->
+                b.setOnClickListener { mute(service) }
+                bar.addView(b)
+            }
+        }
+        if (BackupCode.isSet(prefs)) {
+            backupButton = pill(0xE64A2A00.toInt()).also { b ->
+                b.text = "Código de reserva"
+                b.setOnClickListener {
+                    runCatching {
+                        service.startActivity(
+                            Intent(service, BackupAlarmActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }
+                }
+                bar.addView(b, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { leftMargin = dp(8) })
+            }
+        }
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = dp(100)
+        }
+        try {
+            service.getSystemService(WindowManager::class.java).addView(bar, params)
+            view = bar
+            handler.post(refresh)
+        } catch (_: Throwable) {
+            muteButton = null
+            backupButton = null
+        }
+    }
+
+    fun hide() {
+        handler.removeCallbacksAndMessages(null)
+        muteUntil = 0L
+        val bar = view ?: return
+        view = null
+        muteButton = null
+        backupButton = null
+        runCatching { service?.getSystemService(WindowManager::class.java)?.removeView(bar) }
+        service = null
+    }
+
+    private fun mute(service: AccessibilityService) {
+        if (isMuted()) return
+        val prefs = PlusPrefs(service)
+        if (!Hush.take(prefs)) {
+            refresh.run()
+            return
+        }
+        val seconds = prefs.missionMuteSeconds
+        muteUntil = System.currentTimeMillis() + seconds * 1000L
+        AlarmChaos.hush(seconds)
+        handler.removeCallbacks(pump)
+        handler.post(pump)
+        refresh.run()
+    }
+
+    /** QRAlarm's emergency mute lasts a few seconds: sent again until the silence is over. */
+    private val pump = object : Runnable {
+        override fun run() {
+            val ctx = service ?: return
+            val left = muteUntil - System.currentTimeMillis()
+            if (left <= 0) return
+            Upstream.emergencyMute(ctx)
+            val each = Upstream.EMERGENCY_MUTE_SECONDS * 1000L
+            if (left > each) handler.postDelayed(this, minOf(each - 1_000L, left - each).coerceAtLeast(500L))
+        }
+    }
+
+    private val refresh = object : Runnable {
+        override fun run() {
+            val ctx = service ?: return
+            val prefs = PlusPrefs(ctx)
+            val now = System.currentTimeMillis()
+            muteButton?.let { b ->
+                val left = Hush.left(prefs)
+                b.text = when {
+                    isMuted(now) -> "En silencio · ${(muteUntil - now + 999) / 1000} s"
+                    left > 0 -> "Silenciar ${WakeMission.muteLabel(prefs.missionMuteSeconds)} · quedan $left"
+                    else -> "Sin silencios hoy"
+                }
+                b.alpha = if (left > 0 || isMuted(now)) 1f else 0.6f
+            }
+            backupButton?.let { b ->
+                b.visibility = if (BackupCode.usable(prefs)) View.VISIBLE else View.GONE
+            }
+            handler.postDelayed(this, 1_000L)
+        }
+    }
+}

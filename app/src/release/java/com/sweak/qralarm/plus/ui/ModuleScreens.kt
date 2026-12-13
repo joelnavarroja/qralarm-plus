@@ -495,6 +495,7 @@ internal fun SetupScreen(scope: ModuleScope) {
 internal fun MissionScreen(scope: ModuleScope) {
     PlusScreenScaffold("Retos para apagarla", scope.back) {
         if (scope.alarmLocked) item { LockedBanner(alarm = true) }
+        item { HushAndBackup(scope) }
         item { MissionSettings(scope) }
         item { MissionExtras(scope) }
         item {
@@ -502,6 +503,89 @@ internal fun MissionScreen(scope: ModuleScope) {
                 "Escanear el código es solo la primera mitad: la alarma sigue sonando hasta que haces estos retos. " +
                     "Si sales de la pantalla, vuelve. A los 30 min se rinde, para que nunca suene para siempre."
             )
+        }
+    }
+}
+
+/**
+ * The way out of a bad morning without cheating: silences (a «Silenciar» button over the ringing
+ * alarm and on the challenges) and the spare code, for a lost code. Locked: only harder.
+ */
+@Composable
+private fun HushAndBackup(scope: ModuleScope) {
+    val prefs = scope.prefs
+    val editable = !scope.alarmLocked
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val coroutines = androidx.compose.runtime.rememberCoroutineScope()
+    val register = androidx.activity.compose.rememberLauncherForActivityResult(
+        com.sweak.qralarm.plus.scan.CodeScanActivity.Contract(allowBackup = true)
+    ) { code ->
+        if (code == null) return@rememberLauncherForActivityResult
+        coroutines.launch {
+            val known = runCatching { com.sweak.qralarm.plus.Upstream.savedCodes(context).map { it.second } }.getOrDefault(emptyList()) +
+                listOfNotNull(prefs.missionWaterCode, prefs.unlockCode.takeIf { it.isNotBlank() })
+            if (code in known) {
+                android.widget.Toast.makeText(
+                    context,
+                    "Ese código ya lo usas para otra cosa: el de reserva tiene que ser otro distinto",
+                    android.widget.Toast.LENGTH_LONG
+                ).show()
+            } else {
+                prefs.backupCode = code
+                android.widget.Toast.makeText(context, "Código de reserva guardado. Guárdalo lejos del móvil.", android.widget.Toast.LENGTH_LONG).show()
+                scope.refresh()
+            }
+        }
+    }
+    SettingsGroup("Silencios y código de reserva") {
+        val mutes = prefs.missionMaxMutes
+        StepperSetting(
+            "Silencios por mañana",
+            if (mutes == 0) "Ninguno" else "$mutes",
+            true,
+            "Botón «Silenciar» encima de la alarma mientras suena (para ir a por el código) y en los retos. Se comparten.",
+            canDecrease = mutes > 0,
+            canIncrease = editable && mutes < 10,
+            onDecrease = { prefs.missionMaxMutes = mutes - 1; scope.refresh() },
+            onIncrease = { prefs.missionMaxMutes = mutes + 1; scope.refresh() }
+        )
+        if (mutes > 0) {
+            RowDivider()
+            val muteS = prefs.missionMuteSeconds
+            StepperSetting(
+                "Cada silencio dura",
+                com.sweak.qralarm.plus.wake.WakeMission.muteLabel(muteS),
+                true,
+                null,
+                // Shorter is always allowed; longer, only away from the alarm.
+                canDecrease = muteS > 15,
+                canIncrease = editable && muteS < 300,
+                onDecrease = { prefs.missionMuteSeconds = if (muteS <= 60) muteS - 15 else muteS - 30; scope.refresh() },
+                onIncrease = { prefs.missionMuteSeconds = if (muteS < 60) muteS + 15 else muteS + 30; scope.refresh() }
+            )
+        }
+        RowDivider()
+        val backup = com.sweak.qralarm.plus.scan.BackupCode
+        val set = backup.isSet(prefs)
+        val again = backup.availableAgain(prefs)
+        ActionSetting(
+            "Código de reserva",
+            when {
+                !set -> "Un segundo QR, guardado lejos (un cajón, la cartera). Si pierdes un código, este vale en su lugar: en la alarma, el lavabo, los bloqueos y las rutinas."
+                again != null -> "Gastado: lo has usado ${backup.MAX_USES} veces este mes. Vuelve a valer ${backup.dateLabel(again)}."
+                else -> "Registrado. Es para emergencias: si lo usas ${backup.MAX_USES} veces en ${backup.WINDOW_DAYS} días, deja de valer hasta que pase ese tiempo. Te quedan ${backup.usesLeft(prefs)}."
+            },
+            "Registrar",
+            ok = set && again == null,
+            enabled = editable,
+            doneAction = "Cambiar"
+        ) { register.launch(null to "Escanea tu código de reserva (que no sea uno que ya uses)") }
+        if (set && editable) {
+            androidx.compose.material3.TextButton(
+                colors = dialogButtonColors(),
+                onClick = { prefs.backupCode = null; scope.refresh() },
+                modifier = Modifier.padding(start = 8.dp, bottom = 4.dp)
+            ) { Text("Quitar el código de reserva") }
         }
     }
 }
@@ -564,31 +648,6 @@ private fun MissionSettings(scope: ModuleScope) {
                 onIncrease = { prefs.missionSquats = n + 5; scope.refresh() }
             )
             RowDivider()
-            val muteS = prefs.missionMuteSeconds
-            StepperSetting(
-                "Cada silencio dura",
-                com.sweak.qralarm.plus.wake.WakeMission.muteLabel(muteS),
-                true,
-                "Con el botón «Silenciar» de los retos, para ir a la luz o al lavabo.",
-                // Shorter is always allowed; longer, only away from the alarm.
-                canDecrease = muteS > 15,
-                canIncrease = editable && muteS < 300,
-                onDecrease = { prefs.missionMuteSeconds = if (muteS <= 60) muteS - 15 else muteS - 30; scope.refresh() },
-                onIncrease = { prefs.missionMuteSeconds = if (muteS < 60) muteS + 15 else muteS + 30; scope.refresh() }
-            )
-            RowDivider()
-            val mutes = prefs.missionMaxMutes
-            StepperSetting(
-                "Silencios por mañana",
-                if (mutes == 0) "Ninguno" else "$mutes",
-                true,
-                null,
-                canDecrease = mutes > 0,
-                canIncrease = editable && mutes < 10,
-                onDecrease = { prefs.missionMaxMutes = mutes - 1; scope.refresh() },
-                onIncrease = { prefs.missionMaxMutes = mutes + 1; scope.refresh() }
-            )
-            RowDivider()
             SwitchSetting(
                 "Encender la luz",
                 prefs.missionLight,
@@ -621,7 +680,8 @@ private fun MissionSettings(scope: ModuleScope) {
                 "Suenan y se ven como por la mañana.",
                 "Probar",
                 ok = null,
-                enabled = com.sweak.qralarm.plus.wake.WakeMission.isEnabled(prefs)
+                enabled = com.sweak.qralarm.plus.wake.WakeMission.isEnabled(prefs) &&
+                    !com.sweak.qralarm.plus.wake.WakeMission.isActive(prefs)
             ) { com.sweak.qralarm.plus.wake.WakeMission.start(context, null, test = true) }
         }
     }

@@ -488,7 +488,7 @@ object RoutineEngine {
     /** Stops a night routine alert that is still ringing or waiting to ring again. */
     private fun dismissAlert(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
-        if (manager.activeNotifications.none { it.id == ALERT_ID }) return
+        // Silenced even without the notification (no permission, or tapped and auto-cancelled):
         manager.cancel(ALERT_ID)
         AlarmLike.silence(context)
     }

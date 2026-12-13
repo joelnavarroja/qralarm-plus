@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Schedule
@@ -99,17 +101,28 @@ internal fun GoalsEditor(day: String, showDone: Boolean, onFocus: ((Goal) -> Uni
     fun update(index: Int, goal: Goal) {
         goals = goals.toMutableList().also { it[index] = goal }
         dirty = true
-        onChange(DayPlan(day, goals))
+        onChange(DayPlans.get(prefs, day).copy(goals = goals))
     }
 
     LaunchedEffect(goals) {
         if (!dirty) return@LaunchedEffect
         delay(400)
-        DayPlans.save(context, DayPlan(day, goals))
+        DayPlans.save(context, DayPlans.get(prefs, day).copy(goals = goals))
         dirty = false
     }
     DisposableEffect(day) {
-        onDispose { if (latestDirty) DayPlans.save(context, DayPlan(day, latestGoals)) }
+        onDispose { if (latestDirty) DayPlans.save(context, DayPlans.get(prefs, day).copy(goals = latestGoals)) }
+    }
+    // Ticked from a notification or the goal alert while away: show it, so typing does not undo it.
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(day, lifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME && !latestDirty) {
+                goals = padded(DayPlans.get(prefs, day).goals)
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
     }
 
     Column(Modifier.padding(vertical = 8.dp)) {
@@ -203,6 +216,86 @@ internal fun GoalsEditor(day: String, showDone: Boolean, onFocus: ((Goal) -> Uni
             onDismiss = { picking = -1 },
             onSave = { minute -> update(picking, goal.copy(minute = minute)); picking = -1 }
         )
+    }
+}
+
+/**
+ * The smaller things of [day]: as many as you like (up to [DayPlans.MAX_EXTRAS]), with a tick.
+ * They do not count for winning the day: the three above are what matters.
+ */
+@Composable
+internal fun ExtrasEditor(day: String, showDone: Boolean) {
+    val context = LocalContext.current
+    val prefs = remember { PlusPrefs(context) }
+    var extras by remember(day) { mutableStateOf(DayPlans.get(prefs, day).extrasWritten) }
+    var draft by remember(day) { mutableStateOf("") }
+
+    fun store(list: List<Goal>) {
+        extras = list
+        DayPlans.save(context, DayPlans.get(prefs, day).copy(extras = list))
+    }
+
+    fun add() {
+        val text = draft.trim()
+        if (text.isEmpty() || extras.size >= DayPlans.MAX_EXTRAS) return
+        store(extras + Goal(text = text.take(90)))
+        draft = ""
+    }
+
+    Column(Modifier.padding(vertical = 8.dp)) {
+        extras.forEach { goal ->
+            Row(
+                Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (showDone) {
+                    Checkbox(
+                        checked = goal.done,
+                        onCheckedChange = { done -> store(extras.map { if (it.id == goal.id) it.copy(done = done) else it }) }
+                    )
+                } else {
+                    Text("·", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 18.dp))
+                }
+                Text(
+                    goal.text,
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        textDecoration = if (goal.done) TextDecoration.LineThrough else null
+                    ),
+                    color = if (goal.done) muted() else LocalContentColor.current,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(onClick = { store(extras.filter { it.id != goal.id }) }) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Quitar", tint = muted(), modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+        if (extras.size < DayPlans.MAX_EXTRAS) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { draft = it.replace('\n', ' ').take(90) },
+                    placeholder = { Text(if (extras.isEmpty()) "Llamar a…, comprar…, contestar a…" else "Otra más") },
+                    singleLine = true,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { add() }),
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(onClick = { add() }, enabled = draft.isNotBlank()) {
+                    Icon(Icons.Rounded.Add, contentDescription = "Añadir")
+                }
+            }
+        }
+        if (showDone && extras.isNotEmpty()) {
+            Text(
+                "${extras.count { it.done }} de ${extras.size} hechas · no cuentan para ganar el día",
+                style = MaterialTheme.typography.bodySmall,
+                color = muted(),
+                modifier = Modifier.padding(start = 16.dp, top = 6.dp)
+            )
+        }
     }
 }
 
@@ -316,6 +409,12 @@ internal fun PlanScreen(scope: ModuleScope) {
             }
         }
 
+        item(key = "extras-$day-$editorKey") {
+            SettingsGroup("Y si te da tiempo") {
+                ExtrasEditor(day = day, showDone = !tomorrow)
+            }
+        }
+
         if (!tomorrow && current.written.isEmpty() && leftover.isNotEmpty()) {
             item {
                 SettingsGroup {
@@ -329,7 +428,7 @@ internal fun PlanScreen(scope: ModuleScope) {
                         }
                         Spacer(Modifier.width(12.dp))
                         FilledTonalButton(onClick = {
-                            DayPlans.save(context, DayPlan(day, leftover.map { it.copy(id = it.id, done = false) }))
+                            DayPlans.save(context, DayPlans.get(prefs, day).copy(goals = leftover.map { it.copy(done = false) }))
                             editorKey++
                         }) { Text("Traer a hoy") }
                     }

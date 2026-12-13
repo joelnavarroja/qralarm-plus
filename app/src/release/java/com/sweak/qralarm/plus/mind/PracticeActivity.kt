@@ -141,7 +141,8 @@ class PracticeActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        Soundscape.stopAmbient()
+        // Gratitude plays nothing: it must not stop a pomodoro's background sound.
+        if (keyState?.first != Guide.GRATITUDE) Soundscape.stopAmbient()
         super.onDestroy()
     }
 
@@ -199,7 +200,7 @@ private fun Practice(guide: Guide, minutes: Int, onDone: (Guide) -> Unit, onClos
     }
     DisposableEffect(ambient, withSound, song) {
         if (withSound) Soundscape.startAmbient(context, Soundscape.Ambient.entries[ambient], song)
-        onDispose { Soundscape.stopAmbient() }
+        onDispose { if (withSound) Soundscape.stopAmbient() }
     }
 
     // A slow drift of night colours behind everything.
@@ -556,12 +557,13 @@ private fun GratitudePage(onDone: (Guide) -> Unit, onClose: () -> Unit) {
     // A day from at least a week ago, to read again: what you were thankful for then.
     val memory = remember { Gratitude.memory(prefs) }
     var done by remember { mutableStateOf(false) }
+    val morning = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) in 4..14 }
     if (done) {
         val streak = remember { Gratitude.streak(prefs) }
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Orb(0.5f, null, "Guardado", "")
             Text(
-                "Mañana, al despertar, lo vuelves a leer.",
+                if (morning) "Llévatelo contigo hoy." else "Mañana, al despertar, lo vuelves a leer.",
                 style = MaterialTheme.typography.titleLarge,
                 color = Ink,
                 textAlign = TextAlign.Center
@@ -581,7 +583,8 @@ private fun GratitudePage(onDone: (Guide) -> Unit, onClose: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text(
-            "Antes de cerrar el día, quédate con lo bueno. Por pequeño que sea: muchas veces ha pasado por ti.",
+            if (morning) "Empieza el día con lo bueno. Por pequeño que sea: muchas veces ha pasado por ti."
+            else "Antes de cerrar el día, quédate con lo bueno. Por pequeño que sea: muchas veces ha pasado por ti.",
             style = MaterialTheme.typography.titleMedium,
             color = Ink
         )

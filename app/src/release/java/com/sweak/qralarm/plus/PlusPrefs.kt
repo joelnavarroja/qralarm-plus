@@ -35,6 +35,10 @@ class PlusPrefs(context: Context) {
         get() = sp.getBoolean("alarm_volume_waves", true)
         set(v) = sp.edit { putBoolean("alarm_volume_waves", v) }
     /** Rewards whose half-way moment was shown: "id/since". */
+    /** Rewards («id/since») whose «conseguido» moment was shown. */
+    var rewardRevealed: Set<String>
+        get() = sp.getStringSet("reward_revealed", null) ?: emptySet()
+        set(v) = sp.edit { putStringSet("reward_revealed", v) }
     var rewardHalfShown: Set<String>
         get() = sp.getStringSet("reward_half", null) ?: emptySet()
         set(v) = sp.edit { putStringSet("reward_half", v) }
@@ -140,6 +144,21 @@ class PlusPrefs(context: Context) {
     var missionMutesUsed: Int
         get() = sp.getInt("mission_mutes", 0)
         set(v) = sp.edit { putInt("mission_mutes", v) }
+    /** Silences taken on [hushDay] (epoch day): shared by the ringing alarm and the challenges. */
+    var hushDay: Long
+        get() = sp.getLong("hush_day", -1L)
+        set(v) = sp.edit { putLong("hush_day", v) }
+    var hushUsed: Int
+        get() = sp.getInt("hush_used", 0)
+        set(v) = sp.edit { putInt("hush_used", v) }
+    /** The spare code, kept somewhere else: it stands in for any lost code, a few times a month. */
+    var backupCode: String?
+        get() = sp.getString("backup_code", null)
+        set(v) = sp.edit { putString("backup_code", v) }
+    /** When the spare code was used (millis). */
+    var backupUses: Set<String>
+        get() = sp.getStringSet("backup_uses", emptySet()) ?: emptySet()
+        set(v) = sp.edit { putStringSet("backup_uses", v) }
     /** QRAlarm's own per-alarm mute was switched off once, so only [scanMuteSeconds] applies. */
     var scanMuteMigrated: Boolean
         get() = sp.getBoolean("scan_mute_migrated", false)
@@ -630,6 +649,8 @@ class PlusPrefs(context: Context) {
     fun isAlarmLocked(now: Long = System.currentTimeMillis()): Boolean {
         if (!protectApp) return false
         if (ringingSince > 0 && now - ringingSince < 3 * 3_600_000L) return true
+        // The challenges after the code are still the alarm: nothing gets easier until they are done.
+        if (missionSince > 0 && !missionTest && now - missionSince < 31 * 60_000L) return true
         if (isWakeCheckPending(now)) return true
         if (isRoutineLockActive(now)) return true
         val next = nextAlarmMillis

@@ -199,6 +199,7 @@ class GuardService : AccessibilityService() {
         super.onServiceConnected()
         instance = this
         prefs = PlusPrefs(this)
+        Upstream.watchAlarmScreen(application)
         audioManager = getSystemService(AudioManager::class.java)
         // A ringing state saved before the service (or the phone) stopped is stale:
         if (!Upstream.isAlarmRinging(this)) prefs.ringingSince = 0L
@@ -237,6 +238,9 @@ class GuardService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        RingBar.hide()
+        ScanHush.stop()
+        AlarmChaos.stop()
         AlarmGlow.stop()
         AlarmFlash.stop()
         cover?.let { view -> runCatching { getSystemService(WindowManager::class.java).removeView(view) } }
@@ -370,9 +374,11 @@ class GuardService : AccessibilityService() {
         AlarmGlow.start(this, prefs)
         ScanHush.start(this, prefs)
         AlarmChaos.start(this, prefs)
+        RingBar.show(this, prefs)
     }
 
     private fun onRingingStopped() {
+        RingBar.hide()
         ScanHush.stop()
         AlarmChaos.stop()
         AlarmFlash.stop()
@@ -484,6 +490,9 @@ class GuardService : AccessibilityService() {
     }
 
     /** The phone app stays reachable so an emergency call is always possible. */
+    /** The phone or a call screen: never covered or brought back over. */
+    fun isCallApp(pkg: String): Boolean = pkg !in SYSTEM_UI_PACKAGES && isAllowedWhileRinging(pkg)
+
     private fun isAllowedWhileRinging(pkg: String): Boolean {
         if (pkg in SYSTEM_UI_PACKAGES) return true // handled by the window events
         if (pkg.contains("dialer") || pkg.contains("telecom") || pkg.contains("emergency")) return true

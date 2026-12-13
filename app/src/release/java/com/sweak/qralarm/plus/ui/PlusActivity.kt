@@ -255,7 +255,6 @@ private fun HomeScreen(scope: ModuleScope) {
             }
         }
 
-        item(key = "prize") { PrizeHero(scope) }
         item(key = "wins") { WinsCard(scope) }
 
         item(key = "now") { NowCard(scope) }
