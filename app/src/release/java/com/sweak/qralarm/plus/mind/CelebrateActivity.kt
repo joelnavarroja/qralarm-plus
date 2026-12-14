@@ -115,6 +115,8 @@ class CelebrateActivity : ComponentActivity() {
 
     private fun buzz() = runCatching {
         getSystemService(Vibrator::class.java)?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 40, 60, 40, 60, 120), -1))
+        // Heard too, not only seen: a bowl for every win (the day won adds its fanfare).
+        Soundscape.bowl(0.7f)
     }
 
     companion object {
@@ -444,11 +446,34 @@ private fun Celebration(kind: String, what: String, onClose: () -> Unit) {
                     colors = ButtonDefaults.buttonColors(containerColor = tint, contentColor = OnTint),
                     modifier = Modifier.fillMaxWidth().height(58.dp)
                 ) { Text("Seguir", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) }
-                Spacer(Modifier.height(8.dp))
-                TextButton(onClick = { keeping = true }, colors = ButtonDefaults.textButtonColors(contentColor = Color.White.copy(alpha = 0.8f))) {
-                    Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Guardar este momento", style = MaterialTheme.typography.titleSmall)
+                Spacer(Modifier.height(12.dp))
+                // Keep it: a photo of now, or a line of how it feels. One tap, in plain sight.
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = {
+                            keeping = true
+                            val granted = androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                                android.content.pm.PackageManager.PERMISSION_GRANTED
+                            if (granted) launchCamera() else askCamera.launch(Manifest.permission.CAMERA)
+                        },
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.weight(1f).height(52.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
+                    ) { Text("📸  Foto del momento", fontWeight = FontWeight.SemiBold) }
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = { keeping = true },
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.weight(1f).height(52.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
+                    ) { Text("✍️  Cómo me siento", fontWeight = FontWeight.SemiBold) }
+                }
+                if (kind != CelebrateActivity.KIND_WEEK_PLANNED) {
+                    Spacer(Modifier.height(18.dp))
+                    Text("¿Qué te ayudó?", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = tint)
+                    Spacer(Modifier.height(6.dp))
+                    com.sweak.qralarm.plus.ui.ReasonPicker(
+                        prefs, DayPlans.dayKey(prefs, 0), "won:$kind:${what.take(40)}", what.ifBlank { headline(kind) }, missed = false
+                    )
                 }
             } else {
                 Spacer(Modifier.height(24.dp))

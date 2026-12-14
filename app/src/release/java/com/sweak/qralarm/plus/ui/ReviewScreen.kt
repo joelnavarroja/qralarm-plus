@@ -179,6 +179,8 @@ private fun ReviewHub(scope: ModuleScope, title: String, start: () -> Unit) {
 
         item { WeekGoalsCard(scope) }
 
+        item { WeekLessons(prefs, WeeklyReview.thisWeek(), scope.version) }
+
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -432,7 +434,9 @@ private fun ReviewWizard(scope: ModuleScope, close: () -> Unit) {
                         if (week.pomodoros > 0) "Hice ${week.pomodoros} ${if (week.pomodoros == 1) "pomodoro" else "pomodoros"}" else null,
                         if (week.goalsDone > 0) "Cumplí ${week.goalsDone} ${if (week.goalsDone == 1) "objetivo" else "objetivos"} del día" else null,
                         if (week.pausesClosed > 0) "Evité ${week.pausesClosed} ${if (week.pausesClosed == 1) "distracción" else "distracciones"}" else null
-                    )
+                    ) + com.sweak.qralarm.plus.stats.Reasons.top(
+                        com.sweak.qralarm.plus.stats.Reasons.week(prefs, WeeklyReview.thisWeek()).filter { !it.missed }
+                    ).take(3).map { (r, n) -> "Me ayudó: ${r.lowercase()} (×$n)" }
                 )
             }
             2 -> item {
@@ -440,7 +444,10 @@ private fun ReviewWizard(scope: ModuleScope, close: () -> Unit) {
                     "¿Qué te ha frenado?",
                     "Sin culpa: un obstáculo visto es medio resuelto. ¿Qué pasó, cuándo y por qué?",
                     held,
-                    chips = OBSTACLES + week.pending.take(2).map { "Se quedó pendiente «$it»" }
+                    // What you said on the days comes first: your real reasons, most frequent first.
+                    chips = com.sweak.qralarm.plus.stats.Reasons.top(
+                        com.sweak.qralarm.plus.stats.Reasons.week(prefs, WeeklyReview.thisWeek()).filter { it.missed }
+                    ).take(4).map { (r, n) -> "$r (×$n)" } + OBSTACLES + week.pending.take(2).map { "Se quedó pendiente «$it»" }
                 )
             }
             3 -> item {

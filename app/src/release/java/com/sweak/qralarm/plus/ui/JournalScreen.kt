@@ -95,6 +95,7 @@ internal fun JournalScreen(scope: ModuleScope) {
                 }
             }
         }
+        item { DayLessons(prefs, day) }
         item {
             SettingsGroup("Cómo vas") {
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {

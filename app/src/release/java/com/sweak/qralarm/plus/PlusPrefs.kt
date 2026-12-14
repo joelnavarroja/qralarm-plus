@@ -138,6 +138,10 @@ class PlusPrefs(context: Context) {
     var missionExtras: Set<String>
         get() = sp.getStringSet("mission_extras", null) ?: setOf("gratitude", "breath", "glass")
         set(v) = sp.edit { putStringSet("mission_extras", v) }
+    /** Reasons: why things were not done (and what helped), as JSON. */
+    var reasonsJson: String?
+        get() = sp.getString("reasons_json", null)
+        set(v) = sp.edit { putString("reasons_json", v) }
     /** Every piece of «Haz tuya la app» was done once: celebrated, the card is gone. */
     var madeItYours: Boolean
         get() = sp.getBoolean("made_it_yours", false)
