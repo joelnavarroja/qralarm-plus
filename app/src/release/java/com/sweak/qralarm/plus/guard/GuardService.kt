@@ -112,6 +112,8 @@ class GuardService : AccessibilityService() {
     private fun nextTickDelay(): Long {
         if (!::prefs.isInitialized || !prefs.blockEnabled) return 15_000L
         val now = System.currentTimeMillis()
+        // In a block: look every 2 s (an app brought back from recents may send no window event).
+        if (prefs.isInBlockWindow()) return 2_000L
         val start = prefs.blockSchedules.mapNotNull { BlockSchedules.startWithin(it, prefs, now, 15_000L) }.minOrNull()
             ?: return 15_000L
         return (start - prefs.clockOffset - now + 150L).coerceIn(200L, 15_000L)
@@ -555,6 +557,7 @@ class GuardService : AccessibilityService() {
                 if (ringing && guardsActive(now)) handleWindowWhileRinging(pkg, cls, now)
                 if (cover != null) onWindowWhileCovered(pkg, cls)
                 if (!ringing && !cls.contains("Toast")) AppBlocker.enforce(this, prefs, pkg)
+                if (!ringing && !cls.contains("Toast") && prefs.isInBlockWindow()) enforceBlockOnForeground()
                 if (!ringing && !cls.contains("Toast")) com.sweak.qralarm.plus.focus.AppLimit.check(this, prefs, pkg)
                 if (!ringing && !cls.contains("Toast")) com.sweak.qralarm.plus.focus.PauseGate.check(this, prefs, pkg)
                 if (!cls.contains("Toast")) com.sweak.qralarm.plus.focus.AppUsage.onWindow(this, pkg)
@@ -710,6 +713,17 @@ class GuardService : AccessibilityService() {
         val front = rootInActiveWindow?.packageName?.toString()
         front?.let { AppBlocker.enforce(this, prefs, it) }
         if (!prefs.isInBlockWindow()) return
+        // Swipe up and hold (recents): the blocked app stays live behind the overview and keeps
+        // playing. Seen just before the launcher came up → its sound stops and the phone goes home.
+        val blockedFront = front != null && front != packageName && AppBlocker.isBlocked(this, prefs, front)
+        if (blockedFront) {
+            lastBlockedFront = front
+            lastBlockedFrontAt = System.currentTimeMillis()
+        } else if (front != null && front == homePackage() && System.currentTimeMillis() - lastBlockedFrontAt < 20_000L) {
+            lastBlockedFrontAt = 0L
+            pauseMedia()
+            performGlobalAction(GLOBAL_ACTION_HOME)
+        }
         // A blocked app may be on screen without being in front: split screen, pop-up or picture-in-picture.
         val visible = try {
             windows
@@ -729,6 +743,17 @@ class GuardService : AccessibilityService() {
             break
         }
     }
+
+    private var lastBlockedFront: String? = null
+    private var lastBlockedFrontAt = 0L
+    private var home: String? = null
+
+    /** The launcher (home screen and recents on most phones). */
+    private fun homePackage(): String? = home ?: runCatching {
+        packageManager.resolveActivity(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), android.content.pm.PackageManager.MATCH_DEFAULT_ONLY
+        )?.activityInfo?.packageName
+    }.getOrNull()?.also { home = it }
 
     private fun pauseMedia() {
         val audio = getSystemService(AudioManager::class.java) ?: return

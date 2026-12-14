@@ -9,6 +9,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.Psychology
@@ -202,6 +203,7 @@ internal val plusModules: List<PlusModule> = listOf(
             when {
                 j.canRecover(prefs) -> "Anoche se escapó: escríbela antes de las 12"
                 j.isDone(prefs, DayPlans.dayKey(prefs, 0)) -> "Escrita hoy · ${j.doneOfLast(prefs)} de 30 días"
+                prefs.nightRoutineEnabled -> "Cuenta con tu rutina de noche · y lo que no salió"
                 else -> "3 líneas, a las ${com.sweak.qralarm.plus.focus.AppBlocker.minuteLabel(prefs.planReviewMinute)}"
             }
         },
@@ -332,6 +334,15 @@ internal val plusModules: List<PlusModule> = listOf(
             }
         },
         screen = { TabbedScreen("Control de apps", APPS_TABS, 0) { t -> appsPage(it, t) } }
+    ),
+    PlusModule(
+        key = "bug",
+        group = ModuleGroup.APP,
+        title = "Reportar un fallo",
+        icon = Icons.Rounded.BugReport,
+        isActive = { _, _ -> true },
+        summary = { _, _ -> "Cuéntalo y se arregla: con versión y registro" },
+        screen = { BugReportScreen(it) }
     ),
     PlusModule(
         key = "settings",

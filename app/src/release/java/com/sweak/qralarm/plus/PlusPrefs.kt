@@ -353,6 +353,10 @@ class PlusPrefs(context: Context) {
         get() = sp.getStringSet("focus_pkgs", null) ?: blockSchedules.flatMap { it.packages }.toSet()
         set(v) = sp.edit { putStringSet("focus_pkgs", v) }
     /** Flowers grown in all time (the log keeps only 60 days); -1 until the first one. */
+    /** The focus ending now was finished by hand («Ya está, cuéntala»). */
+    var focusManualNext: Boolean
+        get() = sp.getBoolean("focus_manual_next", false)
+        set(v) = sp.edit { putBoolean("focus_manual_next", v) }
     var focusPlants: Int
         get() = sp.getInt("focus_plants", -1)
         set(v) = sp.edit { putInt("focus_plants", v) }

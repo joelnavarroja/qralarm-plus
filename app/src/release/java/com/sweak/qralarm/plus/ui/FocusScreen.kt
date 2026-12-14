@@ -351,6 +351,7 @@ internal fun FocusScreen(scope: ModuleScope) {
                                 Spacer(Modifier.width(8.dp))
                                 Text("Plantar · ${prefs.focusMinutes} min", style = MaterialTheme.typography.titleMedium)
                             }
+                            ManualFocus(task) { scope.refresh() }
                         }
                     }
                 }
@@ -358,6 +359,7 @@ internal fun FocusScreen(scope: ModuleScope) {
         }
 
         item { FocusGarden(prefs, log, todayKey) }
+
 
         item {
             SettingsGroup {
@@ -656,5 +658,48 @@ private fun FocusSoundPicker(scope: ModuleScope, live: Boolean = false) {
                 )
             }
         }
+    }
+}
+
+
+/**
+ * Focused without the timer (or forgot to start it): count it anyway, with a warning, so honest
+ * work is never lost. The flower is marked as counted by hand.
+ */
+@Composable
+private fun ManualFocus(task: String, onDone: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val prefs = remember { PlusPrefs(context) }
+    var open by remember { mutableStateOf(false) }
+    TextButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) { Text("Ya me he concentrado sin temporizador") }
+    if (open) {
+        var minutes by remember { mutableStateOf(prefs.focusMinutes) }
+        var what by remember { mutableStateOf(task) }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { open = false },
+            title = { Text("Contar un rato de foco") },
+            text = {
+                Column {
+                    Text(
+                        "Solo si de verdad has estado concentrado, sin móvil, en una sola cosa. Cuenta como flor y queda marcada como «a mano».",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    StepperSetting(
+                        "Cuánto rato", "$minutes min",
+                        canDecrease = minutes > 5, canIncrease = minutes < 180,
+                        onDecrease = { minutes = (minutes - 5).coerceAtLeast(5) },
+                        onIncrease = { minutes = (minutes + 5).coerceAtMost(180) }
+                    )
+                    androidx.compose.material3.OutlinedTextField(
+                        value = what, onValueChange = { what = it.take(60) },
+                        label = { Text("En qué") }, singleLine = true, modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { Pomodoro.logManual(context, minutes, what); open = false; onDone() }) { Text("Contarlo") }
+            },
+            dismissButton = { TextButton(onClick = { open = false }) { Text("Cancelar") } }
+        )
     }
 }

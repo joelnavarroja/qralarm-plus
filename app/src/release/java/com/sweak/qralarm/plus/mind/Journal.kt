@@ -14,7 +14,9 @@ data class JournalEntry(
     val better: String = "",
     val tomorrow: String = "",
     val paper: Boolean = false,
-    val at: Long = 0
+    val at: Long = 0,
+    /** Done as part of the night routine (the journal step is there). */
+    val routine: Boolean = false
 )
 
 /**

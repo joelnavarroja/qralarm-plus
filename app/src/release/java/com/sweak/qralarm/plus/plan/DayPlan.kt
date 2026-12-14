@@ -120,6 +120,28 @@ object DayPlans {
         reschedule(context)
     }
 
+    /** [day] plus [days] ("yyyy-MM-dd"). */
+    fun addDays(day: String, days: Int): String = runCatching {
+        val f = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+        val c = Calendar.getInstance().apply { time = f.parse(day)!!; add(Calendar.DAY_OF_YEAR, days) }
+        f.format(c.time)
+    }.getOrDefault(day)
+
+    /**
+     * A goal left undone goes to another day ([days] after [fromDay]), reworded as [text]: as one
+     * of its goals if there is room, else among its extras. The day it was missed stays as it was.
+     * Returns true when it went in as a goal.
+     */
+    fun moveGoal(context: Context, fromDay: String, text: String, days: Int): Boolean {
+        val prefs = PlusPrefs(context)
+        val target = get(prefs, addDays(fromDay, days))
+        if (target.written.any { it.text.equals(text, ignoreCase = true) }) return true
+        val asGoal = target.written.size < MAX_GOALS
+        val goal = Goal(text = text.trim())
+        save(context, if (asGoal) target.copy(goals = target.written + goal) else target.copy(extras = target.extrasWritten + goal))
+        return asGoal
+    }
+
     fun setDone(context: Context, day: String, goalId: String, done: Boolean) {
         val prefs = PlusPrefs(context)
         val plan = get(prefs, day)
@@ -402,7 +424,7 @@ object DayPlans {
         reschedule(context)
         if (!prefs.planReview) return
         // The journal, early (not last thing at night): asked here, with the review, until written.
-        if (prefs.journalEnabled && !com.sweak.qralarm.plus.mind.Journal.isDone(prefs, today)) {
+        if (prefs.journalEnabled && !prefs.nightRoutineEnabled && !com.sweak.qralarm.plus.mind.Journal.isDone(prefs, today)) {
             if (prefs.journalSince.isBlank()) prefs.journalSince = today
             val title = "Tu bitácora: 3 líneas"
             val text = "Ahora, antes de que llegue el cansancio: una victoria, qué mejorarías y lo primero de mañana. Dos minutos."

@@ -12,6 +12,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -223,7 +224,28 @@ private fun Focus(onLeave: () -> Unit, onStop: () -> Unit) {
             Garden(grownToday, prefs.focusDailyGoal)
             Spacer(Modifier.height(14.dp))
             if (focusing) {
-                TextButton(onClick = onStop) { Text("Necesito parar", color = Ink.copy(alpha = 0.4f)) }
+                var confirming by remember { mutableStateOf(false) }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = onStop) { Text("Necesito parar", color = Ink.copy(alpha = 0.4f)) }
+                    TextButton(onClick = { confirming = true }) { Text("Ya está, cuéntala", color = Leaf.copy(alpha = 0.8f)) }
+                }
+                if (confirming) {
+                    val done = ((Pomodoro.phaseLengthMs(prefs) - remaining) / 60_000L).toInt()
+                    androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { confirming = false },
+                        title = { Text("¿Contarla como hecha?") },
+                        text = {
+                            Text(
+                                "Llevas $done min. Solo si de verdad has estado concentrado y has terminado lo que tocaba: " +
+                                    "cuenta como flor, marcada como «contada a mano»."
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(onClick = { confirming = false; Pomodoro.finishNow(context); tick++ }) { Text("Sí, me lo he ganado") }
+                        },
+                        dismissButton = { TextButton(onClick = { confirming = false }) { Text("Sigo") } }
+                    )
+                }
             } else {
                 Button(
                     onClick = { com.sweak.qralarm.plus.alert.AlarmLike.silence(context); Pomodoro.start(context, prefs.focusTask, prefs.focusGoalId); tick++ },

@@ -86,6 +86,7 @@ internal fun MorningsScreen(scope: ModuleScope) {
     val scores = remember(mornings) { WakeGame.scores(mornings) }
     val dayStats = remember(scope.version) { com.sweak.qralarm.plus.stats.Rewards.dayStats(prefs) }
     var asking by remember { mutableStateOf<Morning?>(null) }
+    var recovering by remember { mutableStateOf<Morning?>(null) }
     var showing by remember { mutableStateOf<MedalState?>(null) }
 
     PlusScreenScaffold("Tus mañanas", scope.back) {
@@ -116,7 +117,10 @@ internal fun MorningsScreen(scope: ModuleScope) {
                     val indexed = mornings.indices.toList().takeLast(30).asReversed()
                     indexed.forEachIndexed { i, index ->
                         if (i > 0) RowDivider()
-                        MorningRow(mornings[index], scores[index]?.points, scores[index]?.record == true) { asking = mornings[index] }
+                        MorningRow(mornings[index], scores[index]?.points, scores[index]?.record == true) {
+                            val m = mornings[index]
+                            if (WakeLog.canRecover(prefs, m)) recovering = m else asking = m
+                        }
                     }
                 }
             }
@@ -137,6 +141,43 @@ internal fun MorningsScreen(scope: ModuleScope) {
                 }
             }
         }
+    }
+
+    recovering?.let { morning ->
+        var minutes by remember { mutableStateOf((morning.snoozes + 1) * 10) }
+        AlertDialog(
+            onDismissRequest = { recovering = null },
+            title = { Text("¿Te levantaste y no se registró?") },
+            text = {
+                Column {
+                    Text(
+                        "Si la app se reinició (una actualización, el sistema) mientras sonaba o estaba pospuesta, tu escaneo pudo perderse. " +
+                            "Dinos cuándo te levantaste y la mañana cuenta. Solo ${WakeLog.RECOVER_MAX} al mes: es para un fallo, no para un día flojo.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    StepperSetting(
+                        "En pie tras el primer sonido",
+                        "$minutes min",
+                        canDecrease = minutes > 0,
+                        canIncrease = minutes < 180,
+                        onDecrease = { minutes = (minutes - 1).coerceAtLeast(0) },
+                        onIncrease = { minutes = (minutes + 1).coerceAtMost(180) }
+                    )
+                    Text("Te quedan ${WakeLog.recoveriesLeft(prefs)} este mes.", style = MaterialTheme.typography.bodySmall, color = muted())
+                }
+            },
+            confirmButton = {
+                TextButton(colors = dialogButtonColors(), onClick = {
+                    WakeLog.recover(prefs, morning.ringAt, minutes)
+                    com.sweak.qralarm.plus.stats.MorningDiary.log(prefs, "Mañana recuperada a mano: en pie $minutes min tras sonar")
+                    recovering = null
+                    scope.refresh()
+                }) { Text("Recuperar mi mañana") }
+            },
+            dismissButton = {
+                TextButton(colors = dialogButtonColors(), onClick = { asking = morning; recovering = null }) { Text("Solo poner una nota") }
+            }
+        )
     }
 
     asking?.let { morning ->
@@ -416,7 +457,8 @@ private fun MorningRow(morning: Morning, points: Int?, record: Boolean, onNote: 
                 style = MaterialTheme.typography.titleSmall
             )
             val parts = buildList {
-                add(morning.secondsToGetUp?.let { "en pie en ${WakeLog.timeLabel(it)}" } ?: "sin escanear")
+                add(morning.secondsToGetUp?.let { "en pie en ${WakeLog.timeLabel(it)}" } ?: "sin escanear · toca si te levantaste")
+                if (morning.recovered) add("recuperada")
                 if (record) add("¡récord!")
                 if (morning.rangAgain || morning.wakeChecksFailed > 0) add("volvió a sonar")
                 if (morning.routineDone) add("rutina hecha")

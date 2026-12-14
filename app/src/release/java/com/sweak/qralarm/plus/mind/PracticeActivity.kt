@@ -1,5 +1,12 @@
 package com.sweak.qralarm.plus.mind
 
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.ui.draw.scale
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.foundation.border
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
@@ -548,6 +555,12 @@ private val GRATITUDE_PROMPTS = listOf(
     "Algo que has hecho bien tú"
 )
 
+private val GratitudeEmoji = listOf("☀️", "🤝", "💪")
+
+/**
+ * Three good things, written like a page of a diary: a warm glow on top, three numbered cards that
+ * light up as they are filled, a letter from a past day, and the three of them shown back when saved.
+ */
 @Composable
 private fun GratitudePage(onDone: (Guide) -> Unit, onClose: () -> Unit) {
     val context = LocalContext.current
@@ -558,71 +571,139 @@ private fun GratitudePage(onDone: (Guide) -> Unit, onClose: () -> Unit) {
     val memory = remember { Gratitude.memory(prefs) }
     var done by remember { mutableStateOf(false) }
     val morning = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) in 4..14 }
+    val filled = fields.count { it.value.isNotBlank() }
+    val glow = rememberInfiniteTransition(label = "glow")
+    val breathe by glow.animateFloat(0.85f, 1.1f, infiniteRepeatable(tween(3_000), RepeatMode.Reverse), label = "breathe")
+
     if (done) {
         val streak = remember { Gratitude.streak(prefs) }
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Orb(0.5f, null, "Guardado", "")
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Spacer(Modifier.height(12.dp))
+            Box(
+                Modifier.size(120.dp).scale(breathe).clip(CircleShape)
+                    .background(Brush.radialGradient(listOf(Sun, Sun.copy(alpha = 0.35f), Color.Transparent))),
+                contentAlignment = Alignment.Center
+            ) { Text("🙏", fontSize = 48.sp) }
+            Text("Gracias", fontSize = 40.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, color = Ink)
             Text(
                 if (morning) "Llévatelo contigo hoy." else "Mañana, al despertar, lo vuelves a leer.",
-                style = MaterialTheme.typography.titleLarge,
-                color = Ink,
-                textAlign = TextAlign.Center
+                style = MaterialTheme.typography.titleMedium, color = Ink.copy(alpha = 0.8f), textAlign = TextAlign.Center
             )
-            if (streak > 1) Text("$streak días seguidos dando las gracias", color = Sun, style = MaterialTheme.typography.titleSmall)
+            if (streak > 1) {
+                Text(
+                    "🔥 $streak días seguidos dando las gracias",
+                    style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = Night1,
+                    modifier = Modifier.clip(CircleShape).background(Sun).padding(horizontal = 16.dp, vertical = 8.dp)
+                )
+            }
+            fields.mapIndexedNotNull { i, f -> f.value.trim().takeIf { it.isNotEmpty() }?.let { i to it } }.forEach { (i, text) ->
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Sun.copy(alpha = 0.12f)).padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(GratitudeEmoji[i], fontSize = 24.sp)
+                    Spacer(Modifier.width(12.dp))
+                    Text(text, style = MaterialTheme.typography.bodyLarge, fontFamily = FontFamily.Serif, color = Ink)
+                }
+            }
+            Spacer(Modifier.height(6.dp))
             Button(
                 onClick = onClose,
-                colors = ButtonDefaults.buttonColors(containerColor = Calm, contentColor = Night1),
+                colors = ButtonDefaults.buttonColors(containerColor = Sun, contentColor = Night1),
                 shape = RoundedCornerShape(18.dp),
-                modifier = Modifier.fillMaxWidth().height(54.dp)
-            ) { Text("Seguir", style = MaterialTheme.typography.titleMedium) }
+                modifier = Modifier.fillMaxWidth().height(56.dp)
+            ) { Text("Seguir", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
         }
         return
     }
+
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding(),
+        horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        // A warm sun that breathes, brighter with each line written.
+        Box(
+            Modifier.size(96.dp).scale(breathe).clip(CircleShape)
+                .background(Brush.radialGradient(listOf(Sun.copy(alpha = 0.55f + 0.15f * filled), Sun.copy(alpha = 0.15f), Color.Transparent))),
+            contentAlignment = Alignment.Center
+        ) { Text(if (morning) "🌅" else "🌙", fontSize = 40.sp) }
+        Text("Tres cosas buenas", fontSize = 30.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, color = Ink, textAlign = TextAlign.Center)
         Text(
             if (morning) "Empieza el día con lo bueno. Por pequeño que sea: muchas veces ha pasado por ti."
             else "Antes de cerrar el día, quédate con lo bueno. Por pequeño que sea: muchas veces ha pasado por ti.",
-            style = MaterialTheme.typography.titleMedium,
-            color = Ink
+            style = MaterialTheme.typography.bodyLarge, color = Ink.copy(alpha = 0.75f), textAlign = TextAlign.Center
         )
+        // 1 · 2 · 3, lit as they are written.
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            repeat(3) { i ->
+                Box(Modifier.size(width = 28.dp, height = 6.dp).clip(CircleShape).background(if (fields[i].value.isNotBlank()) Sun else Ink.copy(alpha = 0.15f)))
+            }
+        }
         fields.forEachIndexed { i, state ->
-            OutlinedTextField(
-                value = state.value,
-                onValueChange = { state.value = it.take(200) },
-                label = { Text(GRATITUDE_PROMPTS[i]) },
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = Ink, unfocusedTextColor = Ink,
-                    focusedBorderColor = Calm, unfocusedBorderColor = Ink.copy(alpha = 0.25f),
-                    focusedLabelColor = Calm, unfocusedLabelColor = Ink.copy(alpha = 0.55f), cursorColor = Calm
-                ),
-                modifier = Modifier.fillMaxWidth()
-            )
+            val lit = state.value.isNotBlank()
+            Column(
+                Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(if (lit) Sun.copy(alpha = 0.13f) else Ink.copy(alpha = 0.05f))
+                    .border(1.dp, if (lit) Sun.copy(alpha = 0.7f) else Ink.copy(alpha = 0.10f), RoundedCornerShape(22.dp))
+                    .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier.size(30.dp).clip(CircleShape).background(if (lit) Sun else Ink.copy(alpha = 0.10f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (lit) Text("✓", color = Night1, fontWeight = FontWeight.Bold)
+                        else Text(GratitudeEmoji[i], fontSize = 15.sp)
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Text(GRATITUDE_PROMPTS[i], style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = if (lit) Sun else Ink.copy(alpha = 0.7f))
+                }
+                androidx.compose.material3.TextField(
+                    value = state.value,
+                    onValueChange = { state.value = it.take(200) },
+                    placeholder = { Text("Escríbelo aquí…", color = Ink.copy(alpha = 0.35f), fontFamily = FontFamily.Serif) },
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Serif, color = Ink),
+                    colors = androidx.compose.material3.TextFieldDefaults.colors(
+                        focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
+                        focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+                        cursorColor = Sun
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
         if (memory != null) {
             Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Sun.copy(alpha = 0.10f)).padding(16.dp),
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
+                    .background(Brush.linearGradient(listOf(Night2.copy(alpha = 0.9f), Calm.copy(alpha = 0.12f))))
+                    .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text("El ${memory.first} dabas las gracias por:", style = MaterialTheme.typography.labelLarge, color = Sun)
-                memory.second.forEach { Text("· $it", style = MaterialTheme.typography.bodyMedium, color = Ink.copy(alpha = 0.85f)) }
+                Text("✉️  UNA CARTA DEL ${memory.first.uppercase()}", style = MaterialTheme.typography.labelMedium, letterSpacing = 1.sp, color = Calm)
+                memory.second.forEach {
+                    Text("«$it»", style = MaterialTheme.typography.bodyLarge, fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic, color = Ink.copy(alpha = 0.9f))
+                }
             }
         }
         Button(
             onClick = {
                 Gratitude.save(prefs, fields.map { it.value })
-                Soundscape.bowl(0.5f)
+                Soundscape.bowl(0.6f)
                 onDone(Guide.GRATITUDE)
                 done = true
             },
-            enabled = fields.any { it.value.isNotBlank() },
-            colors = ButtonDefaults.buttonColors(containerColor = Calm, contentColor = Night1),
+            enabled = filled > 0,
+            colors = ButtonDefaults.buttonColors(containerColor = Sun, contentColor = Night1),
             shape = RoundedCornerShape(18.dp),
-            modifier = Modifier.fillMaxWidth().height(56.dp)
-        ) { Text("Guardar en mi diario", style = MaterialTheme.typography.titleMedium) }
-        TextButton(onClick = onClose, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Ahora no", color = Ink.copy(alpha = 0.6f)) }
+            modifier = Modifier.fillMaxWidth().height(58.dp)
+        ) { Text(if (filled == 3) "Guardar mis tres ✨" else "Guardar en mi diario", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+        TextButton(onClick = onClose) { Text("Ahora no", color = Ink.copy(alpha = 0.6f)) }
     }
 }
 

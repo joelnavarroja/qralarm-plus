@@ -19,7 +19,9 @@ data class FocusEntry(
     val task: String = "",
     /** The goal of the day plan it was for, or "". */
     val goalId: String = "",
-    val done: Boolean = true
+    val done: Boolean = true,
+    /** Counted by hand: focused without the timer, or finished before it rang. */
+    val manual: Boolean = false
 )
 
 /** The pomodoros of the last weeks, kept on the phone only. */

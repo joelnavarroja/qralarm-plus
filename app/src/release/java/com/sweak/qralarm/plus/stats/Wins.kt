@@ -40,6 +40,11 @@ object Wins {
         val day = FocusLog.dayKey(started + prefs.clockOffset - 6 * 3_600_000L)
         val cutoff = DayPlans.dayKey(prefs, -KEEP_DAYS)
         prefs.nightDoneDays = (prefs.nightDoneDays + day).filter { it >= cutoff }.toSet()
+        // The journal is written in the night routine: finishing it keeps that word too.
+        val journal = com.sweak.qralarm.plus.mind.Journal
+        if (prefs.journalEnabled && !journal.isDone(prefs, day)) {
+            journal.save(prefs, com.sweak.qralarm.plus.mind.JournalEntry(day = day, routine = true))
+        }
     }
 
     /** The first day the night routine was logged. */
@@ -139,9 +144,9 @@ object Wins {
             applies = (prefs.journalEnabled && journalSince.isNotBlank() && day >= journalSince) || written,
             done = written,
             detail = when {
-                written -> "Escrita"
+                written -> if (com.sweak.qralarm.plus.mind.Journal.entry(prefs, day)?.routine == true) "En tu rutina de noche" else "Escrita"
                 !prefs.journalEnabled -> "Desactivada"
-                isToday -> "Esta tarde, 3 líneas"
+                isToday -> if (prefs.nightRoutineEnabled) "Con tu rutina de noche" else "Esta tarde, 3 líneas"
                 else -> "No se escribió"
             }
         )

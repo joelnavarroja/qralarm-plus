@@ -19,7 +19,9 @@ data class DayReason(
     val missed: Boolean,
     val reason: String = "",
     val next: String = "",
-    val at: Long = 0
+    val at: Long = 0,
+    /** What was decided for it: «→ mañana», «Reformulada: …», «La suelto». */
+    val decision: String = ""
 )
 
 /** Something of the day that was not done, to ask why. */
@@ -48,7 +50,7 @@ object Reasons {
     fun put(prefs: PlusPrefs, entry: DayReason) {
         val cutoff = DayPlans.dayKey(prefs, -KEEP_DAYS)
         val rest = all(prefs).filter { !(it.day == entry.day && it.key == entry.key) && it.day >= cutoff }
-        val keep = entry.reason.isNotBlank() || entry.next.isNotBlank()
+        val keep = entry.reason.isNotBlank() || entry.next.isNotBlank() || entry.decision.isNotBlank()
         prefs.reasonsJson = json.encodeToString(if (keep) rest + entry.copy(at = System.currentTimeMillis()) else rest)
     }
 

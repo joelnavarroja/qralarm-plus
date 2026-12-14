@@ -54,6 +54,16 @@ internal fun JournalScreen(scope: ModuleScope) {
                 }
             ) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (prefs.nightRoutineEnabled && !recovering) {
+                        Text(
+                            "Cuenta sola al terminar tu rutina de noche, que es donde la haces. Aquí puedes escribir las 3 líneas " +
+                                "y, sobre todo, lo que no salió y por qué.",
+                            style = MaterialTheme.typography.bodyMedium, color = muted()
+                        )
+                    }
+                    if (existing?.routine == true) {
+                        Text("Hecha en tu rutina de noche. ¡Cumplida!", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                    }
                     if (recovering) {
                         Text(
                             "Anoche se escapó, y no pasa nada: escríbela ahora y cuenta. Lo que importa es no fallar dos seguidas.",
@@ -73,7 +83,7 @@ internal fun JournalScreen(scope: ModuleScope) {
                     }
                     Button(
                         onClick = {
-                            Journal.save(prefs, JournalEntry(day, lines[0].trim(), lines[1].trim(), lines[2].trim(), paper = existing?.paper == true))
+                            Journal.save(prefs, JournalEntry(day, lines[0].trim(), lines[1].trim(), lines[2].trim(), paper = existing?.paper == true, routine = existing?.routine == true))
                             scope.refresh()
                         },
                         enabled = lines.any { it.isNotBlank() },
@@ -147,7 +157,7 @@ private fun JournalCard(e: JournalEntry) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val texts = listOf(e.win, e.better, e.tomorrow)
             if (texts.all { it.isBlank() }) {
-                Text(if (e.paper) "Escrita en papel" else "—", style = MaterialTheme.typography.bodyMedium, color = muted())
+                Text(if (e.routine) "Hecha en tu rutina de noche" else if (e.paper) "Escrita en papel" else "—", style = MaterialTheme.typography.bodyMedium, color = muted())
             }
             Journal.PROMPTS.forEachIndexed { i, (label, _) ->
                 if (texts[i].isNotBlank()) {

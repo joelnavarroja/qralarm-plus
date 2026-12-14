@@ -77,6 +77,9 @@ private fun nowItems(context: android.content.Context, prefs: PlusPrefs, now: Lo
         add(NowItem(Icons.Rounded.WbSunny, "${kind.label} en marcha", kind.key))
     }
     else earlyRoutine(context, prefs, now)?.let { add(it) }
+    com.sweak.qralarm.plus.stats.WakeLog.load(prefs).lastOrNull()
+        ?.takeIf { !it.isUp && now - it.ringAt > 6 * 3_600_000L && com.sweak.qralarm.plus.stats.WakeLog.canRecover(prefs, it, now) }
+        ?.let { add(NowItem(Icons.Rounded.Bedtime, "Tu mañana no se registró: recupérala si te levantaste", "mornings")) }
     if (com.sweak.qralarm.plus.stats.Sleep.minimumDay(prefs)) {
         add(NowItem(Icons.Rounded.Bedtime, "Día de mínimos: hoy lo mínimo cuenta", "creed"))
     }

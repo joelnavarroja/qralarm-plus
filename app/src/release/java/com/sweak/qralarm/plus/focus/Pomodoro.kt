@@ -113,6 +113,27 @@ object Pomodoro {
         stop(context, prefs)
     }
 
+    /**
+     * «Ya está, cuéntala»: the focus ends now and counts as a flower, for the minutes really done
+     * (marked as counted by hand). Then the break, as if the time had run out.
+     */
+    fun finishNow(context: Context) {
+        val prefs = PlusPrefs(context)
+        if (prefs.focusPhase != FOCUS) return
+        prefs.focusManualNext = true
+        prefs.focusPhaseEndsAt = prefs.trustedNow()
+        onPhaseEnd(context)
+    }
+
+    /** Focused without the timer: a flower for [minutes] on [task], counted by hand. */
+    fun logManual(context: Context, minutes: Int, task: String) {
+        val prefs = PlusPrefs(context)
+        val now = prefs.trustedNow()
+        FocusLog.add(prefs, FocusEntry(FocusLog.dayKey(now), now, minutes.coerceIn(5, 240), task.trim(), "", done = true, manual = true))
+        prefs.focusPlants = maxOf(prefs.focusPlants, FocusLog.load(prefs).count { it.done } - 1) + 1
+        com.sweak.qralarm.plus.mind.Soundscape.bowl()
+    }
+
     /** Ends a break now, without starting another pomodoro. */
     fun endBreak(context: Context) {
         val prefs = PlusPrefs(context)
@@ -147,7 +168,8 @@ object Pomodoro {
                 if (now < prefs.focusPhaseEndsAt - 1_000) return setAlarm(context, prefs) // early: the clock moved
                 val end = prefs.focusPhaseEndsAt
                 val minutes = ((end - prefs.focusPhaseStartedAt) / 60_000L).toInt()
-                FocusLog.add(prefs, FocusEntry(FocusLog.dayKey(end), end, minutes, prefs.focusTask, prefs.focusGoalId))
+                val manual = prefs.focusManualNext.also { prefs.focusManualNext = false }
+                FocusLog.add(prefs, FocusEntry(FocusLog.dayKey(end), end, minutes, prefs.focusTask, prefs.focusGoalId, manual = manual))
                 prefs.focusPlants = maxOf(prefs.focusPlants, FocusLog.load(prefs).count { it.done } - 1) + 1
                 prefs.focusLastEndAt = end
                 val long = prefs.focusRound >= prefs.focusRoundsBeforeLong

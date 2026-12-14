@@ -17,7 +17,9 @@ data class Morning(
     /** Why it was not a clean morning, as the user put it. */
     val reason: String = "",
     /** The last scan after the alarm rang again (back asleep): the real moment you got up. */
-    val upAgainAt: Long = 0
+    val upAgainAt: Long = 0,
+    /** Got up, but the app missed the scan (it restarted): told afterwards, by hand. */
+    val recovered: Boolean = false
 ) {
     /** When you were really up: the first scan, or the last one if it had to ring again. */
     val upAt: Long get() = if (upAgainAt > dismissedAt) upAgainAt else dismissedAt
@@ -161,6 +163,25 @@ object WakeLog {
 
     /** The fastest morning ever logged, in seconds. */
     fun bestSeconds(mornings: List<Morning>): Long? = mornings.mapNotNull { it.secondsToGetUp }.minOrNull()
+
+    /** How many mornings can be recovered by hand in [RECOVER_WINDOW_DAYS] days: a mishap, never the norm. */
+    const val RECOVER_MAX = 2
+    const val RECOVER_WINDOW_DAYS = 30
+
+    /** A morning that rang, was not scanned, and is recent enough (2 days) to be recovered. */
+    fun canRecover(prefs: PlusPrefs, morning: Morning, now: Long = System.currentTimeMillis()): Boolean =
+        !morning.isUp && now - morning.ringAt < 2 * 86_400_000L && recoveriesLeft(prefs, now) > 0
+
+    fun recoveriesLeft(prefs: PlusPrefs, now: Long = System.currentTimeMillis()): Int =
+        RECOVER_MAX - load(prefs).count { it.recovered && now - it.ringAt < RECOVER_WINDOW_DAYS * 86_400_000L }
+
+    /** You got up [minutes] after the first ring, but the app missed it: the morning counts. */
+    fun recover(prefs: PlusPrefs, ringAt: Long, minutes: Int) {
+        val mornings = load(prefs)
+        save(prefs, mornings.map {
+            if (it.ringAt == ringAt && !it.isUp) it.copy(dismissedAt = ringAt + minutes.coerceIn(0, 360) * 60_000L, recovered = true) else it
+        })
+    }
 
     @Synchronized
     fun setReason(prefs: PlusPrefs, ringAt: Long, reason: String) {

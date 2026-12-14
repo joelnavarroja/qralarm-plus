@@ -41,7 +41,10 @@ internal fun ReasonPicker(prefs: PlusPrefs, day: String, key: String, item: Stri
     val saved = remember(day, key) { Reasons.get(prefs, day, key) }
     var picked by remember(day, key) { mutableStateOf(saved?.reason?.split('|')?.filter { it.isNotBlank() }?.toSet().orEmpty()) }
     var next by remember(day, key) { mutableStateOf(saved?.next.orEmpty()) }
-    fun store() = Reasons.put(prefs, DayReason(day, key, item, missed, picked.joinToString("|"), next.trim()))
+    // Read again on save: a decision taken below must not be lost when a chip changes.
+    fun store() = Reasons.put(
+        prefs, DayReason(day, key, item, missed, picked.joinToString("|"), next.trim(), decision = Reasons.get(prefs, day, key)?.decision.orEmpty())
+    )
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         (if (missed) Reasons.MISSED else Reasons.HELPED).forEach { r ->
             FilterChip(
@@ -81,6 +84,7 @@ internal fun DayLessons(prefs: PlusPrefs, day: String) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(m.item, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = Warm)
                     ReasonPicker(prefs, day, m.key, m.item, missed = true)
+                    if (m.key.startsWith("goal:")) GoalDecision(prefs, day, m.key, m.item)
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -88,6 +92,69 @@ internal fun DayLessons(prefs: PlusPrefs, day: String) {
                 ReasonPicker(prefs, day, "help", "El día", missed = false)
             }
         }
+    }
+}
+
+/**
+ * What to do with a goal left undone: to tomorrow, to another day, reworded (smaller, clearer)
+ * or let go. The day it was missed stays as it was; the decision is kept for the weekly review.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun GoalDecision(prefs: PlusPrefs, day: String, key: String, item: String) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var decision by remember(day, key) { mutableStateOf(Reasons.get(prefs, day, key)?.decision.orEmpty()) }
+    var rewording by remember(day, key) { mutableStateOf(false) }
+    var later by remember(day, key) { mutableStateOf(false) }
+    var text by remember(day, key) { mutableStateOf(item) }
+    fun decide(label: String) {
+        val saved = Reasons.get(prefs, day, key)
+        Reasons.put(prefs, (saved ?: DayReason(day, key, item, true)).copy(decision = label))
+        decision = label
+        rewording = false
+        later = false
+    }
+    fun move(days: Int, newText: String, label: String) {
+        val asGoal = com.sweak.qralarm.plus.plan.DayPlans.moveGoal(context, day, newText, days)
+        decide(label + if (asGoal) "" else " (como extra: ese día ya tenía 3)")
+    }
+    if (decision.isNotBlank()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("✓ $decision", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Good, modifier = Modifier.weight(1f))
+            androidx.compose.material3.TextButton(onClick = { decide("") }) { Text("Cambiar") }
+        }
+        return
+    }
+    Text("¿Qué hacemos con ella?", style = MaterialTheme.typography.labelLarge, color = muted(), modifier = Modifier.padding(top = 4.dp))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        androidx.compose.material3.AssistChip(onClick = { move(1, item, "Pasada al día siguiente") }, label = { Text("→ Al día siguiente") })
+        androidx.compose.material3.AssistChip(onClick = { later = !later; rewording = false }, label = { Text("📅 Otro día") })
+        androidx.compose.material3.AssistChip(onClick = { rewording = !rewording; later = false }, label = { Text("✏️ Reformular") })
+        androidx.compose.material3.AssistChip(onClick = { decide("La suelto: ya no importa") }, label = { Text("🕊️ Soltarla") })
+    }
+    if (later) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(2 to "En 2 días", 3 to "En 3 días", 7 to "En una semana").forEach { (n, label) ->
+                FilterChip(selected = false, onClick = { move(n, item, "Pasada: ${label.lowercase()}") }, label = { Text(label) })
+            }
+        }
+    }
+    if (rewording) {
+        Text(
+            "Más pequeña o más clara: la primera acción concreta, que se pueda hacer en 25 min.",
+            style = MaterialTheme.typography.bodySmall, color = muted()
+        )
+        OutlinedTextField(
+            value = text,
+            onValueChange = { text = it.take(80) },
+            label = { Text("Nueva versión") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        androidx.compose.material3.Button(
+            onClick = { move(1, text, "Reformulada para el día siguiente: «${text.trim()}»") },
+            enabled = text.isNotBlank() && text.trim() != item
+        ) { Text("Guardar y pasarla al día siguiente") }
     }
 }
 
@@ -117,6 +184,11 @@ internal fun WeekLessons(prefs: PlusPrefs, monday: String, version: Int) {
             if (topHelped.isNotEmpty()) {
                 Text("Lo que te hizo cumplir", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = Good)
                 ReasonBars(topHelped.take(5), Good)
+            }
+            val decisions = missed.filter { it.decision.isNotBlank() }
+            if (decisions.isNotEmpty()) {
+                Text("Lo que decidiste con lo pendiente", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                decisions.forEach { Text("· ${it.item}: ${it.decision}", style = MaterialTheme.typography.bodyMedium) }
             }
             val nexts = missed.filter { it.next.isNotBlank() }
             if (nexts.isNotEmpty()) {
