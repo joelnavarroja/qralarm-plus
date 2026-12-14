@@ -59,7 +59,8 @@ object WakeMission {
         BREATH("breath", "Respirar 1 min", "Un minuto de respiración, con el ritmo en pantalla.", Guide.BREATH, 1),
         MEDITATION("meditation", "Meditar 3 min", "Una meditación corta, con música.", Guide.MEDITATION, 3),
         AFFIRMATIONS("affirmations", "Afirmaciones", "Las tuyas, en grande. Léelas en voz alta.", Guide.AFFIRMATIONS, 3),
-        CREED("creed", "Leer mi código", "Tus principios y tu palabra dada, antes de empezar el día.", null, 2);
+        CREED("creed", "Leer mi código", "Tus principios y tu palabra dada, antes de empezar el día.", null, 2),
+        GLASS("glass", "Vaso de agua fría", "Llena un vaso de agua fría y bébetelo entero: te hidrata tras la noche y despierta el cuerpo.", null, 1);
 
         companion object {
             fun of(key: String) = entries.firstOrNull { it.key == key }
@@ -92,6 +93,7 @@ object WakeMission {
     fun start(context: Context, alarmId: Long?, test: Boolean = false) {
         val prefs = PlusPrefs(context)
         prefs.missionSince = System.currentTimeMillis()
+        if (!test) com.sweak.qralarm.plus.stats.MorningDiary.log(prefs, "Empiezan los retos")
         prefs.missionAlarmId = alarmId ?: -1L
         prefs.missionTest = test
         prefs.missionSquatsDone = 0
@@ -219,6 +221,7 @@ object WakeMission {
         val alarmId = prefs.missionAlarmId.takeIf { it >= 0 }
         val test = prefs.missionTest
         stopSound()
+        if (!test) com.sweak.qralarm.plus.stats.MorningDiary.log(prefs, if (allDone(prefs)) "Retos completados" else "Retos: se acabó el tiempo (30 min)")
         prefs.missionSince = 0L
         version.value++
         if (test) return

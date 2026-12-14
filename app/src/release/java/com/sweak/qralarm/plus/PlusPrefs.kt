@@ -136,8 +136,12 @@ class PlusPrefs(context: Context) {
         set(v) = sp.edit { putInt("mission_max_mutes", v) }
     /** Extra challenges for the mind ([com.sweak.qralarm.plus.wake.WakeMission.Extra] keys), and the ones done. */
     var missionExtras: Set<String>
-        get() = sp.getStringSet("mission_extras", null) ?: setOf("gratitude", "breath")
+        get() = sp.getStringSet("mission_extras", null) ?: setOf("gratitude", "breath", "glass")
         set(v) = sp.edit { putStringSet("mission_extras", v) }
+    /** The glass of cold water was added to the challenges once (Joel asked for it). */
+    var glassAdded: Boolean
+        get() = sp.getBoolean("glass_added", false)
+        set(v) = sp.edit { putBoolean("glass_added", v) }
     var missionExtrasDone: Set<String>
         get() = sp.getStringSet("mission_extras_done", emptySet()) ?: emptySet()
         set(v) = sp.edit { putStringSet("mission_extras_done", v) }
@@ -654,6 +658,10 @@ class PlusPrefs(context: Context) {
     var reRings: List<Long>
         get() = sp.getString("re_rings", "").orEmpty().split(',').mapNotNull { it.toLongOrNull() }
         set(v) = sp.edit(commit = true) { putString("re_rings", v.joinToString(",")) }
+    /** MorningDiary: what happened around the alarm, as [[at, text], …]. */
+    var morningDiaryJson: String?
+        get() = sp.getString("morning_diary", null)
+        set(v) = sp.edit { putString("morning_diary", v) }
     var ringingSince: Long
         get() = sp.getLong("ringing_since", 0)
         set(v) = sp.edit(commit = true) { putLong("ringing_since", v) }

@@ -32,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.LocalDrink
 import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.SelfImprovement
@@ -107,6 +108,11 @@ private fun MissionScreen(onClose: () -> Unit) {
     var lux by remember { mutableFloatStateOf(-1f) }
     var noCounter by remember { mutableStateOf(false) }
     var reading by remember { mutableStateOf(false) }
+    // The glass: «Empezar» gives 20 s to drink it before «Me lo he bebido» unlocks.
+    var glassLeft by remember { mutableStateOf(-1) }
+    LaunchedEffect(glassLeft > 0) {
+        while (glassLeft > 0) { delay(1_000); glassLeft-- }
+    }
 
     // Finished (or given up): a moment to see it, then on with the morning.
     LaunchedEffect(active) {
@@ -274,11 +280,11 @@ private fun MissionScreen(onClose: () -> Unit) {
                 }
             }
 
-            val extras = WakeMission.extrasNeeded(prefs)
+            val extras = WakeMission.extrasNeeded(prefs).sortedBy { it != WakeMission.Extra.GLASS }
             if (extras.isNotEmpty()) {
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    "Para la cabeza · en silencio mientras los haces",
+                    "Y además · en silencio mientras los haces",
                     color = Color.White.copy(alpha = 0.6f),
                     style = MaterialTheme.typography.labelLarge,
                     modifier = Modifier.fillMaxWidth()
@@ -291,6 +297,7 @@ private fun MissionScreen(onClose: () -> Unit) {
                     when (extra) {
                         WakeMission.Extra.GRATITUDE -> Icons.Rounded.Favorite
                         WakeMission.Extra.CREED -> Icons.Rounded.MenuBook
+                        WakeMission.Extra.GLASS -> Icons.Rounded.LocalDrink
                         else -> Icons.Rounded.SelfImprovement
                     },
                     extra.title,
@@ -300,7 +307,14 @@ private fun MissionScreen(onClose: () -> Unit) {
                     status = if (done) "Hecho" else null
                 ) {
                     if (!done && active) {
-                        if (extra == WakeMission.Extra.CREED && reading) {
+                        if (extra == WakeMission.Extra.GLASS && glassLeft >= 0) {
+                            Button(
+                                onClick = { WakeMission.onExtra(context, extra); glassLeft = -1 },
+                                enabled = glassLeft == 0,
+                                colors = ButtonDefaults.buttonColors(containerColor = Hot, contentColor = Color.Black),
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text(if (glassLeft > 0) "Bébetelo… $glassLeft s" else "Me lo he bebido", fontWeight = FontWeight.Bold) }
+                        } else if (extra == WakeMission.Extra.CREED && reading) {
                             Column(Modifier.fillMaxWidth()) {
                                 com.sweak.qralarm.plus.mind.CreedPart.entries.forEach { part ->
                                     val text = com.sweak.qralarm.plus.mind.Creed.current(prefs, part)
@@ -319,6 +333,7 @@ private fun MissionScreen(onClose: () -> Unit) {
                             Button(
                                 onClick = {
                                     if (extra == WakeMission.Extra.CREED) reading = true
+                                    if (extra == WakeMission.Extra.GLASS) glassLeft = 20
                                     WakeMission.startExtra(context, extra)
                                 },
                                 colors = ButtonDefaults.buttonColors(containerColor = Hot, contentColor = Color.Black)

@@ -35,6 +35,7 @@ import com.sweak.qralarm.plus.plan.DayPlans
 import com.sweak.qralarm.plus.routine.NightRoutine
 import com.sweak.qralarm.plus.routine.RoutineEngine
 import com.sweak.qralarm.plus.sleep.Bedtime
+import com.sweak.qralarm.plus.stats.MorningDiary
 import com.sweak.qralarm.plus.stats.WakeLog
 import com.sweak.qralarm.plus.update.UpdateScheduler
 import com.sweak.qralarm.plus.wake.WakeCheck
@@ -202,7 +203,10 @@ class GuardService : AccessibilityService() {
         Upstream.watchAlarmScreen(application)
         audioManager = getSystemService(AudioManager::class.java)
         // A ringing state saved before the service (or the phone) stopped is stale:
+        val wasRingingSince = prefs.ringingSince
         if (!Upstream.isAlarmRinging(this)) prefs.ringingSince = 0L
+        MorningDiary.log(prefs, "Protección en marcha" + if (wasRingingSince > 0) " (estaba sonando al pararse)" else "")
+        recoverMissedMorning()
         prefs.bedtimeScheduledFor = -1L // reminders do not survive a reboot or an update
         prefs.planReminderAt = -1L
         UpdateScheduler.ensureScheduled(this)
@@ -367,6 +371,7 @@ class GuardService : AccessibilityService() {
         ringingAlarmId = Upstream.ringingAlarmId(this)
         alarmVolumeFloor = -1
         snoozedAlarmId = null
+        MorningDiary.log(prefs, "Empieza a sonar" + (ringingAlarmId?.let { " (alarma $it)" } ?: ""), now)
         WakeLog.onRing(prefs, now)
         if (prefs.wakeCheckDueAt > 0 || prefs.wakeCheckDeadline > 0) WakeCheck.cancel(this)
         RoutineEngine.pauseForAlarm(this)
@@ -402,6 +407,7 @@ class GuardService : AccessibilityService() {
                 }
             }
             if (Upstream.isAlarmSnoozed(alarm)) {
+                MorningDiary.log(prefs, "Pospuesta")
                 WakeLog.onSnooze(prefs)
                 snoozedAlarmId = alarmId
                 return@launch
@@ -413,6 +419,7 @@ class GuardService : AccessibilityService() {
     /** The user got the alarm off for good: log it, plan the wake-up check, start the routine. */
     private fun onUp(alarmId: Long?, ringStartedAt: Long = 0) {
         val firstUp = WakeLog.onDismiss(prefs, ringStartedAt = ringStartedAt)
+        MorningDiary.log(prefs, if (firstUp) "Apagada con el código: ¡en pie!" else "Apagada otra vez con el código")
         // The code is only the first half: Despertar keeps ringing until the challenges are done.
         if (com.sweak.qralarm.plus.wake.WakeMission.isActive(prefs)) {
             com.sweak.qralarm.plus.wake.WakeMission.resume(this)
@@ -440,6 +447,34 @@ class GuardService : AccessibilityService() {
         // The morning's score first; the routine starts when that screen closes (or in 2 min anyway).
         com.sweak.qralarm.plus.wake.GoodMorningActivity.launch(this, withRoutine = routine, alarmId = alarmId)
         if (routine) handler.postDelayed({ com.sweak.qralarm.plus.wake.GoodMorningActivity.startPendingRoutine(this) }, 120_000L)
+    }
+
+    /**
+     * The guard was stopped (an update, the system) while a morning was being played: if the alarm
+     * was switched off meanwhile, that morning still counts. Still snoozed: watch it again.
+     */
+    private fun recoverMissedMorning() {
+        scope.launch {
+            delay(3_000)
+            if (ringing || Upstream.isAlarmRinging(this@GuardService)) return@launch
+            val current = WakeLog.current(prefs) ?: return@launch
+            if (current.isUp) return@launch
+            val alarms = runCatching { Upstream.allAlarms(this@GuardService) }.getOrNull() ?: return@launch
+            alarms.firstOrNull { Upstream.isAlarmSnoozed(it) }?.let {
+                snoozedAlarmId = it.alarmId
+                MorningDiary.log(prefs, "Sigue pospuesta: vigilando")
+                return@launch
+            }
+            if (alarms.any { it.isAlarmRunning }) return@launch
+            val late = System.currentTimeMillis() - current.ringAt > 90 * 60_000L
+            MorningDiary.log(prefs, "Se apagó mientras la protección estaba parada: cuenta igual")
+            if (late) {
+                // Too late for challenges or a good-morning screen: only the morning is counted.
+                WakeLog.onDismiss(prefs)
+            } else {
+                onUp(null, current.ringAt)
+            }
+        }
     }
 
     private fun checkSnoozedAlarm() {

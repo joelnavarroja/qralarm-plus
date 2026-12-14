@@ -122,6 +122,21 @@ internal fun MorningsScreen(scope: ModuleScope) {
             }
             item { Note("Toca una mañana para apuntar qué la marcó: verás qué te ayuda más.") }
         }
+        item {
+            val diary = remember(scope.version) { com.sweak.qralarm.plus.stats.MorningDiary.events(prefs).asReversed().take(40) }
+            SettingsGroup {
+                MoreOptions("morning_diary", "Qué pasó cada mañana (registro)", divider = false) {
+                    if (diary.isEmpty()) Text("Aún no hay nada apuntado.", modifier = Modifier.padding(16.dp), color = muted())
+                    diary.forEach { e ->
+                        Text(
+                            com.sweak.qralarm.plus.stats.MorningDiary.label(e),
+                            style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+            }
+        }
     }
 
     asking?.let { morning ->

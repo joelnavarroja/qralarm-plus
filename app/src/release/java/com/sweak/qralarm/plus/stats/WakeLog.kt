@@ -60,6 +60,10 @@ object WakeLog {
         prefs.wakeLogJson = json.encodeToString(mornings.takeLast(MAX_ENTRIES))
     }
 
+    /** The morning being played (rang less than 6 h ago), if any. */
+    fun current(prefs: PlusPrefs, now: Long = System.currentTimeMillis()): Morning? =
+        load(prefs).lastOrNull()?.takeIf { now - it.ringAt <= MORNING_SPAN_MS }
+
     /** Returns true when the current morning changed. */
     @Synchronized
     private fun updateCurrent(prefs: PlusPrefs, now: Long, change: (Morning) -> Morning): Boolean {

@@ -74,10 +74,17 @@ object Updater {
 
     /** Checks and, if there is a newer build, downloads and installs it. Returns a status line. */
     /** Never update while the alarm rings, during a wake-up check or routine scan, or close to the alarm. */
-    private fun isBadMomentToUpdate(context: Context, prefs: PlusPrefs): Boolean {
+    private suspend fun isBadMomentToUpdate(context: Context, prefs: PlusPrefs): Boolean {
         val now = System.currentTimeMillis()
         val next = prefs.nextAlarmMillis
-        return Upstream.isAlarmRinging(context) ||
+        val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        // An update restarts the app and its guard: never in the middle of a morning (a snooze,
+        // the challenges, an alarm not yet scanned), and only in the day, far from any alarm.
+        val morning = com.sweak.qralarm.plus.stats.WakeLog.current(prefs, now)?.let { !it.isUp } == true
+        val snoozed = runCatching { Upstream.allAlarms(context).any { Upstream.isAlarmSnoozed(it) || it.isAlarmRunning } }.getOrDefault(true)
+        return hour !in 10..21 || morning || snoozed ||
+            com.sweak.qralarm.plus.wake.WakeMission.isActive(prefs, now) ||
+            Upstream.isAlarmRinging(context) ||
             prefs.isWakeCheckPending(now) ||
             prefs.isRoutineLockActive(now) ||
             (next > 0 && next - now in 0..2 * 3_600_000L)
@@ -94,6 +101,7 @@ object Updater {
                 !manual && isBadMomentToUpdate(context, prefs) ->
                     "Hay versión nueva; se instalará más tarde, lejos de la alarma ($time)"
                 else -> {
+                    com.sweak.qralarm.plus.stats.MorningDiary.log(prefs, "Actualizando a ${latest.name}")
                     val apk = download(context, latest.apkUrl)
                     install(context, apk)
                     "Instalando ${latest.name} ($time)"
@@ -214,8 +222,9 @@ object UpdateScheduler {
         try {
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                 "despertar-plus-update",
-                ExistingPeriodicWorkPolicy.KEEP,
-                PeriodicWorkRequestBuilder<UpdateWorker>(24, TimeUnit.HOURS)
+                // Every 6 h: an update put off (night, a morning in progress) gets another chance the same day.
+                ExistingPeriodicWorkPolicy.UPDATE,
+                PeriodicWorkRequestBuilder<UpdateWorker>(6, TimeUnit.HOURS)
                     .setInitialDelay(1, TimeUnit.HOURS)
                     .build()
             )
