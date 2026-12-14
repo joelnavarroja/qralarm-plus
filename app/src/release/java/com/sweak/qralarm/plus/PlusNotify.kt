@@ -30,6 +30,43 @@ object PlusNotify {
         "despertar_updates" to GROUP_APP
     )
 
+    /**
+     * Makes a reminder feel like yours: a photo of your vision board (a different one each day) or
+     * of the prize you are after, big when the notification opens, and how many days you have won.
+     */
+    fun dress(context: Context, builder: androidx.core.app.NotificationCompat.Builder, text: String) {
+        runCatching {
+            val prefs = PlusPrefs(context)
+            val vision = com.sweak.qralarm.plus.mind.VisionBoard.photos(context)
+            val file = vision.takeIf { it.isNotEmpty() }?.let { it[Math.floorMod((System.currentTimeMillis() / 86_400_000L).toInt(), it.size)] }
+                ?: com.sweak.qralarm.plus.stats.Rewards.next(prefs)?.reward?.photo?.let { com.sweak.qralarm.plus.stats.Rewards.photoFile(context, it) }
+            if (file != null) {
+                val picture = decode(file, 960)
+                val thumb = decode(file, 192)
+                if (picture != null) {
+                    builder.setStyle(
+                        androidx.core.app.NotificationCompat.BigPictureStyle()
+                            .bigPicture(picture)
+                            .bigLargeIcon(null as android.graphics.Bitmap?)
+                            .setSummaryText(text)
+                    )
+                    if (thumb != null) builder.setLargeIcon(thumb)
+                }
+            }
+            val won = com.sweak.qralarm.plus.stats.Rewards.status(prefs).won
+            if (won > 1) builder.setSubText("🔥 $won días ganados")
+        }
+    }
+
+    /** [file] scaled down to about [size] px on its long side. */
+    private fun decode(file: java.io.File, size: Int): android.graphics.Bitmap? {
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(file.path, bounds)
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= size) sample *= 2
+        return android.graphics.BitmapFactory.decodeFile(file.path, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
+    }
+
     /** Creates the groups and puts every channel that has none yet in its group. */
     fun organize(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return

@@ -260,6 +260,8 @@ private fun HomeScreen(scope: ModuleScope) {
 
         item(key = "wins") { WinsCard(scope) }
 
+        if (!scope.prefs.madeItYours) item(key = "yours") { MakeItYoursCard(scope) }
+
         item(key = "now") { NowCard(scope) }
 
         // What matters at this hour goes first: the day by day, the alarm at night.

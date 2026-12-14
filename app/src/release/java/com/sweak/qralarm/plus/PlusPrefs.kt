@@ -138,6 +138,10 @@ class PlusPrefs(context: Context) {
     var missionExtras: Set<String>
         get() = sp.getStringSet("mission_extras", null) ?: setOf("gratitude", "breath", "glass")
         set(v) = sp.edit { putStringSet("mission_extras", v) }
+    /** Every piece of «Haz tuya la app» was done once: celebrated, the card is gone. */
+    var madeItYours: Boolean
+        get() = sp.getBoolean("made_it_yours", false)
+        set(v) = sp.edit { putBoolean("made_it_yours", v) }
     /** The glass of cold water was added to the challenges once (Joel asked for it). */
     var glassAdded: Boolean
         get() = sp.getBoolean("glass_added", false)

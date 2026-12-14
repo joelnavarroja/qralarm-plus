@@ -109,6 +109,7 @@ object AlarmLike {
             }
         )
         manager.deleteNotificationChannel(OLD_CHANNEL_ID)
+        com.sweak.qralarm.plus.PlusNotify.dress(context, builder, text)
         val open = PendingIntent.getActivity(context, requestCode, screen, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         builder
             .setChannelId(CHANNEL_ID)
