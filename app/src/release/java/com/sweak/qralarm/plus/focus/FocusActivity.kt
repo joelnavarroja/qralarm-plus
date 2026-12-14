@@ -94,7 +94,20 @@ class FocusActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        visible = true
+    }
+
+    override fun onPause() {
+        visible = false
+        super.onPause()
+    }
+
     companion object {
+        /** On screen now: a phase ending here gets a soft bowl, not an alarm over it. */
+        @Volatile var visible = false
+
         fun launch(context: Context) {
             runCatching {
                 context.startActivity(
@@ -204,7 +217,7 @@ private fun Focus(onLeave: () -> Unit, onStop: () -> Unit) {
                 else if (Pomodoro.isLongBreak(prefs)) "Sal a caminar o estírate: te lo has ganado."
                 else "Levántate, bebe agua y mira lejos.",
                 accent = accent,
-                done = if (taskOpen) ({ Pomodoro.markTaskDone(context); tick++ }) else null
+                done = if (taskOpen) ({ com.sweak.qralarm.plus.alert.AlarmLike.silence(context); Pomodoro.markTaskDone(context); tick++ }) else null
             )
             Spacer(Modifier.weight(1f))
             Garden(grownToday, prefs.focusDailyGoal)
@@ -213,12 +226,12 @@ private fun Focus(onLeave: () -> Unit, onStop: () -> Unit) {
                 TextButton(onClick = onStop) { Text("Necesito parar", color = Ink.copy(alpha = 0.4f)) }
             } else {
                 Button(
-                    onClick = { Pomodoro.start(context, prefs.focusTask, prefs.focusGoalId); tick++ },
+                    onClick = { com.sweak.qralarm.plus.alert.AlarmLike.silence(context); Pomodoro.start(context, prefs.focusTask, prefs.focusGoalId); tick++ },
                     colors = ButtonDefaults.buttonColors(containerColor = Leaf, contentColor = Color(0xFF0B1F18)),
                     shape = RoundedCornerShape(20.dp),
                     modifier = Modifier.fillMaxWidth().height(58.dp)
                 ) { Text("Plantar la siguiente", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) }
-                TextButton(onClick = { Pomodoro.endBreak(context); onLeave() }) { Text("Terminar por ahora", color = Ink.copy(alpha = 0.6f)) }
+                TextButton(onClick = { com.sweak.qralarm.plus.alert.AlarmLike.silence(context); Pomodoro.endBreak(context); onLeave() }) { Text("Terminar por ahora", color = Ink.copy(alpha = 0.6f)) }
             }
         }
     }

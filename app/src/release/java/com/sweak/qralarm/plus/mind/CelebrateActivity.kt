@@ -127,6 +127,8 @@ class CelebrateActivity : ComponentActivity() {
         const val KIND_WEEK_GOAL = "week_goal"
         const val KIND_WEEK_ALL = "week_all"
         const val KIND_WEEK_PLANNED = "week_planned"
+        const val KIND_WORD = "word"
+        const val KIND_WORD_ALL = "word_all"
         private const val EXTRA_KIND = "kind"
         private const val EXTRA_WHAT = "what"
 
@@ -150,6 +152,21 @@ class CelebrateActivity : ComponentActivity() {
             launch(context, if (plan.isNotEmpty() && plan.all { it.done }) KIND_ALL_GOALS else KIND_GOAL, goalText)
         }
 
+        /** A commitment of Palabra dada kept: the last one of the day gets the bigger celebration. */
+        fun wordDone(context: Context, item: WordItem) {
+            val prefs = PlusPrefs(context)
+            val daily = Word.items(prefs).filter { !it.weekly }
+            val all = !item.weekly && daily.isNotEmpty() && daily.all { Word.isDone(prefs, it) }
+            launch(context, if (all) KIND_WORD_ALL else KIND_WORD, item.text)
+        }
+
+        /** Ticks [item] and, when it becomes kept, celebrates it. */
+        fun toggleWord(context: Context, item: WordItem) {
+            val prefs = PlusPrefs(context)
+            Word.toggle(prefs, item)
+            if (Word.isDone(prefs, item)) wordDone(context, item)
+        }
+
         /** One of the "if there is time" extras: a smaller win, still felt. */
         fun extraDone(context: Context, goalText: String) = launch(context, KIND_EXTRA, goalText)
     }
@@ -164,6 +181,8 @@ private fun headline(kind: String) = when (kind) {
     CelebrateActivity.KIND_WEEK_GOAL -> "Objetivo de la semana"
     CelebrateActivity.KIND_WEEK_ALL -> "¡Semana cumplida!"
     CelebrateActivity.KIND_WEEK_PLANNED -> "Semana preparada"
+    CelebrateActivity.KIND_WORD -> "Palabra cumplida"
+    CelebrateActivity.KIND_WORD_ALL -> "¡Has cumplido tu palabra!"
     else -> "¡Hecho!"
 }
 
@@ -176,6 +195,8 @@ private fun tint(kind: String) = when (kind) {
     CelebrateActivity.KIND_EXTRA -> Color(0xFF7FD8C9)
     CelebrateActivity.KIND_WEEK_GOAL, CelebrateActivity.KIND_WEEK_PLANNED -> Color(0xFFFF9EC7)
     CelebrateActivity.KIND_WEEK_ALL -> Color(0xFFFFC94D)
+    CelebrateActivity.KIND_WORD -> Color(0xFF9FD3FF)
+    CelebrateActivity.KIND_WORD_ALL -> Color(0xFFFFC94D)
     else -> Color(0xFF5BD08A)
 }
 
@@ -184,7 +205,7 @@ private fun symbol(kind: String): ImageVector = when (kind) {
     CelebrateActivity.KIND_MORNING -> Icons.Rounded.WbSunny
     CelebrateActivity.KIND_NIGHT -> Icons.Rounded.NightsStay
     CelebrateActivity.KIND_CREED -> Icons.Rounded.Explore
-    CelebrateActivity.KIND_WEEK_ALL -> Icons.Rounded.EmojiEvents
+    CelebrateActivity.KIND_WEEK_ALL, CelebrateActivity.KIND_WORD_ALL -> Icons.Rounded.EmojiEvents
     else -> Icons.Rounded.Check
 }
 
@@ -235,6 +256,8 @@ private fun Celebration(kind: String, what: String, onClose: () -> Unit) {
             if ((kind == CelebrateActivity.KIND_GOAL || kind == CelebrateActivity.KIND_ALL_GOALS) && goals.isNotEmpty())
                 "${goals.count { it.done }}/${goals.size} objetivos" else null,
             if (kind == CelebrateActivity.KIND_EXTRA && extras.isNotEmpty()) "${extras.count { it.done }}/${extras.size} extras" else null,
+            if (kind == CelebrateActivity.KIND_WORD || kind == CelebrateActivity.KIND_WORD_ALL)
+                Word.progress(prefs).first.let { (d, t) -> if (t > 0) "$d/$t de tu palabra" else null } else null,
             if (wins.achieved > 0) "${wins.achieved}/${wins.possible} victorias" else null,
             if (wins.won) "Día ganado" else null,
             if (streak > 1) "Racha de $streak días" else null

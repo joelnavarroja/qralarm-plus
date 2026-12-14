@@ -759,10 +759,10 @@ private fun WordLines(scope: ModuleScope) {
         items.sortedBy { if (it.minute < 0) Int.MAX_VALUE else it.minute }.forEach { item ->
             val checked = remember(scope.version) { com.sweak.qralarm.plus.mind.Word.isDone(prefs, item) }
             Row(
-                Modifier.fillMaxWidth().clickable { com.sweak.qralarm.plus.mind.Word.toggle(prefs, item); scope.refresh() },
+                Modifier.fillMaxWidth().clickable { com.sweak.qralarm.plus.mind.CelebrateActivity.toggleWord(scope.context, item); scope.refresh() },
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Checkbox(checked = checked, onCheckedChange = { com.sweak.qralarm.plus.mind.Word.toggle(prefs, item); scope.refresh() })
+                Checkbox(checked = checked, onCheckedChange = { com.sweak.qralarm.plus.mind.CelebrateActivity.toggleWord(scope.context, item); scope.refresh() })
                 Text(
                     item.text,
                     style = MaterialTheme.typography.bodyLarge.copy(textDecoration = if (checked) TextDecoration.LineThrough else null),

@@ -7,8 +7,17 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 
-/** One goal for a week, ticked when it is done. */
-class WeekGoal(val text: String, val done: Boolean = false)
+/**
+ * One goal for a week, ticked when it is done. A goal with a number ("Gym 4 veces", "7 roleplays")
+ * is counted day by day ([count] of [target]) and done when it gets there: progress shows all week.
+ */
+class WeekGoal(val text: String, val done: Boolean = false, val target: Int = 0, val count: Int = 0) {
+    val numeric: Boolean get() = target > 1
+    /** 0..1, for the bars. */
+    val fraction: Float get() = if (numeric) (count.toFloat() / target).coerceIn(0f, 1f) else if (done) 1f else 0f
+    /** «3/7» for a counted goal, null for a yes/no one. */
+    val tally: String? get() = if (numeric) "$count/$target" else null
+}
 
 /**
  * The Sunday review: what went well, what held you back, what you change, and the 3 goals of the
@@ -64,7 +73,10 @@ object WeeklyReview {
                 change = o.optString("change"),
                 goals = (0 until goals.length()).map { j ->
                     val g = goals.getJSONObject(j)
-                    WeekGoal(g.getString("text"), g.optBoolean("done"))
+                    val text = g.getString("text")
+                    val target = if (g.has("target")) g.optInt("target") else guessTarget(text)
+                    val count = g.optInt("count")
+                    WeekGoal(text, if (target > 1) count >= target else g.optBoolean("done"), target, count)
                 },
                 at = o.optLong("at"),
                 score = o.optInt("score"),
@@ -80,7 +92,9 @@ object WeeklyReview {
                     JSONObject()
                         .put("week", r.week).put("well", r.wentWell).put("held", r.heldBack).put("change", r.change).put("at", r.at)
                         .put("score", r.score).put("treat", r.treat)
-                        .put("goals", JSONArray().apply { r.goals.forEach { put(JSONObject().put("text", it.text).put("done", it.done)) } })
+                        .put("goals", JSONArray().apply {
+                            r.goals.forEach { put(JSONObject().put("text", it.text).put("done", it.done).put("target", it.target).put("count", it.count)) }
+                        })
                 )
             }
         }.toString()
@@ -107,10 +121,26 @@ object WeeklyReview {
         return all(prefs).lastOrNull { it.week < week }
     }
 
+    /** Ticks a yes/no goal; a counted one goes one up (or one down once it is done). */
     fun toggleGoal(prefs: PlusPrefs, week: String, index: Int) {
         val review = all(prefs).firstOrNull { it.week == week } ?: return
+        val goal = review.goals.getOrNull(index) ?: return
+        if (goal.numeric) return stepGoal(prefs, week, index, if (goal.done) -1 else 1)
         put(prefs, review.withGoals(review.goals.mapIndexed { i, g -> if (i == index) WeekGoal(g.text, !g.done) else g }))
     }
+
+    /** A counted goal one step up or down (today's gym, one more roleplay…). */
+    fun stepGoal(prefs: PlusPrefs, week: String, index: Int, delta: Int) {
+        val review = all(prefs).firstOrNull { it.week == week } ?: return
+        put(prefs, review.withGoals(review.goals.mapIndexed { i, g ->
+            if (i != index || !g.numeric) g
+            else (g.count + delta).coerceIn(0, 99).let { c -> WeekGoal(g.text, c >= g.target, g.target, c) }
+        }))
+    }
+
+    /** The number in a goal ("Gym 4 veces" → 4), when it reads as how many times: 2 to 50. */
+    fun guessTarget(text: String): Int =
+        Regex("""(?<![\d:.,])(\d{1,2})(?![\d:.,%€])(?!\s*(?:min|minutos|h\b|horas|seg|€|euros|kg|%))""", RegexOption.IGNORE_CASE).find(text)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it in 2..50 } ?: 0
 
     /** Weeks in a row (ending this one or the last) with a review done. */
     fun streak(prefs: PlusPrefs, now: Long = System.currentTimeMillis()): Int {

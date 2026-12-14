@@ -282,7 +282,7 @@ private fun GoodMorning(withRoutine: Boolean, onClose: () -> Unit) {
         if (weekGoals.isNotEmpty()) {
             SettingsGroup("Tu semana: ${weekGoals.count { it.done }} de ${weekGoals.size}") {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    weekGoals.forEach { g -> Text((if (g.done) "✓ " else "· ") + g.text, style = MaterialTheme.typography.bodyLarge) }
+                    weekGoals.forEach { g -> Text((if (g.done) "✓ " else "· ") + g.text + (g.tally?.let { " · $it" } ?: ""), style = MaterialTheme.typography.bodyLarge) }
                 }
             }
         }

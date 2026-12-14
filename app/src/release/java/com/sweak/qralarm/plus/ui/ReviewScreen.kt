@@ -1,5 +1,6 @@
 package com.sweak.qralarm.plus.ui
 
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -337,7 +338,9 @@ private fun ReviewWizard(scope: ModuleScope, close: () -> Unit) {
                 heldBack = held.value.trim(),
                 change = if (w.isNotEmpty() && d.isNotEmpty()) "Cuando $w, voy a $d" else d.ifEmpty { w },
                 goals = goals.map { it.value.trim() }.filter { it.isNotEmpty() }.mapIndexed { i, text ->
-                    WeekGoal(text, existing?.goals?.getOrNull(i)?.takeIf { it.text == text }?.done ?: false)
+                    val kept = existing?.goals?.getOrNull(i)?.takeIf { it.text == text }
+                    val target = kept?.target ?: WeeklyReview.guessTarget(text)
+                    WeekGoal(text, kept?.done ?: false, target, kept?.count ?: 0)
                 },
                 at = System.currentTimeMillis(),
                 score = score,
@@ -397,7 +400,7 @@ private fun ReviewWizard(scope: ModuleScope, close: () -> Unit) {
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Checkbox(checked = goal.done, onCheckedChange = null)
-                                    Text(goal.text, style = MaterialTheme.typography.bodyLarge)
+                                    Text(goal.text + (goal.tally?.let { " · $it" } ?: ""), style = MaterialTheme.typography.bodyLarge)
                                 }
                             }
                             if (prev.treat.isNotBlank()) {
@@ -547,17 +550,57 @@ internal fun WeekGoalsCard(scope: ModuleScope) {
     SettingsGroup("Esta semana · ${review.goals.count { it.done }} de ${review.goals.size}") {
         review.goals.forEachIndexed { i, goal ->
             if (i > 0) RowDivider()
-            Row(
+            // Done now: the goal's own moment; the last one, the week's.
+            fun celebrateIfDone() {
+                val after = WeeklyReview.current(prefs)
+                if (after?.goals?.getOrNull(i)?.done != true || goal.done) return
+                CelebrateActivity.launch(
+                    context,
+                    if (after.allDone) CelebrateActivity.KIND_WEEK_ALL else CelebrateActivity.KIND_WEEK_GOAL,
+                    if (after.allDone && review.treat.isNotBlank()) "Te has ganado: ${review.treat}" else goal.text
+                )
+            }
+            if (goal.numeric) {
+                Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            (if (goal.done) "✓ " else "") + goal.text,
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = if (goal.done) FontWeight.SemiBold else FontWeight.Normal,
+                            modifier = Modifier.weight(1f)
+                        )
+                        androidx.compose.material3.IconButton(
+                            onClick = { WeeklyReview.stepGoal(prefs, review.week, i, -1); scope.refresh() },
+                            enabled = goal.count > 0
+                        ) { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Rounded.Remove, contentDescription = "Uno menos") }
+                        Text(goal.tally.orEmpty(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Gold)
+                        androidx.compose.material3.FilledTonalButton(
+                            onClick = {
+                                WeeklyReview.stepGoal(prefs, review.week, i, 1)
+                                // Every step is felt: a bowl; reaching the number, the celebration.
+                                com.sweak.qralarm.plus.mind.Soundscape.bowl(0.6f)
+                                celebrateIfDone()
+                                scope.refresh()
+                            },
+                            modifier = Modifier.padding(start = 8.dp)
+                        ) { Text("+1") }
+                    }
+                    // One block per time: the week fills up in front of you.
+                    Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        repeat(goal.target.coerceAtMost(30)) { k ->
+                            Box(
+                                Modifier.weight(1f).height(8.dp).background(
+                                    if (k < goal.count) Gold else Gold.copy(alpha = 0.18f),
+                                    androidx.compose.foundation.shape.RoundedCornerShape(4.dp)
+                                )
+                            )
+                        }
+                    }
+                }
+            } else Row(
                 Modifier.fillMaxWidth().clickable {
                     WeeklyReview.toggleGoal(prefs, review.week, i)
-                    if (!goal.done) {
-                        val after = WeeklyReview.current(prefs)
-                        CelebrateActivity.launch(
-                            context,
-                            if (after?.allDone == true) CelebrateActivity.KIND_WEEK_ALL else CelebrateActivity.KIND_WEEK_GOAL,
-                            if (after?.allDone == true && review.treat.isNotBlank()) "Te has ganado: ${review.treat}" else goal.text
-                        )
-                    }
+                    celebrateIfDone()
                     scope.refresh()
                 }.padding(horizontal = 8.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -569,7 +612,7 @@ internal fun WeekGoalsCard(scope: ModuleScope) {
         }
         if (review.goals.isNotEmpty()) {
             LinearProgressIndicator(
-                progress = { review.goals.count { it.done } / review.goals.size.toFloat() },
+                progress = { review.goals.sumOf { it.fraction.toDouble() }.toFloat() / review.goals.size },
                 color = Gold,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
             )

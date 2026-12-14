@@ -344,6 +344,11 @@ object Pomodoro {
 
     private fun notifyDone(context: Context, title: String, text: String, startAgain: Boolean, canFinish: Boolean = false) {
         val prefs = PlusPrefs(context)
+        // Watching the pomodoro screen (and it carries on there, into the break): a bowl is enough.
+        if (FocusActivity.visible && prefs.focusPhase != IDLE) {
+            com.sweak.qralarm.plus.mind.Soundscape.bowl()
+            return
+        }
         val builder = NotificationCompat.Builder(context, CHANNEL_DONE)
             .setSmallIcon(R.drawable.ic_qralarm)
             .setColor(com.sweak.qralarm.plus.PlusNotify.ACCENT)
@@ -378,7 +383,8 @@ object Pomodoro {
             },
             close = if (startAgain) "Ahora no" else "Vale"
         )
-        AlarmLike.show(context, NOTIFICATION_DONE, builder, screen, RC_ALERT)
+        // Rings once: a pomodoro's end never comes back again and again like a missed alarm.
+        AlarmLike.show(context, NOTIFICATION_DONE, builder, screen, RC_ALERT, canRepeat = false)
     }
 }
 

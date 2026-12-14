@@ -67,7 +67,7 @@ internal fun WordSection(onChange: () -> Unit = {}) {
             group.forEachIndexed { index, item ->
                 if (index > 0) RowDivider()
                 WordRow(item, remember(version) { Word.isDone(prefs, item) }, minimumDay && !item.weekly,
-                    onToggle = { Word.toggle(prefs, item); changed() },
+                    onToggle = { com.sweak.qralarm.plus.mind.CelebrateActivity.toggleWord(context, item); changed() },
                     onEdit = { editing = item })
             }
             if (group.isNotEmpty()) RowDivider()
