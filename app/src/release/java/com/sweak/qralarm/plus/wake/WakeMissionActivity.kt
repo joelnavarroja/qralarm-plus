@@ -110,6 +110,11 @@ private fun MissionScreen(onClose: () -> Unit) {
     var reading by remember { mutableStateOf(false) }
     // The glass: «Empezar» gives 20 s to drink it before «Me lo he bebido» unlocks.
     var glassLeft by remember { mutableStateOf(-1) }
+    // Cold water with no washbasin code: 30 s to go and do it, then «Me la he lavado».
+    var waterLeft by remember { mutableStateOf(-1) }
+    LaunchedEffect(waterLeft > 0) {
+        while (waterLeft > 0) { delay(1_000); waterLeft-- }
+    }
     LaunchedEffect(glassLeft > 0) {
         while (glassLeft > 0) { delay(1_000); glassLeft-- }
     }
@@ -263,19 +268,33 @@ private fun MissionScreen(onClose: () -> Unit) {
                 Challenge(
                     Icons.Rounded.AcUnit,
                     "Agua fría",
-                    "Ve al lavabo, agua fría en la cara y la nuca, y escanea el código que hay allí.",
+                    if (WakeMission.waterHasCode(prefs)) "Ve al lavabo, agua fría en la cara y la nuca, y escanea el código que hay allí."
+                    else "Ve al lavabo: agua fría en la cara y la nuca. Despierta de golpe.",
                     done = prefs.missionWaterDone,
                     progress = if (prefs.missionWaterDone) 1f else 0f,
                     status = if (prefs.missionWaterDone) "Hecho" else null
                 ) {
                     if (!prefs.missionWaterDone && active) {
-                        Button(
-                            onClick = {
-                                WakeMission.onScanning()
-                                scan.launch(prefs.missionWaterCode to "Escanea el código del lavabo")
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = Hot, contentColor = Color.Black)
-                        ) { Text("Escanear el código", fontWeight = FontWeight.Bold) }
+                        if (WakeMission.waterHasCode(prefs)) {
+                            Button(
+                                onClick = {
+                                    WakeMission.onScanning()
+                                    scan.launch(prefs.missionWaterCode to "Escanea el código del lavabo")
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = Hot, contentColor = Color.Black)
+                            ) { Text("Escanear el código", fontWeight = FontWeight.Bold) }
+                        } else if (waterLeft < 0) {
+                            Button(
+                                onClick = { WakeMission.onWaterStart(); waterLeft = 30 },
+                                colors = ButtonDefaults.buttonColors(containerColor = Hot, contentColor = Color.Black)
+                            ) { Text("Voy al lavabo", fontWeight = FontWeight.Bold) }
+                        } else {
+                            Button(
+                                onClick = { WakeMission.onWater(context); waterLeft = -1 },
+                                enabled = waterLeft == 0,
+                                colors = ButtonDefaults.buttonColors(containerColor = Hot, contentColor = Color.Black)
+                            ) { Text(if (waterLeft > 0) "Agua fría… $waterLeft s" else "Me la he lavado", fontWeight = FontWeight.Bold) }
+                        }
                     }
                 }
             }

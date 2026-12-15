@@ -677,14 +677,14 @@ private fun MissionSettings(scope: ModuleScope) {
                 "Agua fría en la cara",
                 prefs.missionWater,
                 editable || !prefs.missionWater,
-                "Pega un código junto al lavabo: después de mojarte la cara, lo escaneas."
+                "Agua fría en la cara y la nuca. Con un código junto al lavabo, lo escaneas allí; sin él, lo confirmas a los 30 s."
             ) { prefs.missionWater = it; scope.refresh() }
             if (prefs.missionWater) {
                 RowDivider()
                 val code = prefs.missionWaterCode
                 ActionSetting(
                     "Código del lavabo",
-                    if (code == null) "Sin código, este reto no se pide. Imprime o pega cualquier QR o código de barras junto al lavabo."
+                    if (code == null) "Opcional: con un código junto al lavabo, tendrás que ir hasta allí para escanearlo."
                     else "Registrado.",
                     "Registrar",
                     ok = code != null,

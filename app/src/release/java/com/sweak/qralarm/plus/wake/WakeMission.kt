@@ -44,7 +44,9 @@ object WakeMission {
     private var running = false
 
     fun squatsNeeded(prefs: PlusPrefs) = prefs.missionSquats.coerceAtLeast(0)
-    fun waterNeeded(prefs: PlusPrefs) = prefs.missionWater && !prefs.missionWaterCode.isNullOrBlank()
+    /** Cold water on the face: with the washbasin code, scanned there; without one, confirmed after 30 s. */
+    fun waterNeeded(prefs: PlusPrefs) = prefs.missionWater
+    fun waterHasCode(prefs: PlusPrefs) = !prefs.missionWaterCode.isNullOrBlank()
 
     fun isEnabled(prefs: PlusPrefs) =
         prefs.missionEnabled &&
@@ -150,6 +152,9 @@ object WakeMission {
 
     /** About to scan the washbasin code: quiet so the camera is not a fight. */
     fun onScanning() = quiet(QUIET_WHILE_SCANNING_MS)
+
+    /** Off to the washbasin (no code): quiet while you go and come back. */
+    fun onWaterStart() = quiet(45_000L)
 
     fun onSquats(context: Context, total: Int) {
         val prefs = PlusPrefs(context)

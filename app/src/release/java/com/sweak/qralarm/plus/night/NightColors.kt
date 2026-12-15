@@ -108,6 +108,8 @@ class PlusInit : ContentProvider() {
         NightColors.register(app)
         GuardHeal.heal(app)
         com.sweak.qralarm.plus.PlusNotify.organize(app)
+        // The alarm rings in this process: watch it here too, in case the protection is off.
+        com.sweak.qralarm.plus.guard.RingWatch.start(app)
         return true
     }
 
