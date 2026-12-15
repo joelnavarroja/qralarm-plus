@@ -22,6 +22,10 @@ enum class Exercise(val key: String, val label: String, val unit: String, val ho
     STEPS(
         "steps", "Pasos", "pasos",
         "Camina con el móvil en la mano o en el bolsillo. Cuenta el sensor de pasos del móvil."
+    ),
+    PUSHUPS(
+        "pushups", "Flexiones", "flexiones",
+        "Deja el móvil en el suelo, pantalla arriba, bajo tu cara. Cada vez que bajas hasta casi tocarlo y subes, cuenta una."
     );
 
     companion object {

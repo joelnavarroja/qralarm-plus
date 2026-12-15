@@ -666,6 +666,18 @@ private fun MissionSettings(scope: ModuleScope) {
                 onIncrease = { prefs.missionSquats = n + 5; scope.refresh() }
             )
             RowDivider()
+            val p = prefs.missionPushups
+            StepperSetting(
+                "Flexiones",
+                if (p == 0) "No" else "$p",
+                true,
+                "Móvil en el suelo bajo tu cara: el sensor de proximidad cuenta cada una.",
+                canDecrease = editable && p > 0,
+                canIncrease = p < 50,
+                onDecrease = { prefs.missionPushups = (p - 5).coerceAtLeast(0); scope.refresh() },
+                onIncrease = { prefs.missionPushups = p + 5; scope.refresh() }
+            )
+            RowDivider()
             SwitchSetting(
                 "Encender la luz",
                 prefs.missionLight,

@@ -30,12 +30,17 @@ class MoveCounter(private val context: Context, private val exercise: Exercise, 
     val available: Boolean = when (exercise) {
         Exercise.STEPS -> manager?.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR) != null
         Exercise.SQUATS -> manager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) != null
+        Exercise.PUSHUPS -> manager?.getDefaultSensor(Sensor.TYPE_PROXIMITY) != null
     }
 
     fun start() {
         val m = manager ?: return
         when (exercise) {
             Exercise.STEPS -> m.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR)?.let { m.registerListener(this, it, SensorManager.SENSOR_DELAY_FASTEST) }
+            Exercise.PUSHUPS -> m.getDefaultSensor(Sensor.TYPE_PROXIMITY)?.let {
+                nearBelow = it.maximumRange
+                m.registerListener(this, it, SensorManager.SENSOR_DELAY_FASTEST)
+            }
             Exercise.SQUATS -> {
                 val linear = m.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION)
                 val gravity = m.getDefaultSensor(Sensor.TYPE_GRAVITY)
@@ -59,6 +64,7 @@ class MoveCounter(private val context: Context, private val exercise: Exercise, 
     override fun onSensorChanged(event: SensorEvent) {
         when (event.sensor.type) {
             Sensor.TYPE_STEP_DETECTOR -> bump()
+            Sensor.TYPE_PROXIMITY -> pushupSample(event.values[0], event.timestamp)
             Sensor.TYPE_GRAVITY -> event.values.copyInto(g)
             Sensor.TYPE_LINEAR_ACCELERATION -> squatSample(event.values[0], event.values[1], event.values[2], event.timestamp)
             Sensor.TYPE_ACCELEROMETER -> {
@@ -73,6 +79,31 @@ class MoveCounter(private val context: Context, private val exercise: Exercise, 
     private fun bump() {
         count++
         onCount(count)
+    }
+
+    // --- Push-ups ----------------------------------------------------------------------------
+
+    /** The proximity sensor reads "near" below this (most phones: 0 near, max range far). */
+    private var nearBelow = 5f
+    private var nearSince = -1L
+    private var lastRep = 0L
+
+    /**
+     * Face (or chest) comes close to the phone on the floor and goes away again: one push-up.
+     * It must stay close a moment (not a hand passing over) and reps are at least 0.7 s apart.
+     */
+    private fun pushupSample(distance: Float, timestamp: Long) {
+        val near = distance < nearBelow
+        if (near) {
+            if (nearSince < 0) nearSince = timestamp
+        } else if (nearSince >= 0) {
+            val held = (timestamp - nearSince) / 1_000_000L
+            nearSince = -1L
+            if (held in 150L..4_000L && (timestamp - lastRep) / 1_000_000L > 700L) {
+                lastRep = timestamp
+                bump()
+            }
+        }
     }
 
     // --- Squats ------------------------------------------------------------------------------

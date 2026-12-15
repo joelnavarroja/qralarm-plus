@@ -101,6 +101,9 @@ private fun MissionScreen(onClose: () -> Unit) {
 
     val squatsNeeded = WakeMission.squatsNeeded(prefs)
     val squats = prefs.missionSquatsDone.coerceAtMost(squatsNeeded)
+    val pushupsNeeded = WakeMission.pushupsNeeded(prefs)
+    val pushups = prefs.missionPushupsDone.coerceAtMost(pushupsNeeded)
+    var noProximity by remember { mutableStateOf(false) }
     val lightNeeded = prefs.missionLight
     val waterNeeded = WakeMission.waterNeeded(prefs)
     val active = prefs.missionSince > 0
@@ -138,6 +141,21 @@ private fun MissionScreen(onClose: () -> Unit) {
         if (!counter.available) {
             noCounter = true
             WakeMission.skipSquats(context)
+        } else counter.start()
+        onDispose { counter.stop() }
+    }
+
+    // Push-ups: the phone on the floor under the face; the proximity sensor counts.
+    DisposableEffect(pushupsNeeded) {
+        if (pushupsNeeded <= 0 || prefs.missionPushupsDone >= pushupsNeeded) return@DisposableEffect onDispose { }
+        val base = prefs.missionPushupsDone
+        val counter = MoveCounter(context, Exercise.PUSHUPS) { n ->
+            view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+            WakeMission.onPushups(context, base + n)
+        }
+        if (!counter.available) {
+            noProximity = true
+            WakeMission.skipPushups(context)
         } else counter.start()
         onDispose { counter.stop() }
     }
@@ -252,6 +270,17 @@ private fun MissionScreen(onClose: () -> Unit) {
                     done = squats >= squatsNeeded,
                     progress = squats.toFloat() / squatsNeeded,
                     status = "$squats / $squatsNeeded"
+                )
+            }
+            if (pushupsNeeded > 0) {
+                Challenge(
+                    Icons.Rounded.FitnessCenter,
+                    "Flexiones",
+                    if (noProximity) "Este móvil no puede contarlas: reto saltado."
+                    else "Deja el móvil en el suelo, pantalla arriba, bajo tu cara. Baja hasta casi tocarlo y sube: cuenta cada una.",
+                    done = pushups >= pushupsNeeded,
+                    progress = pushups.toFloat() / pushupsNeeded,
+                    status = "$pushups / $pushupsNeeded"
                 )
             }
             if (lightNeeded) {
