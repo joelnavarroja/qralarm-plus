@@ -19,6 +19,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.clickable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -516,6 +518,7 @@ internal fun MissionScreen(scope: ModuleScope) {
         item { HushAndBackup(scope) }
         item { MissionSettings(scope) }
         item { MissionExtras(scope) }
+        item { AiExerciseSettings() }
         item {
             Note(
                 "Escanear el código es solo la primera mitad: la alarma sigue sonando hasta que haces estos retos. " +
@@ -604,6 +607,87 @@ private fun HushAndBackup(scope: ModuleScope) {
                 onClick = { prefs.backupCode = null; scope.refresh() },
                 modifier = Modifier.padding(start = 8.dp, bottom = 4.dp)
             ) { Text("Quitar el código de reserva") }
+        }
+    }
+}
+
+/**
+ * Exercises the sensors cannot see, counted by a cheap decision model from camera photos. The key
+ * is typed here and stays on the phone (VisionAi keeps it out of backups and of the repository).
+ */
+@Composable
+private fun AiExerciseSettings() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var provider by androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateOf(com.sweak.qralarm.plus.vision.VisionAi.provider(context))
+    }
+    var key by androidx.compose.runtime.remember(provider) {
+        androidx.compose.runtime.mutableStateOf(com.sweak.qralarm.plus.vision.VisionAi.key(context, provider))
+    }
+    var typed by androidx.compose.runtime.remember(provider) { androidx.compose.runtime.mutableStateOf("") }
+    SettingsGroup("Ejercicios con IA (prueba)") {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Text(
+                "La cámara manda una foto cada segundo a un modelo muy barato que dice si estás arriba o abajo, " +
+                    "y cuenta las repeticiones. Unas milésimas de dólar por sesión, con tu propia cuenta. " +
+                    "Las fotos van a sus servidores y no se guardan en el móvil.",
+                style = MaterialTheme.typography.bodySmall
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                com.sweak.qralarm.plus.vision.VisionAi.Provider.entries.forEach { p ->
+                    androidx.compose.material3.FilterChip(
+                        selected = p == provider,
+                        onClick = {
+                            com.sweak.qralarm.plus.vision.VisionAi.setProvider(context, p)
+                            provider = p
+                        },
+                        label = { Text(p.title) }
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            val current = key
+            if (current == null) {
+                androidx.compose.material3.OutlinedTextField(
+                    value = typed,
+                    onValueChange = { typed = it.trim() },
+                    label = { Text("Tu clave de ${provider.title}") },
+                    supportingText = { Text("Se crea en ${provider.where}. Se queda solo en este móvil.") },
+                    singleLine = true,
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                TextButton(
+                    enabled = typed.length >= 8,
+                    onClick = {
+                        com.sweak.qralarm.plus.vision.VisionAi.setKey(context, provider, typed)
+                        key = typed
+                        typed = ""
+                    }
+                ) { Text("Guardar la clave") }
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Clave guardada: " + com.sweak.qralarm.plus.vision.VisionAi.masked(current),
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = {
+                        com.sweak.qralarm.plus.vision.VisionAi.setKey(context, provider, null)
+                        key = null
+                    }) { Text("Quitar") }
+                }
+            }
+        }
+        com.sweak.qralarm.plus.vision.AiExercise.entries.forEach { e ->
+            RowDivider()
+            ActionSetting(
+                e.title,
+                "10 ${e.unit} contadas por la cámara.",
+                "Probar",
+                ok = null,
+                enabled = key != null
+            ) { com.sweak.qralarm.plus.vision.AiExerciseActivity.start(context, e) }
         }
     }
 }

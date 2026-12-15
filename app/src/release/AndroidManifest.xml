@@ -112,6 +112,13 @@
             android:turnScreenOn="true" />
 
         <activity
+            android:name=".plus.vision.AiExerciseActivity"
+            android:exported="false"
+            android:label="Ejercicio con IA"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.Despertar" />
+
+        <activity
             android:name=".plus.scan.CodeScanActivity"
             android:excludeFromRecents="true"
             android:exported="false"
