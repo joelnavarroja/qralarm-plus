@@ -140,12 +140,15 @@ internal fun WinsCard(scope: ModuleScope) {
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 today.wins.forEach { win ->
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.widthIn(min = 52.dp)) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
                         WinBadge(win)
                         Text(
                             win.kind.short(),
                             style = MaterialTheme.typography.labelSmall,
                             color = if (win.applies) LocalContentColor.current else muted(),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Visible,
                             modifier = Modifier.padding(top = 4.dp)
                         )
                     }

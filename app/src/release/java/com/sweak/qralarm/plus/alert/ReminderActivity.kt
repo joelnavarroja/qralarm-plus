@@ -45,7 +45,14 @@ import com.sweak.qralarm.plus.mind.Quote
 import com.sweak.qralarm.plus.mind.Quotes
 import com.sweak.qralarm.plus.plan.DayPlans
 import com.sweak.qralarm.plus.ui.PlusActivity
+import com.sweak.qralarm.plus.ui.CalmMoment
+import com.sweak.qralarm.plus.ui.CalmQuote
+import com.sweak.qralarm.plus.ui.CalmText
+import com.sweak.qralarm.plus.ui.CalmTitle
+import com.sweak.qralarm.plus.ui.Halo
+import com.sweak.qralarm.plus.ui.MainChoice
 import com.sweak.qralarm.plus.ui.PlusTheme
+import com.sweak.qralarm.plus.ui.QuietChoice
 import com.sweak.qralarm.plus.ui.dialogButtonColors
 import com.sweak.qralarm.plus.ui.muted
 import com.sweak.qralarm.plus.ui.plusAccent
@@ -218,67 +225,25 @@ private fun Reminder(
     onSecondary: () -> Unit,
     onClose: () -> Unit
 ) {
-    val (accent, onAccent) = plusAccent()
-    Column(
-        Modifier
-            .fillMaxSize()
-            .safeDrawingPadding()
-            .padding(horizontal = 28.dp, vertical = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+    CalmMoment(
+        choices = {
+            if (primary != null) MainChoice(primary, onClick = onPrimary)
+            if (secondary != null) QuietChoice(secondary, onClick = onSecondary)
+            QuietChoice(closeLabel, quiet = primary != null, onClick = onClose)
+        }
     ) {
-        Spacer(Modifier.weight(1f))
-        Box(
-            Modifier
-                .size(84.dp)
-                .background(LocalContentColor.current.copy(alpha = 0.12f), CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                when (kind) {
-                    ReminderActivity.KIND_FOCUS -> Icons.Rounded.Timer
-                    ReminderActivity.KIND_BEDTIME -> Icons.Rounded.Bedtime
-                    ReminderActivity.KIND_WEEK -> Icons.Rounded.DateRange
-                    ReminderActivity.KIND_KEY_DAY -> Icons.Rounded.EmojiEvents
-                    ReminderActivity.KIND_JOURNAL -> Icons.Rounded.EditNote
-                    else -> Icons.Rounded.NightsStay
-                },
-                contentDescription = null,
-                modifier = Modifier.size(42.dp)
-            )
-        }
-        Spacer(Modifier.height(24.dp))
-        Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
-        if (text.isNotBlank()) {
-            Text(
-                text,
-                style = MaterialTheme.typography.bodyLarge,
-                color = muted(),
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 12.dp)
-            )
-        }
-        if (quote != null) {
-            Spacer(Modifier.height(28.dp))
-            Text("«${quote.text}»", style = MaterialTheme.typography.bodyMedium, fontStyle = FontStyle.Italic, textAlign = TextAlign.Center, color = muted())
-            Text("— ${quote.author}", style = MaterialTheme.typography.bodySmall, color = muted(), modifier = Modifier.padding(top = 4.dp))
-        }
-        Spacer(Modifier.weight(1.3f))
-        if (primary != null) {
-            Button(
-                onClick = onPrimary,
-                colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = onAccent),
-                modifier = Modifier.fillMaxWidth().height(56.dp)
-            ) { Text(primary, style = MaterialTheme.typography.titleMedium) }
-            Spacer(Modifier.height(12.dp))
-        }
-        if (secondary != null) {
-            OutlinedButton(
-                onClick = onSecondary,
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = LocalContentColor.current),
-                modifier = Modifier.fillMaxWidth().height(52.dp)
-            ) { Text(secondary, style = MaterialTheme.typography.titleMedium) }
-            Spacer(Modifier.height(8.dp))
-        }
-        TextButton(colors = dialogButtonColors(), onClick = onClose) { Text(closeLabel) }
+        Halo(
+            when (kind) {
+                ReminderActivity.KIND_FOCUS -> Icons.Rounded.Timer
+                ReminderActivity.KIND_BEDTIME -> Icons.Rounded.Bedtime
+                ReminderActivity.KIND_WEEK -> Icons.Rounded.DateRange
+                ReminderActivity.KIND_KEY_DAY -> Icons.Rounded.EmojiEvents
+                ReminderActivity.KIND_JOURNAL -> Icons.Rounded.EditNote
+                else -> Icons.Rounded.NightsStay
+            }
+        )
+        CalmTitle(title)
+        if (text.isNotBlank()) CalmText(text)
+        if (quote != null) CalmQuote(quote)
     }
 }

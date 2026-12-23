@@ -220,19 +220,30 @@ internal fun GoalsEditor(day: String, showDone: Boolean, onFocus: ((Goal) -> Uni
 }
 
 /**
- * The smaller things of [day]: as many as you like (up to [DayPlans.MAX_EXTRAS]), with a tick.
- * They do not count for winning the day: the three above are what matters.
+ * The smaller things of [day]: as many as you like (up to [DayPlans.MAX_EXTRAS]), each with a tick
+ * and, like the goals, a time with its reminder and a pomodoro. They do not count for winning the
+ * day: the three above are what matters.
  */
 @Composable
-internal fun ExtrasEditor(day: String, showDone: Boolean) {
+internal fun ExtrasEditor(day: String, showDone: Boolean, onFocus: ((Goal) -> Unit)? = null, onChange: (List<Goal>) -> Unit = {}) {
     val context = LocalContext.current
     val prefs = remember { PlusPrefs(context) }
+    val focusManager = LocalFocusManager.current
     var extras by remember(day) { mutableStateOf(DayPlans.get(prefs, day).extrasWritten) }
+    var dirty by remember(day) { mutableStateOf(false) }
     var draft by remember(day) { mutableStateOf("") }
+    var picking by remember(day) { mutableStateOf<String?>(null) }
+    val pomodoros = remember(day) { FocusLog.load(prefs) }
+    val latestExtras by rememberUpdatedState(extras)
+    val latestDirty by rememberUpdatedState(dirty)
+
+    fun save(list: List<Goal>) = DayPlans.save(context, DayPlans.get(prefs, day).copy(extras = list))
 
     fun store(list: List<Goal>) {
         extras = list
-        DayPlans.save(context, DayPlans.get(prefs, day).copy(extras = list))
+        dirty = false
+        save(list)
+        onChange(list)
     }
 
     fun add() {
@@ -242,34 +253,94 @@ internal fun ExtrasEditor(day: String, showDone: Boolean) {
         draft = ""
     }
 
-    val extrasContext = androidx.compose.ui.platform.LocalContext.current
+    // What is typed is saved after a pause, and at the latest when leaving.
+    LaunchedEffect(extras) {
+        if (!dirty) return@LaunchedEffect
+        delay(400)
+        save(extras)
+        dirty = false
+    }
+    DisposableEffect(day) {
+        onDispose { if (latestDirty) save(latestExtras) }
+    }
+    // Ticked from a notification or its alert while away: show it, so typing does not undo it.
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(day, lifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME && !latestDirty) extras = DayPlans.get(prefs, day).extrasWritten
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+
     Column(Modifier.padding(vertical = 8.dp)) {
-        extras.forEach { goal ->
+        extras.forEachIndexed { index, goal ->
+            if (index > 0) RowDivider()
             Row(
-                Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
+                Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp, top = 4.dp),
+                verticalAlignment = Alignment.Top
             ) {
                 if (showDone) {
                     Checkbox(
                         checked = goal.done,
                         onCheckedChange = { done ->
                             store(extras.map { if (it.id == goal.id) it.copy(done = done) else it })
-                            if (done) CelebrateActivity.extraDone(extrasContext, goal.text)
+                            if (done) CelebrateActivity.extraDone(context, goal.text)
                         }
                     )
                 } else {
-                    Text("·", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 18.dp))
+                    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                        Text("·", style = MaterialTheme.typography.titleLarge)
+                    }
                 }
-                Text(
-                    goal.text,
-                    style = MaterialTheme.typography.bodyLarge.copy(
-                        textDecoration = if (goal.done) TextDecoration.LineThrough else null
-                    ),
-                    color = if (goal.done) muted() else LocalContentColor.current,
-                    modifier = Modifier.weight(1f)
-                )
+                Column(Modifier.weight(1f)) {
+                    androidx.compose.foundation.text.BasicTextField(
+                        value = goal.text,
+                        onValueChange = { value ->
+                            extras = extras.map { if (it.id == goal.id) it.copy(text = value.replace('\n', ' ').take(90)) else it }
+                            dirty = true
+                            onChange(extras)
+                        },
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(
+                            color = if (goal.done) muted() else LocalContentColor.current,
+                            textDecoration = if (goal.done) TextDecoration.LineThrough else null
+                        ),
+                        cursorBrush = androidx.compose.ui.graphics.SolidColor(LocalContentColor.current),
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { focusManager.clearFocus() }),
+                        modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 2.dp)
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val colors = AssistChipDefaults.assistChipColors(
+                            labelColor = LocalContentColor.current,
+                            leadingIconContentColor = LocalContentColor.current
+                        )
+                        val alerts = goal.hasTime && prefs.planRemind && !goal.done
+                        AssistChip(
+                            onClick = { focusManager.clearFocus(); picking = goal.id },
+                            label = { Text(DayPlans.timeLabel(goal) ?: "Poner hora") },
+                            leadingIcon = {
+                                Icon(
+                                    if (alerts) Icons.Rounded.NotificationsActive else Icons.Rounded.Schedule,
+                                    contentDescription = if (alerts) "Con aviso" else null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            },
+                            colors = colors
+                        )
+                        if (onFocus != null && goal.text.isNotBlank() && !goal.done) {
+                            val count = FocusLog.countForGoal(pomodoros, goal.id)
+                            AssistChip(
+                                onClick = { focusManager.clearFocus(); onFocus(goal) },
+                                label = { Text(if (count > 0) "Pomodoro · $count" else "Pomodoro") },
+                                leadingIcon = { Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                colors = colors
+                            )
+                        }
+                    }
+                }
                 IconButton(onClick = { store(extras.filter { it.id != goal.id }) }) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Quitar", tint = muted(), modifier = Modifier.size(18.dp))
+                    Icon(Icons.Rounded.Close, contentDescription = "Quitar «${goal.text}»", tint = muted(), modifier = Modifier.size(18.dp))
                 }
             }
         }
@@ -301,6 +372,25 @@ internal fun ExtrasEditor(day: String, showDone: Boolean) {
             )
         }
     }
+
+    extras.firstOrNull { it.id == picking }?.let { goal ->
+        GoalTimeDialog(
+            initialMinute = if (goal.hasTime) goal.minute else nextHour(prefs, showDone),
+            canClear = goal.hasTime,
+            onDismiss = { picking = null },
+            onSave = { minute ->
+                store(extras.map { if (it.id == goal.id) it.copy(minute = minute) else it })
+                picking = null
+            }
+        )
+    }
+}
+
+/** For something of [today], the next full hour; for tomorrow, 09:00. */
+private fun nextHour(prefs: PlusPrefs, today: Boolean): Int {
+    if (!today) return 9 * 60
+    val hour = Calendar.getInstance().apply { timeInMillis = prefs.trustedNow() }.get(Calendar.HOUR_OF_DAY)
+    return (hour + 1).coerceAtMost(23) * 60
 }
 
 /** A sensible first time: an hour after the goal before, or 09:00. */
@@ -425,14 +515,22 @@ internal fun PlanScreen(scope: ModuleScope) {
                         if (!Pomodoro.isFocus(prefs)) Pomodoro.start(context, goal.text, goal.id)
                         scope.open("focus")
                     },
-                    onChange = { current = it }
+                    onChange = { current = it.copy(extras = current.extras) }
                 )
             }
         }
 
         item(key = "extras-$day-$editorKey") {
             SettingsGroup("Y si te da tiempo") {
-                ExtrasEditor(day = day, showDone = !tomorrow)
+                ExtrasEditor(
+                    day = day,
+                    showDone = !tomorrow,
+                    onFocus = if (tomorrow) null else { goal ->
+                        if (!Pomodoro.isFocus(prefs)) Pomodoro.start(context, goal.text, goal.id)
+                        scope.open("focus")
+                    },
+                    onChange = { current = current.copy(extras = it) }
+                )
             }
         }
 
@@ -441,9 +539,8 @@ internal fun PlanScreen(scope: ModuleScope) {
         }
 
         if (tomorrow) {
-            val pendingToday = DayPlans.today(prefs).written.filter { !it.done }
-            val room = DayPlans.MAX_GOALS - current.written.size
-            if (pendingToday.isNotEmpty() && room > 0) item {
+            val pendingToday = DayPlans.carried(DayPlans.today(prefs), current).tasks.filter { new -> current.tasks.none { it.id == new.id } }
+            if (pendingToday.isNotEmpty()) item {
                 SettingsGroup {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -485,7 +582,7 @@ internal fun PlanScreen(scope: ModuleScope) {
                     RowDivider()
                 }
                 SwitchSetting(
-                    title = "A la hora de cada objetivo",
+                    title = "A la hora de cada objetivo o extra",
                     checked = prefs.planRemind,
                     description = "Con botones para empezar un pomodoro o marcarlo hecho."
                 ) { prefs.planRemind = it; DayPlans.reschedule(context); scope.refresh() }
@@ -654,53 +751,10 @@ internal fun TodayCard(scope: ModuleScope) {
                 )
                 Spacer(Modifier.height(10.dp))
                 FilledTonalButton(onClick = { scope.open("plan") }) { Text("Escribir el plan de hoy") }
+                ExtraLines(scope, plan)
             } else {
-                written.forEach { goal ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                DayPlans.setDone(context, plan.day, goal.id, !goal.done)
-                                if (!goal.done) CelebrateActivity.goalDone(context, plan.day, goal.text)
-                                scope.refresh()
-                            },
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Checkbox(checked = goal.done, onCheckedChange = {
-                            DayPlans.setDone(context, plan.day, goal.id, it)
-                            if (it) CelebrateActivity.goalDone(context, plan.day, goal.text)
-                            scope.refresh()
-                        })
-                        Text(
-                            goal.text,
-                            style = MaterialTheme.typography.bodyLarge.copy(
-                                textDecoration = if (goal.done) TextDecoration.LineThrough else null
-                            ),
-                            color = if (goal.done) muted() else LocalContentColor.current,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        DayPlans.timeLabel(goal)?.let {
-                            if (prefs.planRemind && !goal.done) {
-                                Icon(
-                                    Icons.Rounded.NotificationsActive,
-                                    contentDescription = "Con aviso",
-                                    tint = muted(),
-                                    modifier = Modifier.padding(start = 8.dp).size(14.dp)
-                                )
-                            }
-                            Text(it, style = MaterialTheme.typography.bodyMedium, color = muted(), modifier = Modifier.padding(start = 4.dp))
-                        }
-                        if (!goal.done && !Pomodoro.isRunning(prefs)) {
-                            IconButton(onClick = { Pomodoro.start(context, goal.text, goal.id); scope.open("focus") }) {
-                                Icon(Icons.Rounded.PlayArrow, contentDescription = "Pomodoro con «${goal.text}»")
-                            }
-                        } else {
-                            Spacer(Modifier.width(12.dp))
-                        }
-                    }
-                }
+                written.forEach { TaskLine(scope, plan, it) }
+                ExtraLines(scope, plan)
                 Row(Modifier.padding(top = 2.dp)) {
                     TextButton(colors = dialogButtonColors(), onClick = { scope.open("plan") }) { Text("Editar") }
                     if (evening && tomorrowEmpty) {
@@ -725,6 +779,73 @@ internal fun TodayCard(scope: ModuleScope) {
     if (leftover.isNotEmpty()) {
         Spacer(Modifier.height(12.dp))
         LeftoverCard(scope, leftover) { }
+    }
+}
+
+/** The extras of the day, under the goals: smaller, but at hand and with their time. */
+@Composable
+private fun ExtraLines(scope: ModuleScope, plan: DayPlan) {
+    val extras = plan.extrasWritten
+    if (extras.isEmpty()) return
+    Text(
+        "Si te da tiempo · ${extras.count { it.done }} de ${extras.size}",
+        style = MaterialTheme.typography.labelLarge,
+        color = muted(),
+        modifier = Modifier.padding(top = 8.dp)
+    )
+    extras.sortedBy { if (it.hasTime) it.minute else Int.MAX_VALUE }.forEach { TaskLine(scope, plan, it) }
+}
+
+/** One goal or extra of today: tick, time and pomodoro. */
+@Composable
+private fun TaskLine(scope: ModuleScope, plan: DayPlan, goal: Goal) {
+    val context = scope.context
+    val prefs = scope.prefs
+    fun celebrate() =
+        if (plan.isExtra(goal.id)) CelebrateActivity.extraDone(context, goal.text) else CelebrateActivity.goalDone(context, plan.day, goal.text)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable {
+                DayPlans.setDone(context, plan.day, goal.id, !goal.done)
+                if (!goal.done) celebrate()
+                scope.refresh()
+            },
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Checkbox(checked = goal.done, onCheckedChange = {
+            DayPlans.setDone(context, plan.day, goal.id, it)
+            if (it) celebrate()
+            scope.refresh()
+        })
+        Text(
+            goal.text,
+            style = MaterialTheme.typography.bodyLarge.copy(
+                textDecoration = if (goal.done) TextDecoration.LineThrough else null
+            ),
+            color = if (goal.done) muted() else LocalContentColor.current,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        DayPlans.timeLabel(goal)?.let {
+            if (prefs.planRemind && !goal.done) {
+                Icon(
+                    Icons.Rounded.NotificationsActive,
+                    contentDescription = "Con aviso",
+                    tint = muted(),
+                    modifier = Modifier.padding(start = 8.dp).size(14.dp)
+                )
+            }
+            Text(it, style = MaterialTheme.typography.bodyMedium, color = muted(), modifier = Modifier.padding(start = 4.dp))
+        }
+        if (!goal.done && !Pomodoro.isRunning(prefs)) {
+            IconButton(onClick = { Pomodoro.start(context, goal.text, goal.id); scope.open("focus") }) {
+                Icon(Icons.Rounded.PlayArrow, contentDescription = "Pomodoro con «${goal.text}»")
+            }
+        } else {
+            Spacer(Modifier.width(12.dp))
+        }
     }
 }
 

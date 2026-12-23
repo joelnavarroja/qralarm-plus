@@ -44,7 +44,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sweak.qralarm.plus.PlusPrefs
 import com.sweak.qralarm.plus.plan.DayPlans
+import com.sweak.qralarm.plus.ui.Calm
+import com.sweak.qralarm.plus.ui.CalmMoment
+import com.sweak.qralarm.plus.ui.CalmText
+import com.sweak.qralarm.plus.ui.CalmTitle
+import com.sweak.qralarm.plus.ui.MainChoice
 import com.sweak.qralarm.plus.ui.PlusTheme
+import com.sweak.qralarm.plus.ui.QuietChoice
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -114,10 +120,6 @@ class LimitActivity : ComponentActivity() {
     }
 }
 
-private val Gold = Color(0xFFF2B33D)
-private val OnGold = Color(0xFF2A1D05)
-private val Soft = Color.White.copy(alpha = 0.7f)
-
 @Composable
 private fun Ask(
     label: String,
@@ -128,24 +130,14 @@ private fun Ask(
     onSkip: () -> Unit
 ) {
     var minutes by remember { mutableIntStateOf(initial.coerceIn(1, 120)) }
-    Column(
-        Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 28.dp, vertical = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+    CalmMoment(
+        choices = {
+            MainChoice("Me quedo con lo mío", onClick = onSkip)
+            QuietChoice("Entrar $minutes min") { onEnter(minutes) }
+        }
     ) {
-        Spacer(Modifier.weight(0.8f))
-        Text(
-            "¿Cuánto rato en $label?",
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = Color.White,
-            textAlign = TextAlign.Center
-        )
-        Text(
-            if (today >= 60_000L) "Hoy llevas ${AppLimit.duration(today)}" else "Hoy aún está a cero",
-            style = MaterialTheme.typography.bodyLarge,
-            color = Soft,
-            modifier = Modifier.padding(top = 8.dp)
-        )
+        CalmTitle("¿Cuánto rato en $label?")
+        CalmText(if (today >= 60_000L) "Hoy llevas ${AppLimit.duration(today)}" else "Hoy aún está a cero")
         Spacer(Modifier.height(48.dp))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
             StepButton(Icons.Rounded.Remove, "Menos", enabled = minutes > 1) {
@@ -153,33 +145,14 @@ private fun Ask(
             }
             Column(Modifier.width(150.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("$minutes", fontSize = 72.sp, fontWeight = FontWeight.Light, color = Color.White)
-                Text("minutos", style = MaterialTheme.typography.labelLarge, color = Gold)
+                Text("minutos", style = MaterialTheme.typography.labelLarge, color = Calm)
             }
             StepButton(Icons.Rounded.Add, "Más", enabled = minutes < 120) {
                 minutes = if (minutes < 5) minutes + 1 else minutes + 5
             }
         }
-        Spacer(Modifier.height(28.dp))
-        Text(
-            "Cuando acabe, $label se cierra y descansa $restMinutes min.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = Soft,
-            textAlign = TextAlign.Center
-        )
-        Spacer(Modifier.weight(1f))
-        Button(
-            onClick = { onEnter(minutes) },
-            shape = RoundedCornerShape(18.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = OnGold),
-            modifier = Modifier.fillMaxWidth().height(58.dp)
-        ) { Text("Entrar $minutes min", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) }
-        Spacer(Modifier.height(12.dp))
-        OutlinedButton(
-            onClick = onSkip,
-            shape = RoundedCornerShape(18.dp),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-            modifier = Modifier.fillMaxWidth().height(52.dp)
-        ) { Text("Me quedo con lo mío", style = MaterialTheme.typography.titleSmall) }
+        Spacer(Modifier.height(16.dp))
+        CalmText("Cuando acabe, $label se cierra y descansa $restMinutes min.")
     }
 }
 
@@ -213,58 +186,13 @@ private fun Rest(
     }
     val back = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(restUntil - clockOffset))
     val seconds = (left.coerceAtLeast(0) + 999) / 1000
-    Column(
-        Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 28.dp, vertical = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Spacer(Modifier.weight(0.8f))
-        Text(
-            if (timeUp) "Se acabó tu rato en $label" else "$label está descansando",
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = Color.White,
-            textAlign = TextAlign.Center
-        )
-        Text(
-            "Vuelve a estar disponible a las $back",
-            style = MaterialTheme.typography.bodyLarge,
-            color = Soft,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 8.dp)
-        )
-        Spacer(Modifier.height(40.dp))
-        Text(
-            "%d:%02d".format(seconds / 60, seconds % 60),
-            fontSize = 72.sp,
-            fontWeight = FontWeight.Light,
-            color = Color.White
-        )
-        Text("de descanso", style = MaterialTheme.typography.labelLarge, color = Gold)
-        Spacer(Modifier.height(32.dp))
-        if (today >= 60_000L) {
-            Text("Hoy llevas ${AppLimit.duration(today)} en $label", style = MaterialTheme.typography.bodyMedium, color = Soft)
-        }
-        if (nextGoal != null) {
-            Text(
-                "Tu siguiente objetivo",
-                style = MaterialTheme.typography.labelMedium,
-                color = Color.White.copy(alpha = 0.5f),
-                modifier = Modifier.padding(top = 20.dp)
-            )
-            Text(
-                nextGoal,
-                style = MaterialTheme.typography.titleMedium,
-                color = Color.White,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 4.dp)
-            )
-        }
-        Spacer(Modifier.weight(1f))
-        Button(
-            onClick = onDone,
-            shape = RoundedCornerShape(18.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = OnGold),
-            modifier = Modifier.fillMaxWidth().height(58.dp)
-        ) { Text("Vale", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) }
+    CalmMoment(choices = { MainChoice("Vale", onClick = onDone) }) {
+        CalmTitle(if (timeUp) "Se acabó tu rato en $label" else "$label está descansando")
+        CalmText("Vuelve a estar disponible a las $back")
+        Spacer(Modifier.height(36.dp))
+        Text("%d:%02d".format(seconds / 60, seconds % 60), fontSize = 72.sp, fontWeight = FontWeight.Light, color = Color.White)
+        Text("de descanso", style = MaterialTheme.typography.labelLarge, color = Calm)
+        if (today >= 60_000L) CalmText("Hoy llevas ${AppLimit.duration(today)} en $label", Modifier.padding(top = 16.dp))
+        if (nextGoal != null) CalmText("Hoy querías: $nextGoal")
     }
 }

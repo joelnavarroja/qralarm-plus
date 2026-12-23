@@ -52,7 +52,7 @@ class PlusPrefs(context: Context) {
         set(v) = sp.edit { putString("day_won_shown", v) }
     /** The app's colours by day (ui/Themes.kt) and whether they follow the sky. */
     var themeKey: String
-        get() = sp.getString("theme", "qralarm") ?: "qralarm"
+        get() = sp.getString("theme", "calm") ?: "calm"
         set(v) = sp.edit { putString("theme", v) }
     var skyFollow: Boolean
         get() = sp.getBoolean("sky_follow", true)

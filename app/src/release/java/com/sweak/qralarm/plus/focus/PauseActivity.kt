@@ -47,7 +47,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sweak.qralarm.plus.PlusPrefs
 import com.sweak.qralarm.plus.plan.DayPlans
+import com.sweak.qralarm.plus.ui.duskNow
+import com.sweak.qralarm.plus.ui.MainChoice
+import com.sweak.qralarm.plus.ui.Mist
 import com.sweak.qralarm.plus.ui.PlusTheme
+import com.sweak.qralarm.plus.ui.petals
 import kotlinx.coroutines.delay
 
 /** The pause before a distracting app: breathe, ask yourself what for, then decide. */
@@ -126,13 +130,6 @@ class PauseActivity : ComponentActivity() {
     }
 }
 
-private val Calm = Color(0xFFA9DCCB)
-private val OnCalm = Color(0xFF12302E)
-private val Mist = Color.White.copy(alpha = 0.6f)
-
-/** Dusk over water: quiet, dark enough for the night. */
-private val Dusk = Brush.verticalGradient(listOf(Color(0xFF0E1B2C), Color(0xFF16323C), Color(0xFF2A4F50)))
-
 /** What the app is for this time: something concrete, or just the habit. */
 private enum class Why { NONE, HABIT }
 
@@ -172,7 +169,7 @@ private fun Pause(
     Column(
         Modifier
             .fillMaxSize()
-            .background(Dusk)
+            .background(duskNow())
             .safeDrawingPadding()
             .padding(horizontal = 32.dp, vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -193,15 +190,7 @@ private fun Pause(
 
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             Canvas(Modifier.fillMaxSize()) {
-                val full = size.minDimension / 2
-                // Soft petals of light, one inside the other, that open and close together.
-                listOf(1f to 0.10f, 0.80f to 0.14f, 0.60f to 0.20f, 0.42f to 0.32f).forEach { (part, alpha) ->
-                    val r = full * part * (0.62f + 0.38f * open)
-                    drawCircle(
-                        Brush.radialGradient(listOf(Calm.copy(alpha = alpha), Calm.copy(alpha = alpha * 0.55f), Color.Transparent), center = center, radius = r),
-                        radius = r
-                    )
-                }
+                petals(open)
             }
             Text(
                 if (inhaling) "Inspira" else "Suelta",
@@ -235,13 +224,13 @@ private fun Pause(
                     )
                     Spacer(Modifier.height(20.dp))
                     if (habit) {
-                        MainChoice("Respirar un minuto", onBreathe)
+                        MainChoice("Respirar un minuto", onClick = onBreathe)
                         TextButton(onClick = if (nextGoal != null) onGoal else onStayOut) {
                             Text(if (nextGoal != null) "Ir a mi objetivo" else "Volver a lo mío", color = Color.White.copy(alpha = 0.85f))
                         }
                         TextButton(onClick = onOpen) { Text("Abrir igualmente", color = Mist) }
                     } else {
-                        MainChoice("Seguir con lo mío", onStayOut)
+                        MainChoice("Seguir con lo mío", onClick = onStayOut)
                         TextButton(onClick = onOpen) {
                             Text("Algo concreto · abrir $graceMinutes min", color = Color.White.copy(alpha = 0.85f))
                         }
@@ -254,12 +243,3 @@ private fun Pause(
     }
 }
 
-@Composable
-private fun MainChoice(text: String, onClick: () -> Unit) {
-    Button(
-        onClick = onClick,
-        shape = RoundedCornerShape(28.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = Calm, contentColor = OnCalm),
-        modifier = Modifier.fillMaxWidth().height(56.dp)
-    ) { Text(text, style = MaterialTheme.typography.titleMedium) }
-}

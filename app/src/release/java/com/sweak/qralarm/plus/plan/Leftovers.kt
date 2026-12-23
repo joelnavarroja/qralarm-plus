@@ -12,15 +12,15 @@ import com.sweak.qralarm.plus.mind.WordItem
 object Leftovers {
 
     /** [text] is how it reads in today's plan; [fromWord] = a commitment; [extra] = an «if there is time». */
-    data class Item(val text: String, val fromWord: Boolean = false, val extra: Boolean = false)
+    data class Item(val text: String, val fromWord: Boolean = false, val extra: Boolean = false, val minute: Int = -1)
 
     fun pending(prefs: PlusPrefs): List<Item> {
         val today = DayPlans.today(prefs)
         if (prefs.leftoversClosedDay == today.day) return emptyList()
         val day = DayPlans.dayKey(prefs, -1)
         val yesterday = DayPlans.get(prefs, day)
-        val tasks = yesterday.written.filter { !it.done }.map { Item(it.text.trim()) } +
-            yesterday.extrasWritten.filter { !it.done }.map { Item(it.text.trim(), extra = true) }
+        val tasks = yesterday.written.filter { !it.done }.map { Item(it.text.trim(), minute = it.minute) } +
+            yesterday.extrasWritten.filter { !it.done }.map { Item(it.text.trim(), extra = true, minute = it.minute) }
         val words = if (prefs.wordWinsSince.isBlank() || day < prefs.wordWinsSince) emptyList()
         else Word.items(prefs).filter { it.missedOn(day, prefs.wordDone) }.map { Item("${it.text.trim()} (de ayer)", fromWord = true) }
         val planned = (today.written + today.extrasWritten).map { it.text.trim().lowercase() }.toSet()
@@ -36,10 +36,14 @@ object Leftovers {
         val prefs = PlusPrefs(context)
         val (extras, main) = items.partition { it.extra }
         val yesterday = DayPlans.dayKey(prefs, -1)
-        main.forEach { DayPlans.moveGoal(context, yesterday, it.text, 1) }
+        // Its time comes along only if today it is still to come.
+        val now = java.util.Calendar.getInstance().apply { timeInMillis = prefs.trustedNow() }
+            .let { it.get(java.util.Calendar.HOUR_OF_DAY) * 60 + it.get(java.util.Calendar.MINUTE) }
+        fun Item.time() = if (minute > now) minute else -1
+        main.forEach { DayPlans.moveGoal(context, yesterday, it.text, 1, it.time()) }
         if (extras.isNotEmpty()) {
             val today = DayPlans.today(prefs)
-            DayPlans.save(context, today.copy(extras = today.extrasWritten + extras.map { Goal(text = it.text) }))
+            DayPlans.save(context, today.copy(extras = today.extrasWritten + extras.map { Goal(text = it.text, minute = it.time()) }))
         }
     }
 

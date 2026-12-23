@@ -49,10 +49,37 @@ internal fun PlusTheme(content: @Composable () -> Unit) {
                 Modifier
                     .fillMaxSize()
                     .background(Brush.verticalGradient(colors))
-            ) { content() }
+            ) {
+                if (sky != null && theme == AppTheme.CALM) CalmColors(content) else content()
+            }
         }
     }
 }
+
+/** "Calma": the soft green of the pause for whatever is chosen, active or to be tapped. */
+@Composable
+private fun CalmColors(content: @Composable () -> Unit) = MaterialTheme(
+    colorScheme = MaterialTheme.colorScheme.copy(
+        primary = Calm,
+        onPrimary = OnCalm,
+        primaryContainer = Color(0xFF2F5A58),
+        onPrimaryContainer = Color.White,
+        secondaryContainer = Color(0xFF2F5A58),
+        onSecondaryContainer = Color.White,
+        surface = Color(0xFF122431),
+        surfaceContainerLow = Color(0xFF162C38),
+        surfaceContainer = Color(0xFF19323D),
+        surfaceContainerHigh = Color(0xFF1B3641),
+        surfaceContainerHighest = Color(0xFF26474F),
+        onSurfaceVariant = Color(0xFFC3D2D3),
+        outline = Color(0xFF7F9A9B),
+        outlineVariant = Color(0xFF3F5C60)
+    ),
+    typography = MaterialTheme.typography,
+    content = content
+)
+
+private val isCalm: Boolean get() = AppTheme.current.value == AppTheme.CALM
 
 /** Top bars: the colour at the top of the gradient, so content scrolls under it unseen. */
 @Composable
@@ -68,13 +95,13 @@ internal fun plusCardColor(): Color =
 /** The main call to action: white on the purple theme, so it stands out from the cards. */
 @Composable
 internal fun plusAccent(): Pair<Color, Color> =
-    if (MaterialTheme.isQRAlarmTheme) Color.White to BlueZodiac
+    if (MaterialTheme.isQRAlarmTheme) (if (isCalm) Calm to OnCalm else Color.White to BlueZodiac)
     else MaterialTheme.colorScheme.primary to MaterialTheme.colorScheme.onPrimary
 
 /** Text buttons (dialogs): a light lavender that reads well on dark surfaces. */
 @Composable
 internal fun dialogButtonColors(): ButtonColors = ButtonDefaults.textButtonColors(
-    contentColor = if (MaterialTheme.isQRAlarmTheme) Color(0xFFC9C3FF) else MaterialTheme.colorScheme.primary
+    contentColor = if (MaterialTheme.isQRAlarmTheme) (if (isCalm) Calm else Color(0xFFC9C3FF)) else MaterialTheme.colorScheme.primary
 )
 
 /** Opens QRAlarm's own alarm list (in the same task, so "back" returns to Despertar). */

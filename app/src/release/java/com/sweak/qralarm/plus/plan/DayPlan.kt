@@ -53,6 +53,13 @@ data class DayPlan(
     /** The goals actually written, in their order of importance. */
     val written: List<Goal> get() = goals.filter { it.text.isNotBlank() }
     val extrasWritten: List<Goal> get() = extras.filter { it.text.isNotBlank() }
+    /** Everything to do that day: any of them may have a time, a reminder and a pomodoro. */
+    val tasks: List<Goal> get() = written + extrasWritten
+
+    /** Tasks at the same time are reminded one after another, a minute apart, so none is lost. */
+    fun turn(goal: Goal): Int = tasks.takeWhile { it.id != goal.id }.count { it.minute == goal.minute }
+
+    fun isExtra(goalId: String): Boolean = extras.any { it.id == goalId }
 }
 
 /**
@@ -129,12 +136,12 @@ object DayPlans {
      * of its goals if there is room, else among its extras. The day it was missed stays as it was.
      * Returns true when it went in as a goal.
      */
-    fun moveGoal(context: Context, fromDay: String, text: String, days: Int): Boolean {
+    fun moveGoal(context: Context, fromDay: String, text: String, days: Int, minute: Int = -1): Boolean {
         val prefs = PlusPrefs(context)
         val target = get(prefs, addDays(fromDay, days))
-        if (target.written.any { it.text.equals(text, ignoreCase = true) }) return true
+        if (target.tasks.any { it.text.equals(text, ignoreCase = true) }) return true
         val asGoal = target.written.size < MAX_GOALS
-        val goal = Goal(text = text.trim())
+        val goal = Goal(text = text.trim(), minute = minute)
         save(context, if (asGoal) target.copy(goals = target.written + goal) else target.copy(extras = target.extrasWritten + goal))
         return asGoal
     }
@@ -191,9 +198,10 @@ object DayPlans {
         }
         for (offset in 0..1) {
             val day = dayKey(prefs, offset)
-            for (goal in get(prefs, day).written) {
+            val plan = get(prefs, day)
+            for (goal in plan.tasks) {
                 if (!goal.hasTime || goal.done) continue
-                val at = wallTime(prefs, offset, goal)
+                val at = wallTime(prefs, offset, goal) + plan.turn(goal) * 60_000L
                 if (lead > 0) consider(Next(day, goal, at - lead, early = true))
                 consider(Next(day, goal, at, early = false))
             }
@@ -278,8 +286,8 @@ object DayPlans {
         val manager = context.getSystemService(NotificationManager::class.java)
         if (manager.getNotificationChannel(CHANNEL_ID) == null) {
             manager.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "Objetivos del día", NotificationManager.IMPORTANCE_HIGH).apply {
-                    description = "Te avisa a la hora de cada objetivo y por la noche para repasar el día."
+                NotificationChannel(CHANNEL_ID, "Plan del día", NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "Te avisa a la hora de cada objetivo o tarea y por la noche para repasar el día."
                 }
             )
         }
@@ -329,7 +337,7 @@ object DayPlans {
         val early = intent.getBooleanExtra(EXTRA_EARLY, false)
         val snoozed = intent.getBooleanExtra(EXTRA_SNOOZED, false)
         if (!snoozed) reschedule(context) // the next one
-        val goal = get(prefs, day).goals.firstOrNull { it.id == goalId } ?: return
+        val goal = get(prefs, day).tasks.firstOrNull { it.id == goalId } ?: return
         if (!prefs.planRemind || goal.done || goal.text.isBlank() || !goal.hasTime || day != dayKey(prefs, 0)) return
         val time = wallTime(prefs, 0, goal)
         val expected = if (early) time - prefs.planLeadMinutes * 60_000L else time
@@ -449,6 +457,8 @@ object DayPlans {
         if (written.isEmpty() && tomorrow.isNotEmpty()) return // nothing to look back on, tomorrow is ready
         val done = written.count { it.done }
         val pending = written.filter { !it.done }
+        val pendingExtras = today(prefs).extrasWritten.filter { !it.done }
+        val canCarry = pending.isNotEmpty() || pendingExtras.isNotEmpty()
         val title = when {
             written.isEmpty() -> "¿Qué harás mañana?"
             pending.isEmpty() -> "¡Día redondo! ${written.size} de ${written.size} hechos"
@@ -456,6 +466,7 @@ object DayPlans {
         }
         val text = buildString {
             if (pending.isNotEmpty()) append("Pendiente: ").append(pending.joinToString(" · ") { it.text }).append(". ")
+            if (pendingExtras.isNotEmpty()) append("Extras: ").append(pendingExtras.joinToString(" · ") { it.text }).append(". ")
             append(
                 if (tomorrow.isEmpty()) "Apunta los 3 objetivos de mañana, con su hora, y duerme sin darle vueltas."
                 else "Mañana ya tienes ${tomorrow.size} objetivo${if (tomorrow.size == 1) "" else "s"}."
@@ -474,7 +485,7 @@ object DayPlans {
             .setTimeoutAfter(6 * 3_600_000L)
             .setContentIntent(openIntent(context, RC_REVIEW_OPEN, PLAN_TOMORROW))
         if (tomorrow.isEmpty()) builder.addAction(0, "Planificar mañana", openIntent(context, RC_REVIEW_OPEN, PLAN_TOMORROW))
-        if (pending.isNotEmpty() && tomorrow.size < MAX_GOALS) {
+        if (canCarry) {
             builder.addAction(
                 0,
                 "Pasar lo pendiente a mañana",
@@ -487,7 +498,6 @@ object DayPlans {
             )
         }
         channel(context)
-        val canCarry = pending.isNotEmpty() && tomorrow.size < MAX_GOALS
         val screen = ReminderActivity.intent(
             context,
             ReminderActivity.KIND_REVIEW,
@@ -502,17 +512,28 @@ object DayPlans {
         AlarmLike.show(context, REVIEW_NOTIFICATION_ID, builder, screen, RC_REVIEW_ALERT)
     }
 
-    /** Today's undone goals go to tomorrow (same time), up to three; returns how many moved. */
+    /**
+     * What today left undone goes to tomorrow, each with its time: goals as goals while there is
+     * room (then among the extras) and extras as extras. Returns how many moved.
+     */
     fun carryOver(context: Context): Int {
         val prefs = PlusPrefs(context)
-        val pending = today(prefs).written.filter { !it.done }
         val tomorrow = tomorrow(prefs)
-        val kept = tomorrow.written
-        val moved = pending.filter { goal -> kept.none { it.text.equals(goal.text, ignoreCase = true) } }
-            .take(MAX_GOALS - kept.size)
-            .map { it.copy(id = UUID.randomUUID().toString(), done = false) }
-        if (moved.isNotEmpty()) save(context, tomorrow.copy(goals = kept + moved))
-        return moved.size
+        val carried = carried(today(prefs), tomorrow)
+        if (carried !== tomorrow) save(context, carried)
+        return carried.tasks.size - tomorrow.tasks.size
+    }
+
+    /** [to] with what [from] left undone; the same [to] when there is nothing new to add. */
+    internal fun carried(from: DayPlan, to: DayPlan): DayPlan {
+        fun fresh(goals: List<Goal>) = goals
+            .filter { goal -> !goal.done && to.tasks.none { it.text.equals(goal.text, ignoreCase = true) } }
+            .map { it.copy(id = UUID.randomUUID().toString()) }
+        val goals = fresh(from.written)
+        val room = (MAX_GOALS - to.written.size).coerceAtLeast(0)
+        val extras = (goals.drop(room) + fresh(from.extrasWritten)).take((MAX_EXTRAS - to.extrasWritten.size).coerceAtLeast(0))
+        if (goals.take(room).isEmpty() && extras.isEmpty()) return to
+        return to.copy(goals = to.written + goals.take(room), extras = to.extrasWritten + extras)
     }
 
     internal fun carry(context: Context) {
@@ -520,7 +541,7 @@ object DayPlans {
         context.getSystemService(NotificationManager::class.java).cancel(REVIEW_NOTIFICATION_ID)
         Toast.makeText(
             context,
-            if (moved == 0) "Mañana ya está completo" else "$moved pasado${if (moved == 1) "" else "s"} a mañana",
+            if (moved == 0) "Ya estaba todo en mañana" else "$moved pasado${if (moved == 1) "" else "s"} a mañana",
             Toast.LENGTH_SHORT
         ).show()
     }

@@ -27,6 +27,7 @@ import com.sweak.qralarm.plus.PlusPrefs
 
 /** The app's colours by day, to choose: the gradient behind every screen. */
 internal enum class AppTheme(val key: String, val label: String, val top: Color, val bottom: Color) {
+    CALM("calm", "Calma", Color(0xFF0E1B2C), Color(0xFF2A4F50)),
     QRALARM("qralarm", "Violeta", Color(0xFF2E2157), Color(0xFF1B1C47)),
     OCEAN("ocean", "Océano", Color(0xFF0E3B4F), Color(0xFF0A1C33)),
     FOREST("forest", "Bosque", Color(0xFF173D2E), Color(0xFF0C2120)),
@@ -37,7 +38,7 @@ internal enum class AppTheme(val key: String, val label: String, val top: Color,
     GRAPHITE("graphite", "Grafito", Color(0xFF2A2D33), Color(0xFF111215));
 
     companion object {
-        fun of(key: String?) = entries.firstOrNull { it.key == key } ?: QRALARM
+        fun of(key: String?) = entries.firstOrNull { it.key == key } ?: CALM
 
         /** The chosen theme, read by every screen (changes show at once). */
         val current = mutableStateOf<AppTheme?>(null)

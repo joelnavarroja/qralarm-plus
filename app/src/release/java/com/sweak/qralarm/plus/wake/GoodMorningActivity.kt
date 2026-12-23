@@ -124,6 +124,7 @@ private fun GoodMorning(withRoutine: Boolean, onClose: () -> Unit) {
     val dayRun = remember { runCatching { com.sweak.qralarm.plus.stats.Rewards.status(prefs) }.getOrNull() }
     val prize = remember { runCatching { com.sweak.qralarm.plus.stats.Rewards.next(prefs) }.getOrNull() }
     val goals = remember { DayPlans.today(prefs).written }
+    val timedExtras = remember { DayPlans.today(prefs).extrasWritten.filter { it.hasTime }.sortedBy { it.minute } }
     val word = remember { Word.items(prefs).filter { !it.weekly } }
     // Last night, before sleeping: the good things written down, to start the day with them.
     val thankful = remember { com.sweak.qralarm.plus.mind.Gratitude.yesterday(prefs) }
@@ -155,7 +156,7 @@ private fun GoodMorning(withRoutine: Boolean, onClose: () -> Unit) {
     ) {
         Spacer(Modifier.height(16.dp))
         Icon(Icons.Rounded.WbSunny, contentDescription = null, tint = Sun, modifier = Modifier.size(64.dp))
-        Text("Buenos días", fontSize = 40.sp, fontWeight = FontWeight.Bold)
+        Text("Buenos días", fontSize = 40.sp, fontWeight = FontWeight.Light)
         if (today != null && score != null) {
             Text(
                 "En pie en ${WakeLog.timeLabel(today.secondsToGetUp ?: 0)}",
@@ -277,6 +278,13 @@ private fun GoodMorning(withRoutine: Boolean, onClose: () -> Unit) {
                             style = MaterialTheme.typography.bodyLarge
                         )
                     }
+                }
+            }
+        }
+        if (timedExtras.isNotEmpty()) {
+            SettingsGroup("Si te da tiempo") {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    timedExtras.forEach { Text("· ${it.text} · ${DayPlans.timeLabel(it)}", style = MaterialTheme.typography.bodyLarge) }
                 }
             }
         }

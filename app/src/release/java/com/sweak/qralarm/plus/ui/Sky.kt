@@ -22,9 +22,9 @@ internal object Sky {
 
     data class Colors(val top: Color, val bottom: Color)
 
-    private val Dawn = Colors(Color(0xFF4A2340), Color(0xFF8C3F2E)) // plum to ember
-    private val Sunset = Colors(Color(0xFF55203A), Color(0xFF9E4224)) // wine to burnt orange
-    private val Dusk = Colors(Color(0xFF331722), Color(0xFF3E1A12)) // the last light
+    private val Dawn = Colors(Color(0xFF2B2338), Color(0xFF7A4A44)) // plum to a soft ember
+    private val Sunset = Colors(Color(0xFF2C1F33), Color(0xFF7D4537)) // wine to terracotta
+    private val Dusk = Colors(Color(0xFF241820), Color(0xFF3C221A)) // the last light
     private val Night = Colors(Color(0xFF1F120E), Color(0xFF0C0706)) // warm dark, no blue
 
     /** [day]: the theme's own gradient, kept by day. */

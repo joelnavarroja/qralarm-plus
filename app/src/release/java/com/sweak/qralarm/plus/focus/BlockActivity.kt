@@ -38,7 +38,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.sweak.qralarm.plus.ui.CalmMoment
+import com.sweak.qralarm.plus.ui.CalmQuote
+import com.sweak.qralarm.plus.ui.CalmText
+import com.sweak.qralarm.plus.ui.CalmTitle
+import com.sweak.qralarm.plus.ui.Halo
+import com.sweak.qralarm.plus.ui.MainChoice
 import com.sweak.qralarm.plus.ui.PlusTheme
+import com.sweak.qralarm.plus.ui.QuietChoice
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.SelfImprovement
 import com.sweak.qralarm.plus.ui.dialogButtonColors
 import kotlinx.coroutines.delay
 import com.sweak.qralarm.plus.PlusPrefs
@@ -105,16 +115,16 @@ private fun BlockScreen(blockedPackage: String?, onLeave: () -> Unit, onUnlocked
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .safeDrawingPadding()
-            .padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+    CalmMoment(
+        choices = {
+            MainChoice("Volver a lo mío", onClick = onLeave)
+            if (prefs.unlockCode.isNotBlank()) Unlock(prefs) {
+                scan.launch(prefs.unlockCode to "Escanea tu código para usarlo ${prefs.unlockMinutes} min")
+            }
+        }
     ) {
-        Text("$appName está en pausa", fontSize = 30.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(12.dp))
+        Halo(if (AppBlocker.isNightBlock(prefs)) Icons.Rounded.Bedtime else Icons.Rounded.SelfImprovement)
+        CalmTitle("$appName está en pausa")
         val until = remember { AppBlocker.blockEnd(prefs)?.asUntil() ?: "Por ahora" }
         val nudge = remember {
             when {
@@ -128,90 +138,53 @@ private fun BlockScreen(blockedPackage: String?, onLeave: () -> Unit, onUnlocked
                 else -> "Tú decides en qué va tu atención. Vuelve a lo tuyo y ciérralo."
             }
         }
-        Text(
-            "$until. $nudge",
-            style = MaterialTheme.typography.bodyLarge,
-            textAlign = TextAlign.Center
-        )
+        CalmText("$until. $nudge")
         val quote = remember { Quotes.pickIfOn(prefs, Quote.Tag.FOCUS, Quote.Tag.MIND, Quote.Tag.GROWTH) }
-        if (quote != null) {
-            Spacer(Modifier.height(28.dp))
-            Text(
-                "«${quote.text}»",
-                style = MaterialTheme.typography.bodyMedium,
-                fontStyle = FontStyle.Italic,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.alpha(0.85f)
-            )
-            Text(
-                "— ${quote.author}",
-                style = MaterialTheme.typography.bodySmall,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.alpha(0.65f).padding(top = 4.dp)
-            )
+        if (quote != null) CalmQuote(quote)
+    }
+}
+
+/** The way in with the code: possible, but slower than leaving. */
+@androidx.compose.runtime.Composable
+private fun Unlock(prefs: PlusPrefs, onScan: () -> Unit) {
+    val left = remember { AppBlocker.unlocksLeft(prefs) }
+    // A short wait: the craving often passes before the code can be scanned.
+    var wait by remember { mutableIntStateOf(prefs.unlockWaitSeconds) }
+    LaunchedEffect(Unit) {
+        while (wait > 0) {
+            delay(1_000)
+            wait--
         }
-        Spacer(Modifier.height(40.dp))
-        Button(onClick = onLeave, modifier = Modifier.fillMaxWidth().height(64.dp)) {
-            Text("Dejarlo", fontSize = 22.sp)
-        }
-        Spacer(Modifier.height(12.dp))
-        if (prefs.unlockCode.isNotBlank()) {
-            val left = remember { AppBlocker.unlocksLeft(prefs) }
-            // A short wait: the craving often passes before the code can be scanned.
-            var wait by remember { mutableIntStateOf(prefs.unlockWaitSeconds) }
-            LaunchedEffect(Unit) {
-                while (wait > 0) {
-                    delay(1_000)
-                    wait--
-                }
-            }
-            if (left == 0) {
+    }
+    if (left == 0) {
+        CalmText("Ya has usado los ${prefs.unlocksPerNight} desbloqueos de este bloqueo.")
+    } else {
+        QuietChoice(
+            if (wait > 0) "Podrás escanear el código en $wait s"
+            else "Escanear el código · ${prefs.unlockMinutes} min" +
+                (left?.let { if (it == 1) " · te queda 1" else " · te quedan $it" } ?: ""),
+            enabled = wait == 0,
+            onClick = onScan
+        )
+    }
+    var lostHelp by remember { mutableStateOf(false) }
+    val endReason = remember { AppBlocker.blockEnd(prefs)?.asReason() ?: "cuando acabe el bloqueo" }
+    QuietChoice("¿Has perdido el código?", quiet = true) { lostHelp = true }
+    if (lostHelp) {
+        AlertDialog(
+            onDismissRequest = { lostHelp = false },
+            title = { Text("Si has perdido el código") },
+            text = {
                 Text(
-                    "Ya has usado los ${prefs.unlocksPerNight} desbloqueos de este bloqueo.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    textAlign = TextAlign.Center
+                    "Mientras dura el bloqueo no se puede cambiar: si se pudiera, valdría cualquier código " +
+                        "que tengas a mano. ${endReason.replaceFirstChar { it.uppercase() }} las apps vuelven a " +
+                        "abrirse solas; entonces registra uno nuevo en Despertar › Bloquear apps › Código de " +
+                        "desbloqueo. Mientras tanto, el teléfono y Despertar siguen funcionando."
                 )
-            } else {
-                OutlinedButton(
-                    onClick = { scan.launch(prefs.unlockCode to "Escanea tu código para usarlo ${prefs.unlockMinutes} min") },
-                    enabled = wait == 0,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        if (wait > 0) "Podrás escanear el código en $wait s"
-                        else "Escanear el código para usarlo ${prefs.unlockMinutes} min"
-                    )
-                }
-                if (left != null) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        if (left == 1) "Te queda 1 desbloqueo en este bloqueo" else "Te quedan $left desbloqueos en este bloqueo",
-                        style = MaterialTheme.typography.bodySmall,
-                        textAlign = TextAlign.Center
-                    )
-                }
+            },
+            confirmButton = {
+                TextButton(onClick = { lostHelp = false }, colors = dialogButtonColors()) { Text("Entendido") }
             }
-            var lostHelp by remember { mutableStateOf(false) }
-            val endReason = remember { AppBlocker.blockEnd(prefs)?.asReason() ?: "cuando acabe el bloqueo" }
-            Spacer(Modifier.height(8.dp))
-            TextButton(onClick = { lostHelp = true }, colors = dialogButtonColors()) { Text("¿Has perdido el código?") }
-            if (lostHelp) {
-                AlertDialog(
-                    onDismissRequest = { lostHelp = false },
-                    title = { Text("Si has perdido el código") },
-                    text = {
-                        Text(
-                            "Mientras dura el bloqueo no se puede cambiar: si se pudiera, valdría cualquier código " +
-                                "que tengas a mano. ${endReason.replaceFirstChar { it.uppercase() }} las apps vuelven a " +
-                                "abrirse solas; entonces registra uno nuevo en Despertar › Bloquear apps › Código de " +
-                                "desbloqueo. Mientras tanto, el teléfono y Despertar siguen funcionando."
-                        )
-                    },
-                    confirmButton = {
-                        TextButton(onClick = { lostHelp = false }, colors = dialogButtonColors()) { Text("Entendido") }
-                    }
-                )
-            }
-        }
+        )
     }
 }

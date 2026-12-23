@@ -22,7 +22,9 @@ class TimelineItem(
     val detail: String = "",
     /** Something to do: done or not. Null for what just happens (an alarm, a block). */
     val done: Boolean? = null,
-    val goal: Goal? = null
+    val goal: Goal? = null,
+    /** An «if there is time»: it does not count for winning the day. */
+    val extra: Boolean = false
 ) {
     fun isNow(now: Long) = start <= now && (end ?: start) > now
 }
@@ -98,9 +100,11 @@ object DayTimeline {
             }
         }
 
-        // The goals with a time.
+        // The goals and extras with a time.
         val log = FocusLog.load(prefs)
-        (plan ?: DayPlans.get(prefs, day)).written.filter { it.hasTime }.forEach { goal ->
+        val shown = plan ?: DayPlans.get(prefs, day)
+        shown.tasks.filter { it.hasTime }.forEach { goal ->
+            val extra = shown.isExtra(goal.id)
             val t = at(start, goal.minute)
             val pomodoros = FocusLog.countForGoal(log, goal.id)
             items += TimelineItem(
@@ -113,10 +117,12 @@ object DayTimeline {
                     isToday && t < now -> "Pendiente" + if (pomodoros > 0) " · ${pomodoroCount(pomodoros)}" else ""
                     pomodoros > 0 -> pomodoroCount(pomodoros)
                     prefs.planRemind -> "Te avisará a esta hora"
+                    extra -> "Si te da tiempo"
                     else -> "Objetivo del día"
-                },
+                }.let { if (extra && it != "Si te da tiempo") "Extra · $it" else it },
                 done = goal.done,
-                goal = goal
+                goal = goal,
+                extra = extra
             )
         }
 

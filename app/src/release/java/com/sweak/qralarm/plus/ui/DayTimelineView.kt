@@ -112,7 +112,7 @@ internal fun DayTimelineView(scope: ModuleScope, offset: Int, plan: DayPlan, onC
     val items = remember(offset, scope.version, plan) { DayTimeline.build(prefs, offset, plan) }
     val now = remember(scope.version) { prefs.trustedNow() }
     val isToday = offset == 0
-    val untimed = plan.written.filter { !it.hasTime }
+    val untimed = plan.tasks.filter { !it.hasTime }
 
     val rows = remember(items, now) {
         buildList<Row_> {
@@ -137,9 +137,9 @@ internal fun DayTimelineView(scope: ModuleScope, offset: Int, plan: DayPlan, onC
     Column(Modifier.padding(start = 8.dp, end = 8.dp, top = 12.dp, bottom = 8.dp)) {
         if (items.isEmpty()) {
             Text(
-                if (isToday) "Nada a la vista hoy. Pon hora a tus objetivos y aparecerán aquí, con el despertador, " +
+                if (isToday) "Nada a la vista hoy. Pon hora a tus tareas y aparecerán aquí, con el despertador, " +
                     "los bloqueos y la hora de dormir."
-                else "Mañana aún está en blanco. Pon hora a tus objetivos para verlos en su sitio.",
+                else "Mañana aún está en blanco. Pon hora a tus tareas para verlas en su sitio.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = muted(),
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -158,7 +158,10 @@ internal fun DayTimelineView(scope: ModuleScope, offset: Int, plan: DayPlan, onC
                             {
                                 val day = DayPlans.dayKey(prefs, 0)
                                 DayPlans.setDone(context, day, goal.id, !goal.done)
-                                if (!goal.done) CelebrateActivity.goalDone(context, day, goal.text)
+                                if (!goal.done) {
+                                    if (row.item.extra) CelebrateActivity.extraDone(context, goal.text)
+                                    else CelebrateActivity.goalDone(context, day, goal.text)
+                                }
                                 onChanged()
                             }
                         } else null

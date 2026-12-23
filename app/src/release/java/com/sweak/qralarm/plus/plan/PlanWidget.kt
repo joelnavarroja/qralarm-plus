@@ -99,7 +99,7 @@ class PlanWidget : AppWidgetProvider() {
                 views.setOnClickPendingIntent(viewId, tap)
             }
             views.setViewVisibility(R.id.plus_widget_empty, if (goals.isEmpty()) View.VISIBLE else View.GONE)
-            views.setTextViewText(R.id.plus_widget_next, nextLine(prefs, goals))
+            views.setTextViewText(R.id.plus_widget_next, nextLine(prefs, goals, DayPlans.get(prefs, day).tasks))
             views.setOnClickPendingIntent(R.id.plus_widget_root, open(context, "plan", 7_959))
             ids.forEach { runCatching { manager.updateAppWidget(it, views) } }
         }
@@ -114,9 +114,9 @@ class PlanWidget : AppWidgetProvider() {
         )
 
         /** What comes next: the next goal with a time, else the alarm. */
-        private fun nextLine(prefs: PlusPrefs, goals: List<Goal>): String {
+        private fun nextLine(prefs: PlusPrefs, goals: List<Goal>, tasks: List<Goal>): String {
             val minute = Calendar.getInstance().apply { timeInMillis = prefs.trustedNow() }.let { it.get(Calendar.HOUR_OF_DAY) * 60 + it.get(Calendar.MINUTE) }
-            val next = goals.filter { !it.done && it.hasTime && it.minute >= minute }.minByOrNull { it.minute }
+            val next = tasks.filter { !it.done && it.hasTime && it.minute >= minute }.minByOrNull { it.minute }
             if (next != null) return "Siguiente: ${AppBlocker.minuteLabel(next.minute)} · ${next.text}"
             val alarm = prefs.nextAlarmMillis
             if (alarm > System.currentTimeMillis()) {

@@ -52,7 +52,15 @@ import androidx.compose.ui.unit.dp
 import com.sweak.qralarm.plus.PlusPrefs
 import com.sweak.qralarm.plus.focus.Pomodoro
 import com.sweak.qralarm.plus.ui.PlusActivity
+import com.sweak.qralarm.plus.ui.CalmMoment
+import com.sweak.qralarm.plus.ui.CalmQuote
+import com.sweak.qralarm.plus.ui.CalmText
+import com.sweak.qralarm.plus.ui.CalmTitle
+import com.sweak.qralarm.plus.ui.Halo
+import com.sweak.qralarm.plus.ui.MainChoice
+import com.sweak.qralarm.plus.ui.Mist
 import com.sweak.qralarm.plus.ui.PlusTheme
+import com.sweak.qralarm.plus.ui.QuietChoice
 import com.sweak.qralarm.plus.ui.dialogButtonColors
 import com.sweak.qralarm.plus.ui.muted
 import com.sweak.qralarm.plus.ui.plusAccent
@@ -93,10 +101,12 @@ class GoalAlertActivity : ComponentActivity() {
         val goalId = intent.getStringExtra(EXTRA_GOAL).orEmpty()
         val test = intent.getBooleanExtra(EXTRA_TEST, false)
         val early = intent.getBooleanExtra(EXTRA_EARLY, false)
-        val plan = DayPlans.get(prefs, day).written
+        val dayPlan = DayPlans.get(prefs, day)
+        val plan = dayPlan.written
+        val extra = dayPlan.isExtra(goalId)
         // A test shows the goal at the time it is tested, not at its own time.
         val goal = if (test) Goal(id = goalId, text = intent.getStringExtra(EXTRA_TEXT) ?: "Tu objetivo", minute = intent.getIntExtra(EXTRA_MINUTE, -1))
-        else plan.firstOrNull { it.id == goalId }
+        else dayPlan.tasks.firstOrNull { it.id == goalId }
         if (goal == null || (goal.done && !test)) {
             AlarmLike.silence(this) // already done meanwhile: nothing to remind
             finish()
@@ -112,6 +122,7 @@ class GoalAlertActivity : ComponentActivity() {
                     position = when {
                         test -> "Prueba: así te avisará a la hora de cada objetivo, con botones para empezar un pomodoro, marcarlo hecho o posponerlo."
                         position >= 0 -> "Objetivo ${position + 1} de ${plan.size} de hoy"
+                        extra -> "Una de tus extras de hoy"
                         else -> ""
                     },
                     quote = if (test) null else Quotes.pickIfOn(prefs, Quote.Tag.FOCUS, Quote.Tag.MORNING, salt = 1),
@@ -130,12 +141,12 @@ class GoalAlertActivity : ComponentActivity() {
                     onDone = {
                         DayPlans.setDone(this, day, goal.id, true)
                         if (prefs.celebrate) {
-                            CelebrateActivity.goalDone(this, day, goal.text)
+                            if (extra) CelebrateActivity.extraDone(this, goal.text) else CelebrateActivity.goalDone(this, day, goal.text)
                         } else {
                             val left = DayPlans.get(prefs, day).written.count { !it.done }
                             Toast.makeText(
                                 this,
-                                if (left == 0) "¡Todo hecho por hoy!" else "¡Hecho! Te quedan $left",
+                                if (extra) "¡Hecho!" else if (left == 0) "¡Todo hecho por hoy!" else "¡Hecho! Te quedan $left",
                                 Toast.LENGTH_SHORT
                             ).show()
                         }
@@ -192,83 +203,32 @@ private fun GoalAlert(
     onLater: () -> Unit,
     onClose: () -> Unit
 ) {
-    val (accent, onAccent) = plusAccent()
-    Column(
-        Modifier
-            .fillMaxSize()
-            .safeDrawingPadding()
-            .padding(horizontal = 28.dp, vertical = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Spacer(Modifier.weight(1f))
-        Box(
-            Modifier
-                .size(84.dp)
-                .background(LocalContentColor.current.copy(alpha = 0.12f), CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(Icons.Rounded.Flag, contentDescription = null, modifier = Modifier.size(42.dp))
-        }
-        Spacer(Modifier.height(20.dp))
-        Text(if (early) "En ${minutesUntil(goal)} min" else "Es la hora", style = MaterialTheme.typography.titleMedium, color = muted())
-        DayPlans.timeLabel(goal)?.let {
-            Text(it, style = MaterialTheme.typography.displayLarge, fontWeight = FontWeight.Bold)
-        }
-        Spacer(Modifier.height(16.dp))
-        Text(
-            goal.text,
-            style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.SemiBold,
-            textAlign = TextAlign.Center
-        )
-        Text(
-            position,
-            style = MaterialTheme.typography.bodyMedium,
-            color = muted(),
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 8.dp)
-        )
-        if (quote != null) {
-            Spacer(Modifier.height(28.dp))
-            Text(
-                "«${quote.text}»",
-                style = MaterialTheme.typography.bodyMedium,
-                fontStyle = FontStyle.Italic,
-                textAlign = TextAlign.Center,
-                color = muted()
+    CalmMoment(
+        choices = {
+            if (canFocus) MainChoice(
+                if (early) "Empezar ya · $focusMinutes min" else "Empezar pomodoro · $focusMinutes min",
+                Icons.Rounded.PlayArrow,
+                onFocus
             )
-            Text("— ${quote.author}", style = MaterialTheme.typography.bodySmall, color = muted(), modifier = Modifier.padding(top = 4.dp))
-        }
-        Spacer(Modifier.weight(1.3f))
-
-        if (canFocus) {
-            Button(
-                onClick = onFocus,
-                colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = onAccent),
-                modifier = Modifier.fillMaxWidth().height(56.dp)
-            ) {
-                Icon(Icons.Rounded.PlayArrow, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text(if (early) "Empezar ya · $focusMinutes min" else "Empezar pomodoro · $focusMinutes min", style = MaterialTheme.typography.titleMedium)
+            if (!test) {
+                if (canFocus) QuietChoice("Ya está hecho", onClick = onDone)
+                else MainChoice("Ya está hecho", Icons.Rounded.Check, onDone)
             }
-            Spacer(Modifier.height(12.dp))
-        }
-        if (!test) {
-            OutlinedButton(
-                onClick = onDone,
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = LocalContentColor.current),
-                modifier = Modifier.fillMaxWidth().height(52.dp)
-            ) {
-                Icon(Icons.Rounded.Check, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("Ya está hecho", style = MaterialTheme.typography.titleMedium)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                if (!test && !early) QuietChoice("En ${DayPlans.SNOOZE_MINUTES} min", quiet = true, onClick = onLater)
+                QuietChoice(if (test) "Cerrar" else if (early) "Vale, me preparo" else "Ahora no", quiet = true, onClick = onClose)
             }
-            Spacer(Modifier.height(8.dp))
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            if (!test && !early) TextButton(colors = dialogButtonColors(), onClick = onLater) { Text("En ${DayPlans.SNOOZE_MINUTES} min") }
-            TextButton(colors = dialogButtonColors(), onClick = onClose) { Text(if (test) "Cerrar" else if (early) "Vale, me preparo" else "Ahora no") }
+    ) {
+        Halo(Icons.Rounded.Flag)
+        Text(if (early) "En ${minutesUntil(goal)} min" else "Es la hora", style = MaterialTheme.typography.titleMedium, color = Mist)
+        DayPlans.timeLabel(goal)?.let {
+            Text(it, style = MaterialTheme.typography.displayLarge, fontWeight = FontWeight.Light)
         }
+        Spacer(Modifier.height(12.dp))
+        CalmTitle(goal.text)
+        if (position.isNotBlank()) CalmText(position)
+        if (quote != null) CalmQuote(quote)
     }
 }
 

@@ -31,7 +31,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.sweak.qralarm.plus.ui.Calm
+import com.sweak.qralarm.plus.ui.CalmMoment
+import com.sweak.qralarm.plus.ui.CalmText
+import com.sweak.qralarm.plus.ui.CalmTitle
+import com.sweak.qralarm.plus.ui.Halo
+import com.sweak.qralarm.plus.ui.OnCalm
 import com.sweak.qralarm.plus.ui.PlusTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material3.ButtonDefaults
 import kotlinx.coroutines.delay
 
 /** Full-screen "still awake?" question with one big button. */
@@ -74,37 +84,25 @@ private fun WakeCheckScreen(onClose: () -> Unit) {
         return
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .safeDrawingPadding()
-            .padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Text(
-            "¿Sigues despierto?",
-            style = MaterialTheme.typography.headlineLarge,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center
-        )
-        Spacer(Modifier.height(12.dp))
-        Text(
-            "Si no pulsas en $secondsLeft s, la alarma vuelve a sonar y tendrás que escanear el código otra vez.",
-            style = MaterialTheme.typography.bodyLarge,
-            textAlign = TextAlign.Center
-        )
-        Spacer(Modifier.height(40.dp))
-        Button(
-            onClick = {
-                WakeCheck.confirm(context)
-                onClose()
-            },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(96.dp)
-        ) {
-            Text("Estoy despierto", fontSize = 26.sp, fontWeight = FontWeight.Bold)
+    CalmMoment(
+        choices = {
+            // Big on purpose: it is answered half asleep.
+            Button(
+                onClick = {
+                    WakeCheck.confirm(context)
+                    onClose()
+                },
+                shape = RoundedCornerShape(32.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Calm, contentColor = OnCalm),
+                modifier = Modifier.fillMaxWidth().height(96.dp)
+            ) {
+                Text("Estoy despierto", fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
+            }
         }
+    ) {
+        Halo(Icons.Rounded.WbSunny)
+        CalmTitle("¿Sigues despierto?")
+        Text("$secondsLeft s", style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Light, modifier = Modifier.padding(top = 20.dp))
+        CalmText("Si no pulsas a tiempo, la alarma vuelve a sonar y tendrás que escanear el código otra vez.")
     }
 }
