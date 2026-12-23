@@ -28,7 +28,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,7 +36,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.core.net.toUri
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -48,11 +47,13 @@ import com.google.accompanist.permissions.shouldShowRationale
 import com.sweak.qralarm.R
 import com.sweak.qralarm.core.designsystem.component.QRAlarmDialog
 import com.sweak.qralarm.core.designsystem.icon.QRAlarmIcons
+import com.sweak.qralarm.core.designsystem.preview.AdaptivePreviews
 import com.sweak.qralarm.core.designsystem.theme.BlueZodiac
 import com.sweak.qralarm.core.designsystem.theme.Jacarta
 import com.sweak.qralarm.core.designsystem.theme.QRAlarmTheme
 import com.sweak.qralarm.core.designsystem.theme.isQRAlarmTheme
 import com.sweak.qralarm.core.designsystem.theme.space
+import com.sweak.qralarm.core.ui.adaptive.adaptiveContentWidth
 import com.sweak.qralarm.core.ui.components.EditCodeNameBottomSheet
 import com.sweak.qralarm.core.ui.compose_util.OnResume
 import com.sweak.qralarm.core.ui.model.Code
@@ -68,7 +69,7 @@ fun CodesManagementScreen(
     val viewModel = hiltViewModel<CodesManagementViewModel>()
     val state by viewModel.state.collectAsStateWithLifecycle()
 
-    var isInTheCameraPermissionFlowForDefaultCodeScan by remember { mutableStateOf(false) }
+    var isInTheCameraPermissionFlowForDefaultCodeScan by rememberSaveable { mutableStateOf(false) }
     val cameraPermissionState = rememberPermissionState(
         permission = android.Manifest.permission.CAMERA
     )
@@ -190,7 +191,7 @@ fun CodesManagementScreenContent(
                     modifier = Modifier
                         .padding(paddingValues = paddingValues)
                         .padding(bottom = MaterialTheme.space.mediumLarge)
-                        .fillMaxWidth()
+                        .adaptiveContentWidth()
                 ) {
                     Text(
                         text = stringResource(R.string.codes_management_description),
@@ -316,7 +317,7 @@ fun CodesManagementScreenContent(
     }
 }
 
-@Preview
+@AdaptivePreviews
 @Composable
 private fun CodesManagementScreenContentPreview() {
     QRAlarmTheme {
