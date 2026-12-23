@@ -132,7 +132,7 @@ object Upstream {
     // --- Spare code and silences while ringing -------------------------------------------------
 
     /** How long one emergency mute of QRAlarm lasts; it can be sent again to make it longer. */
-    const val EMERGENCY_MUTE_SECONDS: Int = com.sweak.qralarm.alarm.EMERGENCY_TASK_ALARM_MUTE_DURATION_SECONDS
+    const val EMERGENCY_MUTE_SECONDS: Int = com.sweak.qralarm.core.domain.alarm.EMERGENCY_TASK_ALARM_MUTE_DURATION_IN_SECONDS
 
     /** Silences the ringing alarm (sound and its vibration) for [EMERGENCY_MUTE_SECONDS], as many times as asked. */
     fun emergencyMute(context: Context) {
