@@ -528,6 +528,11 @@ class PlusPrefs(context: Context) {
     var planReviewAt: Long
         get() = sp.getLong("plan_review_at", -1)
         set(v) = sp.edit { putLong("plan_review_at", v) }
+    /** The day (yyyy-MM-dd) on which what yesterday left undone was let go (plan/Leftovers.kt). */
+    var leftoversClosedDay: String
+        get() = sp.getString("leftovers_closed_day", "") ?: ""
+        set(v) = sp.edit { putString("leftovers_closed_day", v) }
+
     /** The day (yyyy-MM-dd) whose review was already shown. */
     var planReviewDay: String
         get() = sp.getString("plan_review_day", "") ?: ""

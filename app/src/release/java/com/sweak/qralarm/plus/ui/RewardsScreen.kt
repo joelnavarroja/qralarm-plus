@@ -143,7 +143,7 @@ internal fun RewardPhoto(name: String, reveal: Float, modifier: Modifier, rounde
             android.graphics.BitmapFactory.decodeFile(file.path, bounds)
             var sample = 1
             while (bounds.outWidth / (sample * 2) >= 900) sample *= 2
-            android.graphics.BitmapFactory.decodeFile(file.path, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
+            com.sweak.qralarm.plus.mind.Photos.decode(file, sample)
                 ?.asImageBitmap()
         }.getOrNull()
     } ?: return

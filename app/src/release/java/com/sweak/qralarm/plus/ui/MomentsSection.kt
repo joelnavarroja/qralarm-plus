@@ -1,6 +1,5 @@
 package com.sweak.qralarm.plus.ui
 
-import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -39,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sweak.qralarm.plus.mind.Moment
 import com.sweak.qralarm.plus.mind.Moments
+import com.sweak.qralarm.plus.mind.Photos
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -102,10 +102,7 @@ private fun photoOf(m: Moment, sample: Int): androidx.compose.runtime.State<Imag
     if (m.photo.isBlank()) return@produceState
     value = withContext(Dispatchers.IO) {
         runCatching {
-            BitmapFactory.decodeFile(
-                Moments.photoFile(context, m.photo).path,
-                BitmapFactory.Options().apply { inSampleSize = sample }
-            )?.asImageBitmap()
+            Photos.decode(Moments.photoFile(context, m.photo), sample)?.asImageBitmap()
         }.getOrNull()
     }
     }

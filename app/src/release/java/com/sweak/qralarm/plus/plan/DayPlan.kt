@@ -104,9 +104,6 @@ object DayPlans {
 
     fun tomorrow(prefs: PlusPrefs) = get(prefs, dayKey(prefs, 1))
 
-    /** Yesterday's goals left undone, to bring to today. */
-    fun leftover(prefs: PlusPrefs): List<Goal> = get(prefs, dayKey(prefs, -1)).written.filter { !it.done }
-
     @Synchronized
     fun save(context: Context, plan: DayPlan) {
         val prefs = PlusPrefs(context)

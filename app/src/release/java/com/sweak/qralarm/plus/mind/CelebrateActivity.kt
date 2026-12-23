@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -169,6 +168,14 @@ class CelebrateActivity : ComponentActivity() {
             if (Word.isDone(prefs, item)) wordDone(context, item)
         }
 
+        /** Ticks one moment of [item]; the celebration waits for the last one. */
+        fun toggleWordMoment(context: Context, item: WordItem, index: Int) {
+            val prefs = PlusPrefs(context)
+            val before = Word.isDone(prefs, item)
+            Word.toggleMoment(prefs, item, index)
+            if (!before && Word.isDone(prefs, item)) wordDone(context, item)
+        }
+
         /** One of the "if there is time" extras: a smaller win, still felt. */
         fun extraDone(context: Context, goalText: String) = launch(context, KIND_EXTRA, goalText)
     }
@@ -238,8 +245,7 @@ private fun Celebration(kind: String, what: String, onClose: () -> Unit) {
     val photo = remember(photoTaken) {
         if (!photoTaken) null else runCatching {
             val file = Moments.photoFile(context, photoName)
-            val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
-            BitmapFactory.decodeFile(file.path, opts)?.asImageBitmap()
+            Photos.decode(file, sample = 4)?.asImageBitmap()
         }.getOrNull()
     }
     val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok) photoTaken = true }

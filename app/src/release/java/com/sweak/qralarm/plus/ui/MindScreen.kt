@@ -1,6 +1,5 @@
 package com.sweak.qralarm.plus.ui
 
-import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -236,7 +235,7 @@ private fun PracticeRow(guide: Guide, done: Boolean, onClick: () -> Unit) {
 private fun Thumb(file: File, modifier: Modifier, onClick: () -> Unit) {
     val bitmap = remember(file) {
         runCatching {
-            BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = 8 })?.asImageBitmap()
+            com.sweak.qralarm.plus.mind.Photos.decode(file, sample = 8)?.asImageBitmap()
         }.getOrNull()
     }
     Box(modifier.aspectRatio(1f).clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick)) {

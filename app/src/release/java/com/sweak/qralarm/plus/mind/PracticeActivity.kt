@@ -9,7 +9,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.foundation.border
 import android.content.Context
 import android.content.Intent
-import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -527,8 +526,7 @@ private fun VisionPlayer(onDone: (Guide) -> Unit) {
     val file = photos[index % photos.size]
     val bitmap = remember(file) {
         runCatching {
-            val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
-            BitmapFactory.decodeFile(file.path, opts)?.asImageBitmap()
+            Photos.decode(file, sample = 2)?.asImageBitmap()
         }.getOrNull()
     }
     Column(

@@ -67,7 +67,7 @@ internal fun VisionHero() {
     val file = photos[Math.floorMod((System.currentTimeMillis() / 86_400_000L).toInt(), photos.size)]
     val bitmap = remember(file) {
         runCatching {
-            android.graphics.BitmapFactory.decodeFile(file.path, android.graphics.BitmapFactory.Options().apply { inSampleSize = 2 })?.asImageBitmap()
+            com.sweak.qralarm.plus.mind.Photos.decode(file, sample = 2)?.asImageBitmap()
         }.getOrNull()
     } ?: return
     val line = remember { Affirmations.pick(prefs) ?: "Hacia esto vas. Hoy, un paso más." }

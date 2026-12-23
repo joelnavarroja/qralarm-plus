@@ -64,7 +64,7 @@ object PlusNotify {
         android.graphics.BitmapFactory.decodeFile(file.path, bounds)
         var sample = 1
         while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= size) sample *= 2
-        return android.graphics.BitmapFactory.decodeFile(file.path, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
+        return com.sweak.qralarm.plus.mind.Photos.decode(file, sample)
     }
 
     /** Creates the groups and puts every channel that has none yet in its group. */

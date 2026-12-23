@@ -83,7 +83,8 @@ object Soundscape {
     /** On an unmetered network, fetch every recording so they also play offline later. */
     fun prefetch(context: Context) {
         val cm = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return
-        if (cm.isActiveNetworkMetered) return
+        // Only a nice-to-have: whatever the system answers, it must never stop a wake-up challenge.
+        if (runCatching { cm.isActiveNetworkMetered }.getOrDefault(true)) return
         Ambient.entries.mapNotNull { it.track }.forEach { download(context, it) }
     }
 

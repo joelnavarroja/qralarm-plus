@@ -8,6 +8,10 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Upstream removes it; the music needs it to download only on Wi-Fi (Soundscape.prefetch). -->
+    <uses-permission
+        android:name="android.permission.ACCESS_NETWORK_STATE"
+        tools:node="replace" />
     <!-- Granted once with adb: puts the guard back on if Android switches it off. -->
     <uses-permission
         android:name="android.permission.WRITE_SECURE_SETTINGS"

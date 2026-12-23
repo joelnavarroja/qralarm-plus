@@ -10,6 +10,12 @@ def plusBuild = (System.getenv('PLUS_BUILD') ?: '0').toInteger() % 10000
 
 gradle.beforeProject { p ->
     p.pluginManager.withPlugin('com.android.application') {
+        // Our code exists only in release builds, so its tests (app/src/testRelease) run there:
+        // `./gradlew :app:testReleaseUnitTest --init-script ci/plus.init.gradle`
+        def components = p.extensions.getByName('androidComponents')
+        components.beforeVariants(components.selector().withBuildType('release')) { variant ->
+            variant.hostTests.get('UnitTest')?.enable = true
+        }
         p.extensions.getByName('androidComponents').finalizeDsl { ext ->
             def upstreamVersionCode = ext.defaultConfig.versionCode
             ext.defaultConfig.versionCode = upstreamVersionCode * 10000 + plusBuild

@@ -19,8 +19,16 @@ data class WordItem(
     /** Minute of the day, or -1 for "any time". */
     val minute: Int = -1,
     val minimum: String = "",
-    val weekly: Boolean = false
-)
+    val weekly: Boolean = false,
+    /**
+     * The same action at several moments of the day (morning, midday, night), as minutes of the
+     * day in order. Empty = once. It is kept when every moment is done; [minute] is the first one.
+     */
+    val times: List<Int> = emptyList()
+) {
+    /** The moments to tick, when there is more than one. */
+    val moments: List<Int> get() = if (weekly || times.size < 2) emptyList() else times
+}
 
 /** The commitments and which are done today / this week. */
 object Word {
@@ -54,10 +62,36 @@ object Word {
     private fun key(prefs: PlusPrefs, item: WordItem) =
         (if (item.weekly) weekKey(prefs) else DayPlans.dayKey(prefs, 0)) + "/" + item.id
 
+    /** The whole commitment. Rewards, wins and streaks read this same mark. */
     fun isDone(prefs: PlusPrefs, item: WordItem) = key(prefs, item) in prefs.wordDone
 
+    /** One of its [WordItem.moments]. */
+    fun isMomentDone(prefs: PlusPrefs, item: WordItem, index: Int) =
+        isDone(prefs, item) || momentKey(key(prefs, item), index) in prefs.wordDone
+
+    fun momentsDone(prefs: PlusPrefs, item: WordItem) = item.moments.indices.count { isMomentDone(prefs, item, it) }
+
+    private fun momentKey(key: String, index: Int) = "$key#$index"
+
+    /** Ticks or unticks one moment; with the last one the whole commitment is kept. */
+    fun toggleMoment(prefs: PlusPrefs, item: WordItem, index: Int) {
+        val k = key(prefs, item)
+        val done = toggled(item.moments.indices.filter { isMomentDone(prefs, item, it) }.toSet(), index)
+        val others = prefs.wordDone.filter { it != k && !it.startsWith("$k#") }.toSet()
+        prefs.wordDone = others + done.map { momentKey(k, it) } + if (done.size == item.moments.size) setOf(k) else emptySet()
+    }
+
+    private fun toggled(done: Set<Int>, index: Int) = if (index in done) done - index else done + index
+
+    /** Once a day: ticks or unticks it. At several moments: ticks the next one, or clears them all. */
     fun toggle(prefs: PlusPrefs, item: WordItem) {
         val k = key(prefs, item)
+        if (item.moments.isNotEmpty()) {
+            val next = item.moments.indices.firstOrNull { !isMomentDone(prefs, item, it) }
+            if (next != null) toggleMoment(prefs, item, next)
+            else prefs.wordDone = prefs.wordDone.filter { it != k && !it.startsWith("$k#") }.toSet()
+            return
+        }
         val cutoff = DayPlans.dayKey(prefs, -400)
         // Keep a year and a bit: long rewards on one commitment count all of it.
         val kept = prefs.wordDone.filter { it.removePrefix("w").substringBefore('/') >= cutoff }.toSet()
@@ -72,8 +106,17 @@ object Word {
         return (daily.count { isDone(prefs, it) } to daily.size) to (weekly.count { isDone(prefs, it) } to weekly.size)
     }
 
+    /** "Mañana", "Mediodía", "Tarde" or "Noche". */
+    fun momentName(minute: Int) = when (minute / 60) {
+        in 5..11 -> "Mañana"
+        in 12..15 -> "Mediodía"
+        in 16..19 -> "Tarde"
+        else -> "Noche"
+    }
+
     fun export(prefs: PlusPrefs): String = items(prefs).joinToString("\n") { item ->
-        val time = if (item.minute >= 0) " · %02d:%02d".format(item.minute / 60, item.minute % 60) else ""
+        val at = item.moments.ifEmpty { listOf(item.minute).filter { it >= 0 } }
+        val time = if (at.isNotEmpty()) " · " + at.joinToString(", ") { "%02d:%02d".format(it / 60, it % 60) } else ""
         val min = if (item.minimum.isNotBlank()) " · mínimo: ${item.minimum}" else ""
         "- [${if (item.weekly) "semanal" else "diaria"}] ${item.area}: ${item.text}$time$min"
     }

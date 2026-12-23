@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -66,7 +68,8 @@ internal fun WordSection(onChange: () -> Unit = {}) {
         SettingsGroup(if (group.isEmpty()) title else "$title · $done de ${group.size}") {
             group.forEachIndexed { index, item ->
                 if (index > 0) RowDivider()
-                WordRow(item, remember(version) { Word.isDone(prefs, item) }, minimumDay && !item.weekly,
+                WordRow(prefs, version, item, remember(version) { Word.isDone(prefs, item) }, minimumDay && !item.weekly,
+                    onMoment = { com.sweak.qralarm.plus.mind.CelebrateActivity.toggleWordMoment(context, item, it); changed() },
                     onToggle = { com.sweak.qralarm.plus.mind.CelebrateActivity.toggleWord(context, item); changed() },
                     onEdit = { editing = item })
             }
@@ -97,7 +100,16 @@ internal fun WordSection(onChange: () -> Unit = {}) {
 }
 
 @Composable
-private fun WordRow(item: WordItem, done: Boolean, minimumDay: Boolean, onToggle: () -> Unit, onEdit: () -> Unit) {
+private fun WordRow(
+    prefs: PlusPrefs,
+    version: Int,
+    item: WordItem,
+    done: Boolean,
+    minimumDay: Boolean,
+    onMoment: (Int) -> Unit,
+    onToggle: () -> Unit,
+    onEdit: () -> Unit
+) {
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onEdit).padding(start = 4.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -123,13 +135,35 @@ private fun WordRow(item: WordItem, done: Boolean, minimumDay: Boolean, onToggle
                 Text("Hoy vale con: ${item.minimum}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = androidx.compose.ui.graphics.Color(0xFFFFC56B))
             }
             val details = listOfNotNull(
-                item.minute.takeIf { it >= 0 }?.let { AppBlocker.minuteLabel(it) },
+                item.minute.takeIf { it >= 0 && item.moments.isEmpty() }?.let { AppBlocker.minuteLabel(it) },
                 item.minimum.takeIf { it.isNotBlank() && !minimumDay }?.let { "mínimo: $it" }
             )
             if (details.isNotEmpty()) Text(details.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = muted())
+            WordMoments(prefs, item, version, Modifier.padding(top = 6.dp), onMoment)
         }
     }
 }
+
+/** The moments of a commitment done several times a day, each one to tick on its own. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+internal fun WordMoments(prefs: PlusPrefs, item: WordItem, version: Int, modifier: Modifier = Modifier, onToggle: (Int) -> Unit) {
+    if (item.moments.isEmpty()) return
+    androidx.compose.foundation.layout.FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        item.moments.forEachIndexed { index, minute ->
+            val done = remember(version, item) { Word.isMomentDone(prefs, item, index) }
+            androidx.compose.material3.FilterChip(
+                selected = done,
+                onClick = { onToggle(index) },
+                label = { Text("${Word.momentName(minute)} · ${AppBlocker.minuteLabel(minute)}") },
+                leadingIcon = if (done) ({ Icon(Icons.Rounded.CheckCircle, contentDescription = "Hecho", tint = Ok) }) else null
+            )
+        }
+    }
+}
+
+private val DEFAULT_MOMENTS = listOf(8 * 60, 14 * 60, 21 * 60)
+private const val MAX_MOMENTS = 6
 
 @Composable
 private fun WordDialog(item: WordItem, isNew: Boolean, onDismiss: () -> Unit, onSave: (WordItem) -> Unit, onDelete: () -> Unit) {
@@ -139,21 +173,47 @@ private fun WordDialog(item: WordItem, isNew: Boolean, onDismiss: () -> Unit, on
     var minute by remember { mutableIntStateOf(item.minute) }
     var weekly by remember { mutableStateOf(item.weekly) }
     var pickingTime by remember { mutableStateOf(false) }
+    var times by remember { mutableStateOf(item.moments) }
+    // Which moment is being given an hour (times.size = a new one).
+    var pickingMoment by remember { mutableStateOf<Int?>(null) }
+    val several = !weekly && times.isNotEmpty()
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (isNew) "Nuevo compromiso" else "Compromiso") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 OutlinedTextField(area, { area = it.take(40) }, label = { Text("Área") },
                     placeholder = { Text("Salud, trabajo, pareja…") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(text, { text = it.take(200) }, label = { Text("Qué harás") }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(minimum, { minimum = it.take(80) }, label = { Text("Mínimo") },
                     placeholder = { Text("Lo mínimo que cuenta como cumplido") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Hora", Modifier.weight(1f))
+                if (!weekly) SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    listOf(false to "Una vez", true to "Varias al día").forEachIndexed { i, (many, label) ->
+                        SegmentedButton(
+                            selected = several == many,
+                            onClick = { times = if (!many) emptyList() else times.ifEmpty { DEFAULT_MOMENTS } },
+                            shape = SegmentedButtonDefaults.itemShape(index = i, count = 2),
+                            label = { Text(label) }
+                        )
+                    }
+                }
+                if (several) {
+                    times.forEachIndexed { i, t ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(Word.momentName(t), Modifier.weight(1f))
+                            TextButton(colors = dialogButtonColors(), onClick = { pickingMoment = i }) { Text(AppBlocker.minuteLabel(t)) }
+                            if (times.size > 2) TextButton(colors = dialogButtonColors(), onClick = { times = times - t }) { Text("Quitar") }
+                        }
+                    }
+                    if (times.size < MAX_MOMENTS) TextButton(colors = dialogButtonColors(), onClick = { pickingMoment = times.size }) { Text("Añadir momento") }
+                } else Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("¿A qué hora?", Modifier.weight(1f))
                     TextButton(colors = dialogButtonColors(), onClick = { pickingTime = true }) {
-                        Text(if (minute >= 0) AppBlocker.minuteLabel(minute) else "Cualquiera")
+                        Text(if (minute >= 0) AppBlocker.minuteLabel(minute) else "Elegir hora")
                     }
                     if (minute >= 0) TextButton(colors = dialogButtonColors(), onClick = { minute = -1 }) { Text("Quitar") }
                 }
@@ -174,7 +234,8 @@ private fun WordDialog(item: WordItem, isNew: Boolean, onDismiss: () -> Unit, on
             TextButton(
                 colors = dialogButtonColors(),
                 enabled = text.isNotBlank(),
-                onClick = { onSave(item.copy(area = area.trim(), text = text.trim(), minimum = minimum.trim(), minute = minute, weekly = weekly)) }
+                onClick = { onSave(item.copy(area = area.trim(), text = text.trim(), minimum = minimum.trim(), 
+                    minute = if (several) times.first() else minute, weekly = weekly, times = if (several) times else emptyList())) }
             ) { Text("Guardar") }
         },
         dismissButton = {
@@ -186,5 +247,12 @@ private fun WordDialog(item: WordItem, isNew: Boolean, onDismiss: () -> Unit, on
     )
     if (pickingTime) {
         TimeDialog(if (minute >= 0) minute else 8 * 60, onDismiss = { pickingTime = false }) { minute = it; pickingTime = false }
+    }
+    pickingMoment?.let { i ->
+        TimeDialog(times.getOrNull(i) ?: (17 * 60), onDismiss = { pickingMoment = null }) { picked ->
+            val changed = (times.filterIndexed { j, _ -> j != i } + picked).distinct().sorted()
+            if (changed.size >= 2) times = changed
+            pickingMoment = null
+        }
     }
 }

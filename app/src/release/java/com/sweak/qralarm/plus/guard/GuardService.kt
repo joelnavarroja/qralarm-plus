@@ -559,7 +559,7 @@ class GuardService : AccessibilityService() {
                 if (!ringing && !cls.contains("Toast")) AppBlocker.enforce(this, prefs, pkg)
                 if (!ringing && !cls.contains("Toast") && prefs.isInBlockWindow()) enforceBlockOnForeground()
                 if (!ringing && !cls.contains("Toast")) com.sweak.qralarm.plus.focus.AppLimit.check(this, prefs, pkg)
-                if (!ringing && !cls.contains("Toast")) com.sweak.qralarm.plus.focus.PauseGate.check(this, prefs, pkg)
+                if (!ringing && !cls.contains("Toast")) checkPause(pkg)
                 if (!cls.contains("Toast")) com.sweak.qralarm.plus.focus.AppUsage.onWindow(this, pkg)
                 protectAppIfNeeded(pkg, now, force = true)
                 checkSite(pkg, now, force = true)
@@ -576,6 +576,17 @@ class GuardService : AccessibilityService() {
                 enforceBlockOnForeground()
             }
         }
+    }
+
+    /**
+     * The pause, only for the app really in front: switching fast, the news of an app can arrive
+     * when another one is already on screen. While one app gives way to the other, look again.
+     */
+    private fun checkPause(pkg: String, retries: Int = 3) {
+        if (ringing) return
+        val front = frontPackage()
+        if (front == null || front == pkg) com.sweak.qralarm.plus.focus.PauseGate.check(this, prefs, pkg)
+        else if (retries > 0) handler.postDelayed({ checkPause(pkg, retries - 1) }, 150)
     }
 
     /** The block screen is up, or the user left for an app that is not blocked: the cover goes. */

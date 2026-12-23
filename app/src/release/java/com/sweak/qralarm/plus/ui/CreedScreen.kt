@@ -584,13 +584,23 @@ private fun CreedReader(prefs: PlusPrefs, onClose: () -> Unit, onRead: () -> Uni
                 val wordNotes = Creed.current(prefs, CreedPart.WORD)
                 if (words.isNotEmpty() || wordNotes.isNotBlank()) {
                     ReaderTitle(CreedPart.WORD.title)
-                    words.forEach { w ->
-                        Text(
-                            "· " + w.text + if (w.minimum.isNotBlank()) " (como mínimo: ${w.minimum})" else "",
-                            style = MaterialTheme.typography.titleMedium.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Serif),
-                            color = Parchment,
-                            modifier = Modifier.padding(bottom = 8.dp)
+                    // Daily and weekly apart, in the same order as the checklist.
+                    listOf(false to "Cada día", true to "Cada semana").forEach { (weekly, label) ->
+                        val group = words.filter { it.weekly == weekly }.sortedBy { if (it.minute < 0) Int.MAX_VALUE else it.minute }
+                        if (group.isNotEmpty()) Text(
+                            label,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Parchment.copy(alpha = 0.6f),
+                            modifier = Modifier.padding(top = 6.dp, bottom = 8.dp)
                         )
+                        group.forEach { w ->
+                            Text(
+                                "· " + w.text + if (w.minimum.isNotBlank()) " (como mínimo: ${w.minimum})" else "",
+                                style = MaterialTheme.typography.titleMedium.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Serif),
+                                color = Parchment,
+                                modifier = Modifier.padding(bottom = 8.dp)
+                            )
+                        }
                     }
                     if (wordNotes.isNotBlank()) CreedText(CreedPart.WORD, wordNotes, color = Parchment.copy(alpha = 0.85f))
                 }

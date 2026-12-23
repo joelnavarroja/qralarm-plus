@@ -347,7 +347,7 @@ internal fun PlanScreen(scope: ModuleScope) {
     val day = remember(tomorrow, scope.version) { DayPlans.dayKey(prefs, if (tomorrow) 1 else 0) }
     var editorKey by remember { mutableIntStateOf(0) }
     var current by remember(day, editorKey) { mutableStateOf(DayPlans.get(prefs, day)) }
-    val leftover = remember(day, editorKey) { if (tomorrow) emptyList() else DayPlans.leftover(prefs) }
+    val leftover = remember(day, editorKey) { if (tomorrow) emptyList() else com.sweak.qralarm.plus.plan.Leftovers.pending(prefs) }
     var pickingReview by remember { mutableStateOf(false) }
     // A notification asked for tomorrow's tab while this screen was already open:
     LaunchedEffect(scope.version) {
@@ -436,25 +436,8 @@ internal fun PlanScreen(scope: ModuleScope) {
             }
         }
 
-        if (!tomorrow && current.written.isEmpty() && leftover.isNotEmpty()) {
-            item {
-                SettingsGroup {
-                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                if (leftover.size == 1) "Ayer quedó 1 sin hacer" else "Ayer quedaron ${leftover.size} sin hacer",
-                                style = MaterialTheme.typography.titleSmall
-                            )
-                            Text(leftover.joinToString(" · ") { it.text }, style = MaterialTheme.typography.bodySmall, color = muted(), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        FilledTonalButton(onClick = {
-                            DayPlans.save(context, DayPlans.get(prefs, day).copy(goals = leftover.map { it.copy(done = false) }))
-                            editorKey++
-                        }) { Text("Traer a hoy") }
-                    }
-                }
-            }
+        if (!tomorrow && leftover.isNotEmpty()) {
+            item { LeftoverCard(scope, leftover) { editorKey++ } }
         }
 
         if (tomorrow) {
@@ -738,6 +721,42 @@ internal fun TodayCard(scope: ModuleScope) {
             FocusLine(scope)
         }
     }
+    val leftover = remember(scope.version) { com.sweak.qralarm.plus.plan.Leftovers.pending(prefs) }
+    if (leftover.isNotEmpty()) {
+        Spacer(Modifier.height(12.dp))
+        LeftoverCard(scope, leftover) { }
+    }
+}
+
+/** What yesterday left undone, to bring to today one by one, all at once, or to let go. */
+@Composable
+private fun LeftoverCard(scope: ModuleScope, items: List<com.sweak.qralarm.plus.plan.Leftovers.Item>, onChange: () -> Unit) {
+    fun bring(chosen: List<com.sweak.qralarm.plus.plan.Leftovers.Item>) {
+        com.sweak.qralarm.plus.plan.Leftovers.bring(scope.context, chosen)
+        onChange()
+        scope.refresh()
+    }
+    SettingsGroup("Quedó pendiente ayer") {
+        items.forEachIndexed { index, item ->
+            if (index > 0) RowDivider()
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(item.text.removeSuffix(" (de ayer)"), style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (item.fromWord || item.extra) Text(if (item.extra) "Extra" else "Palabra dada", style = MaterialTheme.typography.bodySmall, color = muted())
+                }
+                TextButton(colors = dialogButtonColors(), onClick = { bring(listOf(item)) }) { Text("Traer a hoy") }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
+            TextButton(colors = dialogButtonColors(), onClick = {
+                com.sweak.qralarm.plus.plan.Leftovers.close(scope.prefs)
+                onChange()
+                scope.refresh()
+            }) { Text("Dejarlo ir") }
+            Spacer(Modifier.weight(1f))
+            if (items.size > 1) TextButton(colors = dialogButtonColors(), onClick = { bring(items) }) { Text("Traer todo") }
+        }
+    }
 }
 
 /** The commitments of "Palabra dada" (today's and this week's), to tick right here. */
@@ -771,12 +790,16 @@ private fun WordLines(scope: ModuleScope) {
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                if (item.minute >= 0) Text(
+                if (item.minute >= 0 && item.moments.isEmpty()) Text(
                     com.sweak.qralarm.plus.focus.AppBlocker.minuteLabel(item.minute),
                     style = MaterialTheme.typography.bodyMedium,
                     color = muted(),
                     modifier = Modifier.padding(start = 4.dp, end = 12.dp)
                 )
+            }
+            WordMoments(prefs, item, scope.version, Modifier.padding(start = 48.dp, end = 12.dp, bottom = 6.dp)) { index ->
+                com.sweak.qralarm.plus.mind.CelebrateActivity.toggleWordMoment(scope.context, item, index)
+                scope.refresh()
             }
         }
     }
