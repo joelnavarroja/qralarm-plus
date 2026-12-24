@@ -11,6 +11,9 @@ import com.sweak.qralarm.plus.Upstream
 import kotlinx.coroutines.launch
 
 /**
+ * Turns the ringing alarm off with Despertar's own scanner, which reads bar codes better than
+ * QRAlarm's (zoom, focus): with the alarm's code ([EXTRA_OWN_CODE]) or with the spare one.
+ *
  * «Código de reserva» on the ringing alarm: scans the spare code and, if it is accepted, turns the
  * alarm off as if its own code had been scanned. The challenges after it still come.
  */
@@ -46,6 +49,19 @@ class BackupAlarmActivity : ComponentActivity() {
         }
         if (savedInstanceState != null) return
         val prefs = PlusPrefs(this)
+        if (intent.getBooleanExtra(EXTRA_OWN_CODE, false)) {
+            lifecycleScope.launch {
+                val alarm = Upstream.ringingAlarmId(this@BackupAlarmActivity)
+                    ?.let { id -> runCatching { Upstream.alarm(this@BackupAlarmActivity, id) }.getOrNull() }
+                if (alarm == null || !Upstream.usesCode(alarm)) {
+                    Upstream.bringAlarmToFront(this@BackupAlarmActivity)
+                    finish()
+                } else {
+                    scan.launch(Upstream.codeOf(alarm) to "Escanea el código de la alarma")
+                }
+            }
+            return
+        }
         when {
             !BackupCode.isSet(prefs) -> {
                 Toast.makeText(this, "No tienes código de reserva", Toast.LENGTH_LONG).show()
@@ -57,5 +73,10 @@ class BackupAlarmActivity : ComponentActivity() {
             }
             else -> scan.launch(BackupCode.ONLY to "Escanea tu código de reserva")
         }
+    }
+
+    companion object {
+        /** Scan the alarm's own code instead of the spare one. */
+        const val EXTRA_OWN_CODE = "own_code"
     }
 }

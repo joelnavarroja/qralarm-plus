@@ -18,16 +18,23 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.compose.CameraXViewfinder
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
+import androidx.camera.core.SurfaceOrientedMeteringPointFactory
 import androidx.camera.core.SurfaceRequest
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.viewfinder.core.ImplementationMode
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -36,12 +43,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,6 +76,11 @@ class CodeScanActivity : ComponentActivity() {
     private val analysisExecutor = Executors.newSingleThreadExecutor()
     private val done = AtomicBoolean(false)
     private var surfaceRequest by mutableStateOf<SurfaceRequest?>(null)
+    private var camera by mutableStateOf<Camera?>(null)
+
+    /** Zoomed in, the code is held far enough for the camera to focus: up close, thin bars blur. */
+    private var zoom by mutableFloatStateOf(2f)
+    private var torch by mutableStateOf(false)
 
     private val askCamera = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) startCamera() else {
@@ -83,7 +99,11 @@ class CodeScanActivity : ComponentActivity() {
         setContent {
             QRAlarmTheme {
                 Surface(color = Color.Black, modifier = Modifier.fillMaxSize()) {
-                    Box(Modifier.fillMaxSize()) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .clickable(remember { MutableInteractionSource() }, indication = null) { focus() }
+                    ) {
                         surfaceRequest?.let {
                             CameraXViewfinder(
                                 surfaceRequest = it,
@@ -112,14 +132,34 @@ class CodeScanActivity : ComponentActivity() {
                                 fontWeight = FontWeight.Bold,
                                 textAlign = TextAlign.Center
                             )
+                            Text(
+                                "Si no lo lee, aléjate unos 20 cm y toca la pantalla para enfocar.",
+                                color = Color.White,
+                                style = MaterialTheme.typography.bodyMedium,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(top = 8.dp)
+                            )
                         }
-                        TextButton(
-                            onClick = { finish() },
-                            modifier = Modifier
+                        Column(
+                            Modifier
                                 .align(Alignment.BottomCenter)
                                 .safeDrawingPadding()
-                                .padding(24.dp)
-                        ) { Text("Cancelar", color = Color.White) }
+                                .padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            if (camera != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(1f, 2f, 3f).forEach { z ->
+                                    ScanChip("${z.toInt()}×", zoom == z) { zoom = z; applyZoom() }
+                                }
+                                if (camera?.cameraInfo?.hasFlashUnit() == true) {
+                                    ScanChip("Luz", torch) {
+                                        torch = !torch
+                                        camera?.cameraControl?.enableTorch(torch)
+                                    }
+                                }
+                            }
+                            TextButton(onClick = { finish() }) { Text("Cancelar", color = Color.White) }
+                        }
                     }
                 }
             }
@@ -195,17 +235,30 @@ class CodeScanActivity : ComponentActivity() {
                         }
                     }
                     backup -> say(BackupCode.spentMessage(prefs), long = true)
-                    else -> say("Ese no es el código de este paso")
+                    else -> say("Ese no es el código")
                 }
             })
             try {
                 provider.unbindAll()
-                provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+                camera = provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+                applyZoom()
             } catch (_: Throwable) {
                 Toast.makeText(this, "No se pudo abrir la cámara", Toast.LENGTH_LONG).show()
                 finish()
             }
         }, ContextCompat.getMainExecutor(this))
+    }
+
+    private fun applyZoom() {
+        val camera = camera ?: return
+        val max = camera.cameraInfo.zoomState.value?.maxZoomRatio ?: 1f
+        camera.cameraControl.setZoomRatio(zoom.coerceIn(1f, maxOf(1f, max)))
+    }
+
+    /** Focuses on the centre, where the code is. */
+    private fun focus() {
+        val centre = SurfaceOrientedMeteringPointFactory(1f, 1f).createPoint(0.5f, 0.5f)
+        camera?.cameraControl?.startFocusAndMetering(FocusMeteringAction.Builder(centre).build())
     }
 
     private fun deliver(code: String) {
@@ -255,4 +308,19 @@ class CodeScanActivity : ComponentActivity() {
                 if (title != null) putExtra(EXTRA_TITLE, title)
             }
     }
+}
+
+@androidx.compose.runtime.Composable
+private fun ScanChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = { Text(label) },
+        colors = FilterChipDefaults.filterChipColors(
+            containerColor = Color(0x99000000),
+            labelColor = Color.White,
+            selectedContainerColor = Color.White,
+            selectedLabelColor = Color.Black
+        )
+    )
 }

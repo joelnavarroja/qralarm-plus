@@ -302,6 +302,19 @@ object Upstream {
     fun volumeMode(percent: Int?): Alarm.AlarmVolumeMode =
         if (percent == null) Alarm.AlarmVolumeMode.System else Alarm.AlarmVolumeMode.Custom(volumePercentage = percent)
 
+    /** Whether it takes a code to turn this alarm off; [codeOf] is which one (null: any). */
+    fun usesCode(alarm: Alarm): Boolean = alarm.isUsingCode
+
+    fun codeOf(alarm: Alarm): String? = alarm.assignedCode?.value
+
+    /** From now on this alarm is turned off with [value], scanned by Despertar's own scanner. */
+    suspend fun setAlarmCode(context: Context, alarmId: Long, value: String): Boolean {
+        // Without its name, QRAlarm would erase the one the code already has.
+        val name = savedCodes(context).firstOrNull { it.second == value }?.first
+        val code = com.sweak.qralarm.core.domain.alarm.Code(codeId = 0L, value = value, name = name)
+        return editAlarmSound(context, alarmId) { it.copy(isUsingCode = true, assignedCode = code) }
+    }
+
     /**
      * Changes an alarm's sound: [change] gets the alarm as it is now (read again just before, so a
      * snooze saved meanwhile is kept). [newSoundFile] is a file the user picked, copied by QRAlarm.

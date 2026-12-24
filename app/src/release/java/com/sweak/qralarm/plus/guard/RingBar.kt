@@ -19,14 +19,18 @@ import com.sweak.qralarm.plus.scan.BackupAlarmActivity
 import com.sweak.qralarm.plus.scan.BackupCode
 import com.sweak.qralarm.plus.wake.Hush
 import com.sweak.qralarm.plus.wake.WakeMission
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.launch
 
 /**
  * A small bar over the ringing alarm: «Silenciar» (the morning's silences, to walk to the code
- * without the whole house awake) and «Código de reserva» (if the real code is lost).
+ * without the whole house awake), «Código de reserva» (if the real code is lost) and «Escanear con
+ * zoom» (Despertar's scanner, for the bar codes QRAlarm's own doesn't read).
  */
 object RingBar {
 
     private val handler = Handler(Looper.getMainLooper())
+    private val scope = MainScope()
     private var view: LinearLayout? = null
     private var muteButton: TextView? = null
     private var backupButton: TextView? = null
@@ -38,7 +42,6 @@ object RingBar {
     fun show(service: AccessibilityService, prefs: PlusPrefs) {
         if (view != null) return
         val purpose = runCatching { com.sweak.qralarm.plus.wake.WakePurpose.forToday(prefs) }.getOrNull()
-        if (prefs.missionMaxMutes <= 0 && !BackupCode.isSet(prefs) && purpose == null) return
         this.service = service
         val density = service.resources.displayMetrics.density
         fun dp(v: Int) = (v * density).toInt()
@@ -103,6 +106,27 @@ object RingBar {
         if (bar.childCount > 0) root.addView(bar, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = dp(8) })
+        val zoomButton = pill(0xE6004A3A.toInt()).also { b ->
+            b.text = "Escanear con zoom"
+            b.visibility = View.GONE
+            b.setOnClickListener {
+                runCatching {
+                    service.startActivity(
+                        Intent(service, BackupAlarmActivity::class.java)
+                            .putExtra(BackupAlarmActivity.EXTRA_OWN_CODE, true)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                }
+            }
+            root.addView(b, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) })
+        }
+        // Only for an alarm that is turned off with a code.
+        scope.launch {
+            val alarm = Upstream.ringingAlarmId(service)?.let { id -> runCatching { Upstream.alarm(service, id) }.getOrNull() }
+            if (alarm == null || Upstream.usesCode(alarm)) zoomButton.visibility = View.VISIBLE
+        }
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
