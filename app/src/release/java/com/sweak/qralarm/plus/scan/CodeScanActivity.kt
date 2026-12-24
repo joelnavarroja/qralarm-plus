@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.util.Size
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -22,6 +23,8 @@ import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.core.SurfaceRequest
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.viewfinder.core.ImplementationMode
 import androidx.compose.foundation.border
@@ -47,13 +50,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.BinaryBitmap
-import com.google.zxing.DecodeHintType
-import com.google.zxing.MultiFormatReader
-import com.google.zxing.PlanarYUVLuminanceSource
-import com.google.zxing.ReaderException
-import com.google.zxing.common.HybridBinarizer
 import com.sweak.qralarm.core.designsystem.theme.QRAlarmTheme
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -82,7 +78,7 @@ class CodeScanActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val expected = intent.getStringExtra(EXTRA_EXPECTED)
         val title = intent.getStringExtra(EXTRA_TITLE)
-            ?: if (expected == null) "Escanea el código que quieres usar" else "Escanea el código"
+            ?: if (expected == null) "Escanea el QR o código de barras que quieres usar" else "Escanea el código"
 
         setContent {
             QRAlarmTheme {
@@ -157,6 +153,14 @@ class CodeScanActivity : ComponentActivity() {
             }
             val analysis = ImageAnalysis.Builder()
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                // The default 640x480 is too coarse for the thin bars of a product's bar code.
+                .setResolutionSelector(
+                    ResolutionSelector.Builder().setResolutionStrategy(
+                        ResolutionStrategy(
+                            Size(1280, 720), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
+                        )
+                    ).build()
+                )
                 .build()
             var lastWrongToast = 0L
             fun say(text: String, long: Boolean = false) {
@@ -216,16 +220,8 @@ class CodeScanActivity : ComponentActivity() {
         finish()
     }
 
-    /**
-     * Decodes the centre of each frame with ZXing; also tries the inverted image. Bar codes (1D)
-     * misread easily, so they count only after [ONE_D_READS] identical reads in a row.
-     */
     private class CodeAnalyzer(private val onCode: (String) -> Unit) : ImageAnalysis.Analyzer {
-        private var lastOneD: String? = null
-        private var oneDReads = 0
-        private val reader = MultiFormatReader().apply {
-            setHints(mapOf(DecodeHintType.POSSIBLE_FORMATS to BarcodeFormat.entries, DecodeHintType.TRY_HARDER to true))
-        }
+        private val reader = CodeReader()
 
         override fun analyze(image: ImageProxy) {
             image.use { img ->
@@ -233,38 +229,8 @@ class CodeScanActivity : ComponentActivity() {
                 val plane = img.planes[0]
                 val buffer = plane.buffer.apply { rewind() }
                 val data = ByteArray(buffer.remaining()).also { buffer.get(it) }
-                val size = (minOf(img.width, img.height) * 0.8f).toInt()
-                val source = try {
-                    PlanarYUVLuminanceSource(
-                        data, plane.rowStride, img.height,
-                        (img.width - size) / 2, (img.height - size) / 2, size, size, false
-                    )
-                } catch (_: IllegalArgumentException) {
-                    return
-                }
-                val result = decode(source) ?: decode(source.invert()) ?: return
-                if (result.barcodeFormat in TWO_D) {
-                    onCode(result.text)
-                    return
-                }
-                oneDReads = if (result.text == lastOneD) oneDReads + 1 else 1
-                lastOneD = result.text
-                if (oneDReads >= ONE_D_READS) onCode(result.text)
+                reader.read(data, plane.rowStride, img.width, img.height)?.let(onCode)
             }
-        }
-
-        private fun decode(source: com.google.zxing.LuminanceSource): com.google.zxing.Result? = try {
-            reader.reset()
-            reader.decode(BinaryBitmap(HybridBinarizer(source)))
-        } catch (_: ReaderException) {
-            null
-        } catch (_: Throwable) {
-            null
-        }
-
-        private companion object {
-            const val ONE_D_READS = 3
-            val TWO_D = setOf(BarcodeFormat.QR_CODE, BarcodeFormat.AZTEC, BarcodeFormat.DATA_MATRIX, BarcodeFormat.PDF_417)
         }
     }
 

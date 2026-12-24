@@ -512,7 +512,7 @@ private fun StepEditor(
                             modifier = Modifier.weight(1f),
                             style = MaterialTheme.typography.bodyMedium
                         )
-                        if (!lockCode) OutlinedButton(onClick = { registerCode.launch(null to "Escanea el código de este paso") }) {
+                        if (!lockCode) OutlinedButton(onClick = { registerCode.launch(null to "Escanea el QR o código de barras de este paso") }) {
                             Text(if (code.isBlank()) "Registrar" else "Cambiar")
                         }
                     }

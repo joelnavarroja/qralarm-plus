@@ -331,7 +331,7 @@ private fun NextAlarmCard(scope: ModuleScope) {
                 }
             } else {
                 Text("Sin alarmas activas", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Text("Crea una en «Alarmas», con tu código QR.", style = MaterialTheme.typography.bodyMedium, color = muted())
+                Text("Crea una en «Alarmas», con tu QR o un código de barras.", style = MaterialTheme.typography.bodyMedium, color = muted())
             }
             Spacer(Modifier.height(16.dp))
             val (accent, onAccent) = plusAccent()

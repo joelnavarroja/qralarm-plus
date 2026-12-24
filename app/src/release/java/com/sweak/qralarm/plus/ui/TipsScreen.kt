@@ -68,7 +68,7 @@ private val TIPS = listOf(
     Tip(
         Icons.AutoMirrored.Rounded.DirectionsWalk,
         "El código, lejos de la cama",
-        "Pega el QR en el baño o en la cocina. Tener que andar hasta él es lo que de verdad te saca de la cama."
+        "Pega un QR en el baño o usa el código de barras de algo que viva allí (el gel, la pasta de dientes). Tener que andar hasta él es lo que de verdad te saca de la cama."
     ),
     Tip(
         Icons.Rounded.Visibility,
