@@ -88,7 +88,12 @@ object RingWatch {
         when {
             WakeMission.isActive(prefs) -> WakeMission.resume(ctx)
             first && WakeMission.isEnabled(prefs) -> WakeMission.start(ctx, id)
-            first -> GoodMorningActivity.launch(ctx, withRoutine = prefs.routineEnabled, alarmId = id)
+            else -> {
+                if (id != null && com.sweak.qralarm.plus.wake.WakeTrial.active(prefs)) {
+                    com.sweak.qralarm.plus.wake.WakeCheck.schedule(ctx, id)
+                }
+                if (first) GoodMorningActivity.launch(ctx, withRoutine = prefs.routineEnabled, alarmId = id)
+            }
         }
     }
 }

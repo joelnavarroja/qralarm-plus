@@ -72,6 +72,7 @@ private class NowItem(val icon: ImageVector, val text: String, val module: Strin
 
 /** What is running right now: blocks, pomodoro, routines, apps with time, the alarm's protection. */
 private fun nowItems(context: android.content.Context, prefs: PlusPrefs, now: Long = System.currentTimeMillis()): List<NowItem> = buildList {
+    if (prefs.travelling) add(NowItem(Icons.Rounded.Schedule, "Modo viaje activo · revisar códigos", "sound"))
     if (prefs.routineActive) {
         val kind = RoutineKind.of(prefs.routineKind)
         add(NowItem(Icons.Rounded.WbSunny, "${kind.label} en marcha", kind.key))

@@ -85,6 +85,9 @@ internal fun CreedEditor(part: CreedPart, year: Int = Creed.year(), readOnly: Bo
         if (readOnly) {
             Text(text.ifBlank { "(Vacío)" }, style = MaterialTheme.typography.bodyLarge)
         } else {
+            if (part == CreedPart.TESTAMENT) {
+                Text("${part.title} ${Creed.testamentYear(year)}", style = MaterialTheme.typography.titleMedium)
+            }
             Text(part.hint, style = MaterialTheme.typography.bodySmall, color = muted())
             Spacer(Modifier.padding(top = 8.dp))
             OutlinedTextField(
@@ -123,7 +126,7 @@ internal fun CreedEditor(part: CreedPart, year: Int = Creed.year(), readOnly: Bo
     }
     if (showVersions) {
         VersionHistory(
-            title = part.title + if (part == CreedPart.TESTAMENT) " $year" else "",
+            title = part.title + if (part == CreedPart.TESTAMENT) " ${Creed.testamentYear(year)}" else "",
             versions = versions,
             onRestore = if (readOnly) null else { v: CreedEntry ->
                 Creed.save(prefs, part, v.text, year)
@@ -304,7 +307,7 @@ internal fun CreedScreen(scope: ModuleScope) {
     val (morningRead, nightRead) = remember(scope.version, refresh) { Creed.readToday(prefs) }
     val streak = remember(scope.version, refresh) { Creed.streak(prefs) }
     val years = remember(scope.version, refresh) { (Creed.testamentYears(prefs) + Creed.year()).distinct().sortedDescending() }
-    var year by remember { mutableIntStateOf(Creed.year()) }
+    var year by remember(Creed.year()) { mutableIntStateOf(Creed.year()) }
     var section by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
     var reading by remember { mutableStateOf(false) }
 
@@ -333,7 +336,7 @@ internal fun CreedScreen(scope: ModuleScope) {
                 SettingsGroup {
                     if (years.size > 1) {
                         Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            years.forEach { y -> FilterChip(selected = y == year, onClick = { year = y }, label = { Text("$y") }) }
+                            years.forEach { y -> FilterChip(selected = y == year, onClick = { year = y }, label = { Text(Creed.testamentYear(y).toString()) }) }
                         }
                     }
                     CreedView(CreedPart.TESTAMENT, year, readOnly = year != Creed.year()) { refresh++ }
@@ -504,7 +507,7 @@ private fun CreedView(part: CreedPart, year: Int = Creed.year(), readOnly: Boole
     Column(Modifier.fillMaxWidth().padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                part.title + if (part == CreedPart.TESTAMENT) " $year" else "",
+                part.title + if (part == CreedPart.TESTAMENT) " ${Creed.testamentYear(year)}" else "",
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.weight(1f)
             )
@@ -606,7 +609,7 @@ private fun CreedReader(prefs: PlusPrefs, onClose: () -> Unit, onRead: () -> Uni
                 }
                 val testament = Creed.current(prefs, CreedPart.TESTAMENT)
                 if (testament.isNotBlank()) {
-                    ReaderTitle("${CreedPart.TESTAMENT.title} ${Creed.year()}")
+                    ReaderTitle("${CreedPart.TESTAMENT.title} ${Creed.testamentYear()}")
                     CreedText(CreedPart.TESTAMENT, testament, big = true, color = Parchment)
                 }
                 Spacer(Modifier.padding(top = 32.dp))

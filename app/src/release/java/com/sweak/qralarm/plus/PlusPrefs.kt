@@ -15,6 +15,17 @@ class PlusPrefs(context: Context) {
         .createDeviceProtectedStorageContext()
         .getSharedPreferences("despertar_plus", Context.MODE_PRIVATE)
 
+    /** The first code in each chain is also the ordinary QRAlarm assignment. */
+    fun chain(id: Long): String? = sp.getString("chain_$id", null)
+    fun setChain(id: Long, json: String?) = sp.edit(commit = true) { putString("chain_$id", json) }
+
+    var travelling: Boolean
+        get() = sp.getBoolean("travelling", false)
+        set(v) = sp.edit(commit = true) { putBoolean("travelling", v) }
+    var travelCode: String?
+        get() = sp.getString("travel_code", null)
+        set(v) = sp.edit(commit = true) { putString("travel_code", v) }
+
     // Guards while the alarm rings
     var blockLeaveAlarm: Boolean
         get() = sp.getBoolean("block_leave", true)
@@ -295,6 +306,10 @@ class PlusPrefs(context: Context) {
             return cachedSchedules
         }
         set(v) = sp.edit(commit = true) { putString("block_schedules", BlockSchedules.encode(v)) }
+
+    /** Kept separate from editable schedules so saving a form cannot restart a session. */
+    fun modeStart(id: String) = sp.getLong("mode_start_$id", 0L)
+    fun startMode(id: String, trusted: Long) = sp.edit { putLong("mode_start_$id", trusted) }
 
     private fun legacySchedules() = listOf(
         BlockSchedule(
@@ -591,6 +606,19 @@ class PlusPrefs(context: Context) {
         set(v) = sp.edit { putLong("last_user_action", v) }
 
     // Wake-up check: some minutes after the alarm is dismissed, a tap proves the user is up
+    var trialStarted: Long
+        get() = sp.getLong("wake_trial_start", 0)
+        set(v) = sp.edit { putLong("wake_trial_start", v) }
+    var trialStopped: Long
+        get() = sp.getLong("wake_trial_stop", 0)
+        set(v) = sp.edit { putLong("wake_trial_stop", v) }
+    var trialPhoto: Boolean
+        get() = sp.getBoolean("wake_trial_photo", false)
+        set(v) = sp.edit { putBoolean("wake_trial_photo", v) }
+    var trialCheck: Boolean
+        get() = sp.getBoolean("wake_trial_check", false)
+        set(v) = sp.edit { putBoolean("wake_trial_check", v) }
+
     var wakeCheckMinutes: Int
         get() = sp.getInt("wake_check_min", 5)
         set(v) = sp.edit { putInt("wake_check_min", v) }

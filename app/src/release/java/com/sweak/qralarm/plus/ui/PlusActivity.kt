@@ -344,6 +344,9 @@ private fun NextAlarmCard(scope: ModuleScope) {
                 Spacer(Modifier.width(8.dp))
                 Text("Alarmas", style = MaterialTheme.typography.titleMedium)
             }
+            androidx.compose.material3.TextButton(
+                onClick = { scope.open("sound") }, modifier = Modifier.fillMaxWidth()
+            ) { Text("Códigos y modo viaje") }
         }
     }
 }

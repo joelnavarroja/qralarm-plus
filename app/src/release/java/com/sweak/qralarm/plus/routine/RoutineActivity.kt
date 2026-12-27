@@ -348,7 +348,7 @@ private fun CreedStep(snapshot: RoutineEngine.Snapshot, step: RoutineStep, isLas
             if (part == CreedPart.WORD) {
                 com.sweak.qralarm.plus.ui.WordBlock()
             } else {
-                SettingsGroup(if (part == CreedPart.TESTAMENT) "${part.title} · ${Creed.year()}" else part.title) {
+                SettingsGroup(if (part == CreedPart.TESTAMENT) null else part.title) {
                     CreedEditor(part)
                 }
             }

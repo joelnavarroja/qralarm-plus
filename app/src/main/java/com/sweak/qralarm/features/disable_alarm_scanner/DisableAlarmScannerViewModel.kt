@@ -4,6 +4,8 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.sweak.qralarm.core.domain.alarm.Alarm
+import com.sweak.qralarm.core.domain.alarm.CodePolicy
+import com.sweak.qralarm.core.domain.alarm.ScanSequence
 import com.sweak.qralarm.core.domain.alarm.AlarmsRepository
 import com.sweak.qralarm.core.domain.alarm.DismissAlarm
 import com.sweak.qralarm.core.ui.components.code_scanner.CodeScannerCamera
@@ -45,6 +47,7 @@ class DisableAlarmScannerViewModel @AssistedInject constructor(
 
     private lateinit var alarm: Alarm
 
+    private lateinit var sequence: ScanSequence
     private var shouldScan = true
 
     private var cameraJob: Job? = null
@@ -61,10 +64,11 @@ class DisableAlarmScannerViewModel @AssistedInject constructor(
     init {
         viewModelScope.launch {
             alarmsRepository.getAlarm(alarmId = idOfAlarm)?.let {
+                sequence = CodePolicy.sequence(it)
                 alarm = it
 
                 _state.update { currentState ->
-                    currentState.copy(codeName = alarm.assignedCode?.name)
+                    currentState.copy(codeName = sequence.title)
                 }
             }
         }
@@ -117,21 +121,18 @@ class DisableAlarmScannerViewModel @AssistedInject constructor(
     private fun getBarcodeDetector(): CodeDetector =
         object : CodeDetector {
             override fun onCodeFound(codeValue: String, hasStrongErrorCorrection: Boolean) {
-                if (shouldScan && ::alarm.isInitialized) {
-                    shouldScan = false
-
-                    viewModelScope.launch {
-                        if (alarm.assignedCode == null) {
-                            dismissAlarmWithCode(codeValue)
-                        } else {
-                            if (codeValue == alarm.assignedCode?.value) {
-                                dismissAlarmWithCode(codeValue)
-                            } else {
-                                showIncorrectCodeWarning()
-
-                                shouldScan = true
-                            }
+                viewModelScope.launch {
+                    if (!shouldScan || !::alarm.isInitialized) return@launch
+                    when (sequence.accept(codeValue)) {
+                        ScanSequence.Result.COMPLETE -> {
+                            shouldScan = false
+                            dismissAlarmWithCode(sequence.values.firstOrNull() ?: codeValue)
                         }
+                        ScanSequence.Result.NEXT -> _state.update {
+                            it.copy(codeName = sequence.title, shouldShowIncorrectCodeWarning = false)
+                        }
+                        ScanSequence.Result.WRONG -> showIncorrectCodeWarning()
+                        ScanSequence.Result.REPEATED -> Unit
                     }
                 }
             }
@@ -158,7 +159,7 @@ class DisableAlarmScannerViewModel @AssistedInject constructor(
         backendEventsChannel.send(
             DisableAlarmScannerScreenBackendEvent.CorrectCodeScanned(
                 uriStringToOpen =
-                    if (alarm.isOpenCodeLinkEnabled) scannedCodeText else null
+                    if (alarm.isOpenCodeLinkEnabled && !sequence.travel) scannedCodeText else null
             )
         )
     }

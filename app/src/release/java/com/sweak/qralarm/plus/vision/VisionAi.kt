@@ -115,7 +115,7 @@ object VisionAi {
                     JSONObject().put("role", "user").put(
                         "content",
                         JSONArray()
-                            .put(JSONObject().put("type", "input_text").put("text", "Camera photo taken during a home workout."))
+                            .put(JSONObject().put("type", "input_text").put("text", "Camera photo for the visual check described in the question."))
                             .put(JSONObject().put("type", "input_image").put("image_url", image))
                     )
                 )

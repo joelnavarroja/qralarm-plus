@@ -21,7 +21,8 @@ data class DayReason(
     val next: String = "",
     val at: Long = 0,
     /** What was decided for it: «→ mañana», «Reformulada: …», «La suelto». */
-    val decision: String = ""
+    val decision: String = "",
+    val detail: String = ""
 )
 
 /** Something of the day that was not done, to ask why. */
@@ -50,17 +51,78 @@ object Reasons {
     fun put(prefs: PlusPrefs, entry: DayReason) {
         val cutoff = DayPlans.dayKey(prefs, -KEEP_DAYS)
         val rest = all(prefs).filter { !(it.day == entry.day && it.key == entry.key) && it.day >= cutoff }
-        val keep = entry.reason.isNotBlank() || entry.next.isNotBlank() || entry.decision.isNotBlank()
+        val keep = entry.detail.isNotBlank() || entry.reason.isNotBlank() || entry.next.isNotBlank() || entry.decision.isNotBlank()
         prefs.reasonsJson = json.encodeToString(if (keep) rest + entry.copy(at = System.currentTimeMillis()) else rest)
     }
 
-    /** What did not get done on [day]: goals, daily commitments and the wins that applied. */
+    fun area(key: String) = when {
+        key.startsWith("goal:") -> "Tareas"
+        key.startsWith("extra:") -> "Extras opcionales"
+        key.startsWith("word:") -> "Palabra dada"
+        key == "win:WAKE" -> "Despertar"
+        key == "win:MORNING_ROUTINE" -> "Rutina de mañana"
+        key == "win:NIGHT_ROUTINE" -> "Rutina de noche"
+        key == "win:FOCUS" -> "Enfoque"
+        key == "win:JOURNAL" -> "Bitácora"
+        else -> "Otros"
+    }
+
+    fun options(key: String) = when (area(key)) {
+        "Despertar" -> listOf("Volví a la cama", "Me acosté tarde", "No oí la alarma", "Fallo técnico")
+        "Rutina de mañana", "Rutina de noche" -> listOf("No empecé", "Me quedé a medias", "Demasiados pasos", "Fallo técnico")
+        "Tareas", "Extras opcionales", "Palabra dada" -> listOf("Era demasiado grande", "Me faltaba algo")
+        else -> emptyList()
+    } + MISSED
+
+    /** Do not count tonight before it has happened, or a commitment before it existed. */
     fun misses(prefs: PlusPrefs, day: String): List<Miss> {
-        val goals = DayPlans.get(prefs, day).written.filter { !it.done }.map { Miss("goal:${it.id}", it.text) }
-        val words = Word.items(prefs).filter { !it.weekly && "$day/${it.id}" !in prefs.wordDone }.map { Miss("word:${it.id}", it.text) }
-        val skip = setOf(WinKind.GOALS, WinKind.WORD, WinKind.JOURNAL, WinKind.NIGHT_ROUTINE)
-        val wins = Wins.forDay(prefs, day).wins.filter { it.applies && !it.done && it.kind !in skip }.map { Miss("win:${it.kind.name}", it.kind.title) }
-        return goals + words + wins
+        val plan = DayPlans.get(prefs, day)
+        val goals = plan.written.filter { !it.done }.map { Miss("goal:${it.id}", it.text) }
+        val extras = plan.extrasWritten.filter { !it.done }.map { Miss("extra:${it.id}", it.text) }
+        val today = DayPlans.dayKey(prefs)
+        val words = Word.items(prefs).filter {
+            !it.weekly && day >= prefs.wordWinsSince.ifBlank { today } && FocusLog.dayKey(it.id) <= day &&
+                "$day/${it.id}" !in prefs.wordDone
+        }.map { Miss("word:${it.id}", it.text) }
+        val morning = WakeLog.load(prefs).lastOrNull { FocusLog.dayKey(it.ringAt + prefs.clockOffset) == day }
+        val skip = mutableSetOf(WinKind.GOALS, WinKind.WORD)
+        if (day >= today) skip.addAll(listOf(WinKind.JOURNAL, WinKind.NIGHT_ROUTINE))
+        val wins = Wins.forDay(prefs, day).wins.filter { it.applies && !it.done && it.kind !in skip }
+            .map { Miss("win:${it.kind.name}", it.kind.title) }.toMutableList()
+        if (morning?.isUp == true && (morning.rangAgain || morning.wakeChecksFailed > 0 || morning.snoozes > 0)) {
+            wins += Miss("win:WAKE", when {
+                morning.rangAgain -> "Volvió a sonar tras apagarla"
+                morning.wakeChecksFailed > 0 -> "Comprobación sin respuesta"
+                else -> "Pospuse la alarma"
+            })
+        }
+        return wins + goals + words + extras
+    }
+
+    data class Pattern(val area: String, val count: Int, val explained: Int, val causes: List<Pair<String, Int>>)
+
+    /** Match by day AND item. A decision to postpone is not a reason, nor is a success. */
+    fun patterns(misses: Map<String, List<Miss>>, entries: List<DayReason>): List<Pattern> {
+        val byKey = entries.filter { it.missed }.associateBy { it.day to it.key }
+        return misses.flatMap { (day, items) -> items.map { day to it.key } }.distinct()
+            .groupBy { area(it.second) }.map { (area, keys) ->
+                val answered = keys.mapNotNull { byKey[it] }.filter { it.reason.isNotBlank() || it.detail.isNotBlank() }
+                val top = top(answered.map { if (it.reason.isNotBlank()) it else it.copy(reason = it.detail) })
+                Pattern(area, keys.size, answered.size, top)
+            }.sortedByDescending { it.count }
+    }
+
+    fun suggestion(cause: String): String? = when (cause) {
+        "Volví a la cama" -> "Prueba el aviso del minuto 4 durante 7 días."
+        "Me acosté tarde", "Cansado / dormí mal" -> "Adelanta 15 min el inicio de la rutina de noche."
+        "No empecé", "Era demasiado grande", "Demasiados pasos" -> "Deja el primer paso en dos minutos."
+        "Me quedé a medias" -> "Elige un mínimo para los días complicados."
+        "Sin tiempo", "Lo dejé para el final", "Mal planificado" -> "Reserva el primer hueco del día para esto."
+        "Me faltaba algo" -> "Deja preparado lo necesario la noche anterior."
+        "Se me olvidó" -> "Ponle una hora y un recordatorio."
+        "El móvil me distrajo" -> "Bloquea esa app durante la rutina o el trabajo."
+        "Fallo técnico" -> "Prueba la función antes de volver a depender de ella."
+        else -> null
     }
 
     /** Every entry of the week starting on [monday] ("yyyy-MM-dd"), oldest first. */

@@ -62,6 +62,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.sweak.qralarm.core.designsystem.theme.QRAlarmTheme
+import com.sweak.qralarm.core.domain.alarm.ScanSequence
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -73,6 +74,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 class CodeScanActivity : ComponentActivity() {
 
     private val prefs by lazy { com.sweak.qralarm.plus.PlusPrefs(this) }
+    private lateinit var sequence: ScanSequence
+    private var stepTitle by mutableStateOf<String?>(null)
     private val analysisExecutor = Executors.newSingleThreadExecutor()
     private val done = AtomicBoolean(false)
     private var surfaceRequest by mutableStateOf<SurfaceRequest?>(null)
@@ -93,6 +96,12 @@ class CodeScanActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val expected = intent.getStringExtra(EXTRA_EXPECTED)
+        sequence = ScanSequence(
+            intent.getStringArrayListExtra(EXTRA_CHAIN) ?: listOfNotNull(expected),
+            intent.getStringArrayListExtra(EXTRA_LABELS).orEmpty(),
+            index = savedInstanceState?.getInt("position") ?: 0
+        )
+        stepTitle = sequence.title
         val title = intent.getStringExtra(EXTRA_TITLE)
             ?: if (expected == null) "Escanea el QR o código de barras que quieres usar" else "Escanea el código"
 
@@ -126,7 +135,7 @@ class CodeScanActivity : ComponentActivity() {
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
-                                title,
+                                stepTitle ?: title,
                                 color = Color.White,
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
@@ -177,6 +186,11 @@ class CodeScanActivity : ComponentActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putInt("position", sequence.position)
+        super.onSaveInstanceState(outState)
+    }
+
     override fun onDestroy() {
         analysisExecutor.shutdown()
         super.onDestroy()
@@ -213,12 +227,20 @@ class CodeScanActivity : ComponentActivity() {
             }
             analysis.setAnalyzer(analysisExecutor, CodeAnalyzer { code ->
                 if (done.get()) return@CodeAnalyzer
+                if (code.isBlank()) return@CodeAnalyzer
                 val backup = BackupCode.matches(prefs, code)
+                val result = if (expected == BackupCode.ONLY) ScanSequence.Result.WRONG else sequence.accept(code)
                 when {
-                    expected == null && backup && !allowBackup -> say("Ese es tu código de reserva: escanea otro")
-                    expected == null || (code == expected && expected != BackupCode.ONLY) -> {
+                    expected == null && backup && !allowBackup -> say("Ese es tu código de reserva, escanea otro")
+                    result == ScanSequence.Result.REPEATED -> Unit
+                    result == ScanSequence.Result.NEXT -> {
+                        val label = sequence.title
+                        runOnUiThread { stepTitle = label; vibrate() }
+                    }
+                    result == ScanSequence.Result.COMPLETE -> {
                         if (done.compareAndSet(false, true)) runOnUiThread { deliver(code) }
                     }
+                    backup && intent.getBooleanExtra(EXTRA_TEST, false) -> say("En la prueba no se usa el código de reserva")
                     backup && BackupCode.usable(prefs) -> {
                         if (done.compareAndSet(false, true)) {
                             BackupCode.record(prefs)
@@ -261,7 +283,7 @@ class CodeScanActivity : ComponentActivity() {
         camera?.cameraControl?.startFocusAndMetering(FocusMeteringAction.Builder(centre).build())
     }
 
-    private fun deliver(code: String) {
+    private fun vibrate() {
         val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             getSystemService(VibratorManager::class.java).defaultVibrator
         } else {
@@ -269,6 +291,10 @@ class CodeScanActivity : ComponentActivity() {
             getSystemService(Vibrator::class.java)
         }
         vibrator?.vibrate(VibrationEffect.createOneShot(120, VibrationEffect.DEFAULT_AMPLITUDE))
+    }
+
+    private fun deliver(code: String) {
+        vibrate()
         setResult(Activity.RESULT_OK, Intent().putExtra(EXTRA_CODE, code))
         finish()
     }
@@ -289,14 +315,35 @@ class CodeScanActivity : ComponentActivity() {
 
     /** For `registerForActivityResult`: input = expected code (null = any) to title; output = the code. */
     class Contract(private val allowBackup: Boolean = false) : ActivityResultContract<Pair<String?, String?>, String?>() {
-        override fun createIntent(context: Context, input: Pair<String?, String?>) =
-            intent(context, expected = input.first, title = input.second).putExtra(EXTRA_ALLOW_BACKUP, allowBackup)
+        override fun createIntent(context: Context, input: Pair<String?, String?>): Intent {
+            val prefs = com.sweak.qralarm.plus.PlusPrefs(context)
+            // Registration and the emergency-only scanner always keep their original meaning.
+            if (prefs.travelling && input.first != null && input.first != BackupCode.ONLY) {
+                val title = if (prefs.travelCode == null) "Viaje · Escanea cualquier código" else "Escanea el código de viaje"
+                return intent(context, prefs.travelCode, title)
+            }
+            return intent(context, input.first, input.second).putExtra(EXTRA_ALLOW_BACKUP, allowBackup)
+        }
 
         override fun parseResult(resultCode: Int, intent: Intent?): String? =
             if (resultCode == Activity.RESULT_OK) intent?.getStringExtra(EXTRA_CODE) else null
     }
 
+    class AlarmContract(private val test: Boolean = false) : ActivityResultContract<ScanSequence, String?>() {
+        override fun createIntent(context: Context, input: ScanSequence): Intent =
+            intent(context, input.current, input.title ?: "Escanea el código de la alarma").apply {
+                putExtra(EXTRA_TEST, test)
+                putStringArrayListExtra(EXTRA_CHAIN, ArrayList(input.values))
+                putStringArrayListExtra(EXTRA_LABELS, ArrayList(input.labels.map { it.orEmpty() }))
+            }
+
+        override fun parseResult(resultCode: Int, intent: Intent?) = Contract().parseResult(resultCode, intent)
+    }
+
     companion object {
+        private const val EXTRA_TEST = "test"
+        private const val EXTRA_CHAIN = "chain"
+        private const val EXTRA_LABELS = "labels"
         const val EXTRA_EXPECTED = "expected"
         const val EXTRA_TITLE = "title"
         const val EXTRA_CODE = "code"

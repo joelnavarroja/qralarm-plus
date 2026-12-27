@@ -59,7 +59,8 @@ object WakeCheck {
     /** Called when an alarm is dismissed (not snoozed). */
     fun schedule(context: Context, alarmId: Long) {
         val prefs = PlusPrefs(context)
-        val minutes = prefs.wakeCheckMinutes
+        prefs.trialCheck = WakeTrial.active(prefs)
+        val minutes = if (prefs.trialCheck) WakeTrial.MINUTES else prefs.wakeCheckMinutes
         if (minutes <= 0) return
         val dueAt = System.currentTimeMillis() + minutes * 60_000L
         prefs.wakeCheckAlarmId = alarmId
@@ -102,7 +103,7 @@ object WakeCheck {
         }
         prefs.wakeCheckDueAt = 0
 
-        val wait = prefs.wakeCheckMinutes * 60_000L
+        val wait = (if (prefs.trialCheck) WakeTrial.MINUTES else prefs.wakeCheckMinutes) * 60_000L
         val tapWindow = minOf(RECENT_ACTION_MS, wait / 2)
         if (prefs.lastUserActionAt > 0 && now - prefs.lastUserActionAt < tapWindow) {
             WakeLog.onWakeCheck(prefs, passed = true)
@@ -110,6 +111,7 @@ object WakeCheck {
             return
         }
 
+        if (prefs.trialCheck) WakeLog.trialEvent(prefs)
         val deadline = now + RESPONSE_SECONDS * 1_000L
         prefs.wakeCheckDeadline = deadline
         setAlarm(context, RC_TIMEOUT, ACTION_TIMEOUT, deadline)
@@ -119,9 +121,10 @@ object WakeCheck {
         bump()
     }
 
-    fun confirm(context: Context) {
+    fun confirm(context: Context, method: String = "local") {
         val prefs = PlusPrefs(context)
         if (prefs.wakeCheckDeadline == 0L) return
+        if (prefs.trialCheck) WakeLog.trialEvent(prefs, method)
         prefs.wakeCheckDeadline = 0
         cancelAlarm(context, RC_TIMEOUT, ACTION_TIMEOUT)
         context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)

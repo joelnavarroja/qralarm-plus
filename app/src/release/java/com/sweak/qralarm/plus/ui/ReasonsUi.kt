@@ -1,6 +1,9 @@
 package com.sweak.qralarm.plus.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import com.sweak.qralarm.plus.plan.DayPlans
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,19 +43,31 @@ private val Good = Color(0xFF7FD8A0)
 internal fun ReasonPicker(prefs: PlusPrefs, day: String, key: String, item: String, missed: Boolean, withNext: Boolean = missed) {
     val saved = remember(day, key) { Reasons.get(prefs, day, key) }
     var picked by remember(day, key) { mutableStateOf(saved?.reason?.split('|')?.filter { it.isNotBlank() }?.toSet().orEmpty()) }
+    var detail by remember(day, key) { mutableStateOf(saved?.detail.orEmpty()) }
     var next by remember(day, key) { mutableStateOf(saved?.next.orEmpty()) }
     // Read again on save: a decision taken below must not be lost when a chip changes.
     fun store() = Reasons.put(
-        prefs, DayReason(day, key, item, missed, picked.joinToString("|"), next.trim(), decision = Reasons.get(prefs, day, key)?.decision.orEmpty())
+        prefs, DayReason(day, key, item, missed, picked.joinToString("|"), next.trim(), decision = Reasons.get(prefs, day, key)?.decision.orEmpty(), detail = detail.trim())
     )
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        (if (missed) Reasons.MISSED else Reasons.HELPED).forEach { r ->
+        (if (missed) Reasons.options(key) else Reasons.HELPED).forEach { r ->
             FilterChip(
                 selected = r in picked,
                 onClick = { picked = if (r in picked) picked - r else picked + r; store() },
                 label = { Text(r) }
             )
         }
+    }
+    if (missed) {
+        var expanded by remember(day, key) { mutableStateOf(detail.isNotBlank() || next.isNotBlank()) }
+        androidx.compose.material3.TextButton(onClick = { expanded = !expanded }) {
+            Text(if (expanded) "Ocultar detalles" else "Añadir motivo propio o próximo paso")
+        }
+        if (!expanded) return
+        OutlinedTextField(
+            value = detail, onValueChange = { detail = it.take(160); store() },
+            label = { Text("¿Qué ocurrió?") }, modifier = Modifier.fillMaxWidth()
+        )
     }
     if (withNext) {
         OutlinedTextField(
@@ -70,9 +85,9 @@ internal fun ReasonPicker(prefs: PlusPrefs, day: String, key: String, item: Stri
  * and what helped. Everything goes to the weekly review.
  */
 @Composable
-internal fun DayLessons(prefs: PlusPrefs, day: String) {
-    val misses = remember(day) { Reasons.misses(prefs, day) }
-    SettingsGroup(if (misses.isEmpty()) "Hoy lo has cumplido todo" else "Lo que no salió · ${misses.size}") {
+internal fun DayLessons(prefs: PlusPrefs, day: String, version: Int = 0) {
+    val misses = remember(day, version) { Reasons.misses(prefs, day) }
+    SettingsGroup(if (misses.isEmpty()) "Sin pendientes · $day" else "Qué pasó · $day") {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             if (misses.isNotEmpty()) {
                 Text(
@@ -82,13 +97,14 @@ internal fun DayLessons(prefs: PlusPrefs, day: String) {
             }
             misses.forEach { m ->
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(m.item, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = Warm)
+                    Text(Reasons.area(m.key), style = MaterialTheme.typography.labelLarge, color = Warm)
+                    if (m.item != Reasons.area(m.key)) Text(m.item, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     ReasonPicker(prefs, day, m.key, m.item, missed = true)
-                    if (m.key.startsWith("goal:")) GoalDecision(prefs, day, m.key, m.item)
+                    if (m.key.startsWith("goal:") && day == DayPlans.dayKey(prefs)) GoalDecision(prefs, day, m.key, m.item)
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("¿Qué te ayudó hoy?", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = Good)
+                Text("¿Qué te ayudó ese día?", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = Good)
                 ReasonPicker(prefs, day, "help", "El día", missed = false)
             }
         }
@@ -202,6 +218,7 @@ internal fun WeekLessons(prefs: PlusPrefs, monday: String, version: Int) {
                 missed.groupBy { it.day }.forEach { (day, list) ->
                     Text(shortDay(day), style = MaterialTheme.typography.labelMedium, color = muted())
                     list.forEach { e ->
+                        if (e.detail.isNotBlank()) Text(e.detail, style = MaterialTheme.typography.bodySmall, color = muted())
                         Text(
                             "· ${e.item}" + (e.reason.takeIf { it.isNotBlank() }?.let { " — ${it.replace("|", ", ")}" } ?: ""),
                             style = MaterialTheme.typography.bodySmall
@@ -237,3 +254,50 @@ private fun shortDay(day: String): String = runCatching {
     val date = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).parse(day)!!
     java.text.SimpleDateFormat("EEEE d", Spanish).format(date).replaceFirstChar { it.uppercase() }
 }.getOrDefault(day)
+
+@Composable
+internal fun RecordLessons(scope: ModuleScope, initial: String) {
+    val days = remember(scope.version) { (0..7).map { DayPlans.dayKey(scope.prefs, -it) } }
+    var selected by androidx.compose.runtime.saveable.rememberSaveable(initial) { mutableStateOf(initial) }
+    Column {
+        Text("Registrar motivos", style = MaterialTheme.typography.titleMedium)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            days.forEachIndexed { index, day ->
+                FilterChip(selected == day, { selected = day }, label = {
+                    Text(when (index) { 0 -> "Hoy"; 1 -> "Ayer"; else -> shortDay(day) })
+                })
+            }
+        }
+        Text("La noche se revisa al día siguiente. Un toque guarda el motivo.", color = muted(), style = MaterialTheme.typography.bodySmall)
+        androidx.compose.runtime.key(selected) { DayLessons(scope.prefs, selected, scope.version) }
+    }
+}
+
+@Composable
+internal fun ReasonPatterns(scope: ModuleScope) {
+    val prefs = scope.prefs
+    val patterns = remember(scope.version) {
+        val days = (1..7).associate { n ->
+            val day = DayPlans.dayKey(prefs, -n)
+            day to Reasons.misses(prefs, day)
+        }
+        Reasons.patterns(days, Reasons.all(prefs))
+    }
+    SettingsGroup("Motivos · últimos 7 días completos") {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Una incidencia por tarea o hábito pendiente y día. En despertar también cuentan las posposiciones y repeticiones.",
+                style = MaterialTheme.typography.bodySmall, color = muted())
+            if (patterns.isEmpty()) Text("No hay incidencias registradas.")
+            patterns.forEach { pattern ->
+                Text(pattern.area, style = MaterialTheme.typography.titleMedium)
+                Text("${pattern.explained} de ${pattern.count} con motivo · ${pattern.count - pattern.explained} sin explicar",
+                    style = MaterialTheme.typography.bodyMedium)
+                if (pattern.causes.isNotEmpty()) ReasonBars(pattern.causes.take(3), Warm)
+                pattern.causes.firstOrNull()?.takeIf { it.second >= 2 }?.let { (cause, _) ->
+                    Reasons.suggestion(cause)?.let { Text("Prueba un cambio · $it", color = Good) }
+                }
+            }
+            androidx.compose.material3.OutlinedButton(onClick = { scope.open("journal") }) { Text("Completar motivos") }
+        }
+    }
+}

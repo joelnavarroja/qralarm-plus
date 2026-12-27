@@ -18,7 +18,7 @@ enum class CreedPart(val key: String, val title: String, val hint: String) {
     ),
     TESTAMENT(
         "testament", "Testamento anual",
-        "Si este fuera tu último año: qué dejarías dicho, a quién, y qué querrías haber hecho."
+        "Si el próximo fuera tu último año, ¿qué dejarías dicho, a quién y qué querrías haber hecho?"
     );
 
     companion object {
@@ -40,6 +40,9 @@ object Creed {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     fun year(): Int = Calendar.getInstance().get(Calendar.YEAR)
+
+    /** Keep the writing year as the storage key so drafts and past versions remain intact. */
+    fun testamentYear(writtenIn: Int = year()): Int = writtenIn + 1
 
     fun history(prefs: PlusPrefs): List<CreedEntry> =
         prefs.creedJson?.let { runCatching { json.decodeFromString<List<CreedEntry>>(it) }.getOrNull() }.orEmpty()
@@ -102,7 +105,7 @@ object Creed {
         current(prefs, CreedPart.WORD).takeIf { it.isNotBlank() }?.let { append(it).append('\n') }
         append('\n')
         testamentYears(prefs).forEach { y ->
-            append("TESTAMENTO $y\n").append(current(prefs, CreedPart.TESTAMENT, y)).append("\n\n")
+            append("TESTAMENTO ${testamentYear(y)}\n").append(current(prefs, CreedPart.TESTAMENT, y)).append("\n\n")
         }
     }.trim()
 }

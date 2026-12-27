@@ -62,6 +62,7 @@ class CodesRepositoryImpl @Inject constructor(
     }
 
     override suspend fun cleanupUnreferencedCodes() {
+        if (com.sweak.qralarm.core.domain.alarm.CodePolicy.retainSavedCodes) return
         val defaultCodeId = preferencesDataSource.getDefaultAlarmCodeId().first()
         codesDao.deleteUnreferencedCodes(defaultCodeId)
     }

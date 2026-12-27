@@ -179,6 +179,8 @@ private fun ReviewHub(scope: ModuleScope, title: String, start: () -> Unit) {
 
         item { WeekGoalsCard(scope) }
 
+        item { ReasonPatterns(scope) }
+
         item { WeekLessons(prefs, WeeklyReview.thisWeek(), scope.version) }
 
         item {

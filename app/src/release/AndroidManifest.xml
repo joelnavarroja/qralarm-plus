@@ -240,6 +240,14 @@
             android:theme="@style/Theme.Despertar"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- Alarms can ring before the first unlock. Only the device-protected code
+             configuration is needed then, not the other Plus initializers. -->
+        <provider
+            android:name=".plus.scan.CodeInit"
+            android:authorities="${applicationId}.codeinit"
+            android:directBootAware="true"
+            android:exported="false" />
+
         <provider
             android:name=".plus.night.PlusInit"
             android:authorities="${applicationId}.plusinit"

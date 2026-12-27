@@ -229,6 +229,7 @@ object RoutineEngine {
         prefs.routineRunningJson = RoutineStore.encode(steps)
         prefs.routineKind = kind.key
         prefs.routineStartedAt = System.currentTimeMillis()
+        if (kind == RoutineKind.MORNING) WakeLog.onRoutineStart(prefs, prefs.routineStartedAt)
         prefs.routineAlarmId = alarmId
         prefs.routineActive = true
         goTo(context, 0, previous = null, alert = alert && kind == RoutineKind.NIGHT)

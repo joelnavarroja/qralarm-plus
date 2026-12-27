@@ -64,7 +64,7 @@ import com.sweak.qralarm.plus.Upstream
 import com.sweak.qralarm.plus.focus.AppBlocker
 import com.sweak.qralarm.plus.focus.Pomodoro
 import com.sweak.qralarm.plus.plan.DayPlans
-import com.sweak.qralarm.plus.scan.CodeScanActivity
+import com.sweak.qralarm.plus.scan.CodeBook
 import com.sweak.qralarm.plus.wake.WakeCheck
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -214,25 +214,6 @@ internal fun SoundScreen(scope: ModuleScope) {
         if (uri != null) edit(newFile = uri.toString()) { it.copy(ringtone = Upstream.customRingtone) }
     }
 
-    var codeFor by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Long?>(null) }
-    val scanCode = rememberLauncherForActivityResult(CodeScanActivity.Contract()) { code ->
-        val id = codeFor
-        codeFor = null
-        if (code != null && id != null) {
-            saving = true
-            coroutines.launch {
-                val ok = runCatching { Upstream.setAlarmCode(context, id, code) }.getOrDefault(false)
-                saving = false
-                Toast.makeText(
-                    context,
-                    if (ok) "Guardado: esta alarma se apaga con ese código" else "No se pudo guardar el código",
-                    Toast.LENGTH_LONG
-                ).show()
-                reload++
-            }
-        }
-    }
-
     fun togglePreview(ringtone: Alarm.Ringtone, customUri: String?) {
         if (playing == ringtone) {
             preview.stop()
@@ -251,6 +232,7 @@ internal fun SoundScreen(scope: ModuleScope) {
     PlusScreenScaffold("Sonido de la alarma", scope.back) {
         if (scope.alarmLocked) item { LockedBanner(alarm = true) }
 
+        item { TravelSetting(scope) }
         if (list == null) {
             item {
                 Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -312,22 +294,13 @@ internal fun SoundScreen(scope: ModuleScope) {
         }
 
         item {
-            SettingsGroup("Código para apagarla") {
-                val code = if (Upstream.usesCode(alarm)) Upstream.codeOf(alarm) else null
-                ActionSetting(
-                    "QR o código de barras",
-                    when {
-                        code != null -> "Registrado: ${code.take(40)}. Mientras suena, usa «Escanear con zoom» si la cámara no lo lee."
-                        Upstream.usesCode(alarm) -> "Ahora se apaga con cualquier código. Registra uno que esté lejos de la cama."
-                        else -> "Esta alarma se apaga sin código. Registra uno que esté lejos de la cama."
-                    },
-                    "Registrar",
-                    ok = code != null,
-                    enabled = editable && !saving,
-                    doneAction = "Cambiar"
-                ) {
-                    codeFor = alarm.alarmId
-                    scanCode.launch(null to "Escanea el QR o código de barras que apagará la alarma")
+            AlarmCodes(scope, alarm, editable && !saving) { codes ->
+                saving = true
+                coroutines.launch {
+                    val ok = runCatching { CodeBook.assign(context, alarm.alarmId, codes) }.getOrDefault(false)
+                    if (!ok) Toast.makeText(context, "No se pudo cambiar la cadena", Toast.LENGTH_LONG).show()
+                    reload++
+                    saving = false
                 }
             }
         }

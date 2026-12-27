@@ -2,7 +2,6 @@ package com.sweak.qralarm.plus.ui
 
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
 import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -16,6 +15,8 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -59,7 +60,6 @@ import com.sweak.qralarm.plus.focus.AppBlocker
 import com.sweak.qralarm.plus.guard.GuardService
 import com.sweak.qralarm.plus.focus.BlockSchedule
 import com.sweak.qralarm.plus.focus.BlockSchedules
-import com.sweak.qralarm.plus.scan.CodeScanActivity
 import androidx.core.graphics.drawable.toBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -76,6 +76,14 @@ internal fun BlockAppsScreen(scope: ModuleScope) {
     val editable = !scope.locked
     val hasCode = prefs.unlockCode.isNotBlank()
     val schedules = prefs.blockSchedules
+    val activeModes = prefs.activeBlocks().filter { it.schedule.isMode }
+    val firstEnd = activeModes.mapNotNull { it.end }.minOrNull()
+    LaunchedEffect(firstEnd) {
+        if (firstEnd != null) {
+            kotlinx.coroutines.delay((firstEnd - prefs.trustedNow()).coerceAtLeast(0) + 200)
+            scope.refresh()
+        }
+    }
     // Reads the installed apps now, so the picker opens with the list ready.
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { AppBlocker.launchableApps(context) } }
     // The period being edited (a copy: nothing changes until "Guardar"), and whether it is new.
@@ -85,9 +93,10 @@ internal fun BlockAppsScreen(scope: ModuleScope) {
     // Title, message and what to do on "OK" for a change that locks the settings right away.
     var confirmStart by remember { mutableStateOf<Triple<String, String, () -> Unit>?>(null) }
     var changingCode by remember { mutableStateOf(false) }
-    val registerCode = rememberLauncherForActivityResult(CodeScanActivity.Contract()) { code ->
-        if (code != null) {
-            prefs.unlockCode = code
+    if (changingCode && editable) CodePicker({ changingCode = false }) {
+        changingCode = false
+        if (!prefs.isLocked()) {
+            prefs.unlockCode = it.value
             Toast.makeText(context, "Código de desbloqueo guardado", Toast.LENGTH_SHORT).show()
             scope.refresh()
         }
@@ -110,7 +119,7 @@ internal fun BlockAppsScreen(scope: ModuleScope) {
             prefs.isLocked(now) -> apply()
             starting.isNotEmpty() -> {
                 val until = starting.filter { it.end != null }.maxByOrNull { it.end!! }
-                    ?.let { "Hasta las ${AppBlocker.minuteLabel(it.schedule.endMinute)}" }
+                    ?.let { "Hasta las ${com.sweak.qralarm.plus.sleep.Bedtime.timeLabel(it.end!! - prefs.clockOffset)}" }
                     ?: "Hasta que acabes la rutina"
                 confirmStart = Triple(
                     "El bloqueo empieza ya",
@@ -157,13 +166,13 @@ internal fun BlockAppsScreen(scope: ModuleScope) {
                     "Bloquear apps",
                     prefs.blockEnabled,
                     editable && hasCode,
-                    if (hasCode) "En los horarios de abajo, las apps elegidas abren una pantalla de pausa."
+                    if (hasCode) "Activa los horarios y modos de abajo. Necesitas la protección de accesibilidad para detectar las apps."
                     else "Primero registra el código de desbloqueo (abajo)."
                 ) { commit(schedules, enabled = it) }
             }
         }
         item {
-            SettingsGroup("Horarios") {
+            SettingsGroup("Modos y horarios") {
                 if (schedules.isEmpty()) {
                     Text(
                         "Ningún horario todavía. Añade uno: por la noche, en horas de trabajo, " +
@@ -181,6 +190,30 @@ internal fun BlockAppsScreen(scope: ModuleScope) {
                         editingIsNew = false
                         editing = schedule
                     }
+                    if (schedule.isMode && schedule.enabled) {
+                        val active = activeModes.firstOrNull { it.schedule.id == schedule.id }
+                        val until = active?.end?.let { com.sweak.qralarm.plus.sleep.Bedtime.timeLabel(it - prefs.clockOffset) }
+                        val triggers = schedule.launchApps.joinToString(", ") { AppBlocker.cachedLabel(context, it) }
+                        ActionSetting(
+                            if (until == null) triggers.ifBlank { "Inicio manual" } else "En marcha hasta las $until",
+                            when {
+                                !prefs.blockEnabled -> "Activa «Bloquear apps» para usar este modo."
+                                !GuardService.isRunning() -> "Activa la protección en Configuración inicial."
+                                until != null -> "Puedes cambiar de app. El bloqueo sigue hasta la hora indicada."
+                                triggers.isBlank() -> "Empieza cuando quieras."
+                                else -> "Se activa al abrir cualquiera de estas apps."
+                            },
+                            "Iniciar", ok = null, enabled = until == null && prefs.blockEnabled && GuardService.isRunning()
+                        ) {
+                            confirmStart = Triple("¿Iniciar ${schedule.name}?",
+                                "Bloquearás ${BlockSchedules.whatLabel(schedule)} durante ${schedule.durationMinutes} minutos. " +
+                                    "Los ajustes quedarán protegidos hasta que acabe.") {
+                                BlockSchedules.startMode(prefs, schedule, System.currentTimeMillis())
+                                GuardService.poke()
+                                scope.refresh()
+                            }
+                        }
+                    }
                 }
                 RowDivider()
                 Row(
@@ -194,8 +227,8 @@ internal fun BlockAppsScreen(scope: ModuleScope) {
                     Icon(Icons.Rounded.Add, contentDescription = null)
                     Spacer(Modifier.width(12.dp))
                     Column {
-                        Text("Añadir horario", style = MaterialTheme.typography.bodyLarge)
-                        if (!editable) Text("Durante el bloqueo puedes añadir horarios, no quitarlos.", style = MaterialTheme.typography.bodySmall, color = muted())
+                        Text("Añadir modo u horario", style = MaterialTheme.typography.bodyLarge)
+                        if (!editable) Text("Durante el bloqueo puedes añadir otros.", style = MaterialTheme.typography.bodySmall, color = muted())
                     }
                 }
             }
@@ -214,8 +247,7 @@ internal fun BlockAppsScreen(scope: ModuleScope) {
                     enabled = editable,
                     doneAction = "Cambiar"
                 ) {
-                    if (hasCode) changingCode = true
-                    else registerCode.launch(null to "Escanea el código que usarás para desbloquear")
+                    changingCode = true
                 }
                 MoreOptions("block_unlock") {
                     ChoiceSetting(
@@ -281,27 +313,6 @@ internal fun BlockAppsScreen(scope: ModuleScope) {
         )
     }
     confirmStart?.let { (title, message, apply) -> StartNowDialog(title, message, { confirmStart = null }) { confirmStart = null; apply() } }
-    if (changingCode) {
-        AlertDialog(
-            onDismissRequest = { changingCode = false },
-            title = { Text("Cambiar el código") },
-            text = {
-                Text(
-                    "Escanea el código nuevo: en cuanto se guarde, el anterior deja de valer. " +
-                        "Elige uno que esté lejos de la cama (pegado en la cocina, en la entrada…): " +
-                        "si lo tienes a mano, desbloquear es demasiado fácil. " +
-                        "Durante un bloqueo no se puede cambiar."
-                )
-            },
-            confirmButton = {
-                TextButton(colors = dialogButtonColors(), onClick = {
-                    changingCode = false
-                    registerCode.launch(null to "Escanea el código nuevo de desbloqueo")
-                }) { Text("Escanear el nuevo") }
-            },
-            dismissButton = { TextButton(colors = dialogButtonColors(), onClick = { changingCode = false }) { Text("Cancelar") } }
-        )
-    }
 }
 
 @Composable
@@ -352,9 +363,9 @@ private fun TemplateDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Nuevo horario") },
+        title = { Text("Nuevo modo u horario") },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 templates.forEach { (template, description) ->
                     Column(
                         Modifier
@@ -397,12 +408,15 @@ private fun ScheduleEditor(
         schedule.packages.containsAll(original.packages) && (schedule.pauseRest || !original.pauseRest)
     val canAdd = scope.locked && !schedule.blockAll && !isNew
     val problem = when {
-        schedule.isRoutine -> null
+        schedule.isMode && !schedule.blockAll && schedule.launchApps.any { it in schedule.packages } ->
+            "Quita de la lista de bloqueadas las apps que activan este modo."
+        schedule.isRoutine || schedule.isMode -> null
         schedule.days == 0 -> "Elige al menos un día."
         schedule.startMinute == schedule.endMinute -> "Pon horas distintas."
         else -> null
     } ?: if (!schedule.blockAll && schedule.packages.isEmpty()) "Elige al menos una app." else null
     var pickingTime by remember { mutableStateOf<BlockTime?>(null) }
+    var pickingTrigger by remember { mutableStateOf(false) }
     var pickingApps by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
@@ -411,7 +425,7 @@ private fun ScheduleEditor(
     BackHandler(onBack = close)
 
     PlusScreenScaffold(
-        if (isNew) "Nuevo horario" else original.name,
+        if (!isNew) original.name else if (schedule.isMode) "Nuevo modo" else "Nuevo horario",
         close,
         actions = {
             TextButton(
@@ -433,10 +447,11 @@ private fun ScheduleEditor(
             SettingsGroup("Cuándo") {
                 ChoiceSetting(
                     "Se activa",
-                    listOf(BlockSchedule.HOURS, BlockSchedule.MORNING, BlockSchedule.NIGHT),
+                    listOf(BlockSchedule.MODE, BlockSchedule.HOURS, BlockSchedule.MORNING, BlockSchedule.NIGHT),
                     schedule.trigger,
                     {
                         when (it) {
+                            BlockSchedule.MODE -> "Al abrir una app o a mano"
                             BlockSchedule.MORNING -> "Rutina de mañana"
                             BlockSchedule.NIGHT -> "Rutina de noche"
                             else -> "A unas horas"
@@ -445,7 +460,20 @@ private fun ScheduleEditor(
                     editable,
                     if (schedule.isRoutine) "Mientras la haces. Al acabarla, las apps vuelven a abrirse." else null
                 ) { onChange(schedule.copy(trigger = it)) }
-                if (!schedule.isRoutine) {
+                if (schedule.isMode) {
+                    RowDivider()
+                    ValueSetting(
+                        "Apps que lo activan", if (schedule.launchApps.isEmpty()) "Manual" else "${schedule.launchApps.size}",
+                        editable, schedule.launchApps.joinToString(", ") { AppBlocker.cachedLabel(context, it) }
+                            .ifBlank { "Elige Dreamfit u otra app del gym. Vacío para iniciarlo solo a mano." }
+                    ) { pickingTrigger = true }
+                    RowDivider()
+                    ChoiceSetting("Duración", listOf(15, 30, 45, 60, 75, 90, 120, 150, 180, 240),
+                        schedule.durationMinutes, { "$it min" }, editable,
+                        "El bloqueo continúa aunque salgas de la app. Abrirla otra vez no reinicia el tiempo. " +
+                            "Las apps que lo activan quedan libres en este modo."
+                    ) { onChange(schedule.copy(durationMinutes = it)) }
+                } else if (!schedule.isRoutine) {
                     RowDivider()
                     DaysSetting(schedule.days, editable) { onChange(schedule.copy(days = it)) }
                     RowDivider()
@@ -504,7 +532,7 @@ private fun ScheduleEditor(
                 onClick = { deleting = true },
                 enabled = editable,
                 modifier = Modifier.fillMaxWidth()
-            ) { Text("Eliminar horario", color = if (editable) ErrorText else muted()) }
+            ) { Text(if (schedule.isMode) "Eliminar modo" else "Eliminar horario", color = if (editable) ErrorText else muted()) }
         }
     }
 
@@ -520,6 +548,13 @@ private fun ScheduleEditor(
                 pickingTime = null
             }
         )
+    }
+    if (pickingTrigger) {
+        AppPicker(selected = schedule.launchApps, title = "Apps que activan el modo",
+            onDismiss = { pickingTrigger = false }, onSave = {
+                onChange(schedule.copy(launchApps = it, packages = schedule.packages - it))
+                pickingTrigger = false
+            })
     }
     if (pickingApps) {
         AppPicker(
@@ -539,7 +574,7 @@ private fun ScheduleEditor(
         AlertDialog(
             onDismissRequest = { discarding = false },
             title = { Text("¿Descartar los cambios?") },
-            text = { Text("Lo que has cambiado en este horario no se guardará.") },
+            text = { Text("Lo que has cambiado en este bloqueo no se guardará.") },
             confirmButton = { TextButton(colors = dialogButtonColors(), onClick = { discarding = false; onClose() }) { Text("Descartar") } },
             dismissButton = { TextButton(colors = dialogButtonColors(), onClick = { discarding = false }) { Text("Seguir editando") } }
         )
@@ -548,7 +583,7 @@ private fun ScheduleEditor(
         AlertDialog(
             onDismissRequest = { deleting = false },
             title = { Text("¿Eliminar «${schedule.name}»?") },
-            text = { Text("Dejará de bloquear en ese horario.") },
+            text = { Text("Se eliminará este bloqueo.") },
             confirmButton = { TextButton(colors = dialogButtonColors(), onClick = { deleting = false; onDelete() }) { Text("Eliminar") } },
             dismissButton = { TextButton(colors = dialogButtonColors(), onClick = { deleting = false }) { Text("Cancelar") } }
         )
@@ -604,7 +639,7 @@ private fun NameDialog(initial: String, onDismiss: () -> Unit, onSave: (String) 
     var name by remember { mutableStateOf(initial) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Nombre del horario") },
+        title = { Text("Nombre del bloqueo") },
         text = {
             OutlinedTextField(
                 value = name,

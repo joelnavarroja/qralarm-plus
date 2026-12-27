@@ -167,7 +167,7 @@ object DayTimeline {
         if (prefs.blockEnabled) {
             val dayIndex = BlockSchedule.dayIndex(Calendar.getInstance().apply { timeInMillis = start })
             prefs.blockSchedules
-                .filter { it.enabled && !it.isRoutine && it.hasDay(dayIndex) && it.startMinute != it.endMinute }
+                .filter { it.enabled && it.trigger == com.sweak.qralarm.plus.focus.BlockSchedule.HOURS && it.hasDay(dayIndex) && it.startMinute != it.endMinute }
                 .forEach { s ->
                     val from = at(start, s.startMinute)
                     val to = if (s.endMinute > s.startMinute) at(start, s.endMinute) else at(end, s.endMinute)

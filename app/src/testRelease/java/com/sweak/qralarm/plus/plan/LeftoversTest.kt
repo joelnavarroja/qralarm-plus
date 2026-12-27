@@ -42,8 +42,8 @@ class LeftoversTest {
     private fun texts() = Leftovers.pending(prefs).map { it.text }
 
     @Test
-    fun `offers what was not done, never the weekly commitments`() =
-        assertThat(texts()).containsExactly("Informe", "Llamar", "Leer (de ayer)")
+    fun `only unfinished tasks and extras, never daily or weekly commitments`() =
+        assertThat(texts()).containsExactly("Informe", "Llamar")
 
     @Test
     fun `an extra is still an extra`() =
@@ -51,7 +51,7 @@ class LeftoversTest {
 
     @Test
     fun `what is already in today's plan is not offered again`() {
-        today = DayPlan("2026-12-23", goals = listOf(Goal(text = "informe")), extras = listOf(Goal(text = "Leer (de ayer)")))
+        today = DayPlan("2026-12-23", goals = listOf(Goal(text = "informe")))
         assertThat(texts()).containsExactly("Llamar")
     }
 

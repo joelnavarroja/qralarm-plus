@@ -23,7 +23,7 @@ object PauseGate {
     fun check(context: Context, prefs: PlusPrefs, pkg: String) {
         val now = System.currentTimeMillis()
         val listed = prefs.pauseEnabled && pkg in prefs.pausePkgs
-        val soft = !listed && softBlockOn(prefs, now) && pkg != context.packageName &&
+        val soft = !listed && softBlockOn(prefs, now, pkg) && pkg != context.packageName &&
             context.packageManager.getLaunchIntentForPackage(pkg) != null
         if (!listed && !soft) return
         if (AppLimit.handles(prefs, pkg)) return // its own question: how long
@@ -48,8 +48,8 @@ object PauseGate {
     }
 
     /** A block whose other apps get a pause is on (and not unlocked with the code). */
-    fun softBlockOn(prefs: PlusPrefs, now: Long = System.currentTimeMillis()): Boolean =
-        now + prefs.clockOffset >= prefs.unlockedUntil && prefs.activeBlocks(now).any { it.schedule.pauseRest && !it.schedule.blockAll }
+    fun softBlockOn(prefs: PlusPrefs, now: Long = System.currentTimeMillis(), pkg: String? = null): Boolean =
+        now + prefs.clockOffset >= prefs.unlockedUntil && prefs.activeBlocks(now).any { it.schedule.pauseRest && !it.schedule.blockAll && (pkg == null || !it.schedule.exempts(pkg)) }
 
     /** Went through: the app opens freely for the grace minutes. */
     fun pass(prefs: PlusPrefs, pkg: String) {

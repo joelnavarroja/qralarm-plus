@@ -578,15 +578,24 @@ class GuardService : AccessibilityService() {
         }
     }
 
-    /**
-     * The pause, only for the app really in front: switching fast, the news of an app can arrive
-     * when another one is already on screen. While one app gives way to the other, look again.
-     */
+    private var lastForeground: String? = null
+
+    /** Only an actual foreground transition counts, never a toast, a timer tick or a child window. */
+    private fun onForeground(pkg: String) {
+        if (pkg in SYSTEM_UI_PACKAGES || pkg == "android" || pkg == lastForeground) return
+        lastForeground = pkg
+        BlockSchedules.onOpen(prefs, pkg, System.currentTimeMillis()).forEach {
+            toast("Modo ${it.name} · ${it.durationMinutes} min")
+        }
+    }
+
     private fun checkPause(pkg: String, retries: Int = 3) {
         if (ringing) return
         val front = frontPackage()
+        if (front == pkg) onForeground(pkg)
         if (front == null || front == pkg) com.sweak.qralarm.plus.focus.PauseGate.check(this, prefs, pkg)
-        else if (retries > 0) handler.postDelayed({ checkPause(pkg, retries - 1) }, 150)
+        // The new foreground window may not have a root yet when its first event arrives.
+        if (front != pkg && retries > 0) handler.postDelayed({ checkPause(pkg, retries - 1) }, 150)
     }
 
     /** The block screen is up, or the user left for an app that is not blocked: the cover goes. */
@@ -722,7 +731,7 @@ class GuardService : AccessibilityService() {
     fun enforceBlockOnForeground() {
         if (ringing || !::prefs.isInitialized) return
         val front = rootInActiveWindow?.packageName?.toString()
-        front?.let { AppBlocker.enforce(this, prefs, it) }
+        front?.let { onForeground(it); AppBlocker.enforce(this, prefs, it) }
         if (!prefs.isInBlockWindow()) return
         // Swipe up and hold (recents): the blocked app stays live behind the overview and keeps
         // playing. Seen just before the launcher came up → its sound stops and the phone goes home.

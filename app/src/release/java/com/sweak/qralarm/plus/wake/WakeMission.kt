@@ -248,7 +248,10 @@ object WakeMission {
         version.value++
         if (test) return
         val guard = GuardService.instance
-        if (guard != null) guard.afterMission(alarmId) else GoodMorningActivity.launch(context, prefs.routineEnabled, alarmId)
+        if (guard != null) guard.afterMission(alarmId) else {
+            if (alarmId != null && WakeTrial.active(prefs)) WakeCheck.schedule(context, alarmId)
+            GoodMorningActivity.launch(context, prefs.routineEnabled, alarmId)
+        }
     }
 
     private val tick = object : Runnable {

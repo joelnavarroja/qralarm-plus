@@ -176,11 +176,12 @@ internal fun RingingScreen(scope: ModuleScope) {
 internal fun WakeCheckScreen(scope: ModuleScope) {
     val prefs = scope.prefs
     PlusScreenScaffold("¿Sigues despierto?", scope.back) {
+        item { TrialSettings(scope) }
         if (scope.alarmLocked) item { LockedBanner(alarm = true) }
         item {
             SettingsGroup {
                 ChoiceSetting(
-                    "Preguntar después de apagarla",
+                    "Intervalo habitual fuera de la prueba",
                     listOf(0, 3, 5, 10, 15).filter { !scope.alarmLocked || prefs.wakeCheckMinutes == 0 || it != 0 },
                     prefs.wakeCheckMinutes,
                     { if (it == 0) "No" else "$it min" },
@@ -543,7 +544,7 @@ private fun HushAndBackup(scope: ModuleScope) {
     ) { code ->
         if (code == null) return@rememberLauncherForActivityResult
         coroutines.launch {
-            val known = runCatching { com.sweak.qralarm.plus.Upstream.savedCodes(context).map { it.second } }.getOrDefault(emptyList()) +
+            val known = runCatching { com.sweak.qralarm.plus.scan.CodeBook.list(context).map { it.value } }.getOrDefault(emptyList()) +
                 listOfNotNull(prefs.missionWaterCode, prefs.unlockCode.takeIf { it.isNotBlank() })
             if (code in known) {
                 android.widget.Toast.makeText(
@@ -718,13 +719,11 @@ private fun MissionExtras(scope: ModuleScope) {
 private fun MissionSettings(scope: ModuleScope) {
     val prefs = scope.prefs
     val editable = !scope.alarmLocked
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val register = androidx.activity.compose.rememberLauncherForActivityResult(
-        com.sweak.qralarm.plus.scan.CodeScanActivity.Contract()
-    ) { code ->
-        if (code != null) {
-            prefs.missionWaterCode = code
-            android.widget.Toast.makeText(context, "Código del lavabo guardado", android.widget.Toast.LENGTH_SHORT).show()
+    var choosing by remember { mutableStateOf(false) }
+    if (choosing && (editable || prefs.missionWaterCode == null)) CodePicker({ choosing = false }) {
+        choosing = false
+        if (!prefs.isAlarmLocked() || prefs.missionWaterCode == null) {
+            prefs.missionWaterCode = it.value
             scope.refresh()
         }
     }
@@ -786,7 +785,7 @@ private fun MissionSettings(scope: ModuleScope) {
                     ok = code != null,
                     enabled = editable || code == null,
                     doneAction = "Cambiar"
-                ) { register.launch(null to "Escanea el código que has puesto junto al lavabo") }
+                ) { choosing = true }
             }
             RowDivider()
             ActionSetting(
@@ -796,7 +795,7 @@ private fun MissionSettings(scope: ModuleScope) {
                 ok = null,
                 enabled = com.sweak.qralarm.plus.wake.WakeMission.isEnabled(prefs) &&
                     !com.sweak.qralarm.plus.wake.WakeMission.isActive(prefs)
-            ) { com.sweak.qralarm.plus.wake.WakeMission.start(context, null, test = true) }
+            ) { com.sweak.qralarm.plus.wake.WakeMission.start(scope.context, null, test = true) }
         }
     }
 }

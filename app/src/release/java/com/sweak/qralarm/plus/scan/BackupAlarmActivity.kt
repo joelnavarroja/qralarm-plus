@@ -7,6 +7,8 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
 import com.sweak.qralarm.plus.PlusPrefs
+import com.sweak.qralarm.core.domain.alarm.CodePolicy
+import com.sweak.qralarm.core.domain.alarm.ScanSequence
 import com.sweak.qralarm.plus.Upstream
 import kotlinx.coroutines.launch
 
@@ -19,14 +21,15 @@ import kotlinx.coroutines.launch
  */
 class BackupAlarmActivity : ComponentActivity() {
 
-    private val scan = registerForActivityResult(CodeScanActivity.Contract()) { code ->
+    private var targetId: Long? = null
+    private val scan = registerForActivityResult(CodeScanActivity.AlarmContract()) { code ->
         if (code == null) {
             Upstream.bringAlarmToFront(this)
             finish()
             return@registerForActivityResult
         }
         val alarmId = Upstream.ringingAlarmId(this)
-        if (alarmId == null) {
+        if (alarmId == null || alarmId != targetId) {
             finish()
             return@registerForActivityResult
         }
@@ -38,6 +41,11 @@ class BackupAlarmActivity : ComponentActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        targetId?.let { outState.putLong("target", it) }
+        super.onSaveInstanceState(outState)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
@@ -47,17 +55,18 @@ class BackupAlarmActivity : ComponentActivity() {
             @Suppress("DEPRECATION")
             window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
         }
+        targetId = savedInstanceState?.getLong("target") ?: Upstream.ringingAlarmId(this)
         if (savedInstanceState != null) return
         val prefs = PlusPrefs(this)
         if (intent.getBooleanExtra(EXTRA_OWN_CODE, false)) {
             lifecycleScope.launch {
-                val alarm = Upstream.ringingAlarmId(this@BackupAlarmActivity)
+                val alarm = targetId
                     ?.let { id -> runCatching { Upstream.alarm(this@BackupAlarmActivity, id) }.getOrNull() }
                 if (alarm == null || !Upstream.usesCode(alarm)) {
                     Upstream.bringAlarmToFront(this@BackupAlarmActivity)
                     finish()
                 } else {
-                    scan.launch(Upstream.codeOf(alarm) to "Escanea el código de la alarma")
+                    scan.launch(CodePolicy.sequence(alarm))
                 }
             }
             return
@@ -71,7 +80,7 @@ class BackupAlarmActivity : ComponentActivity() {
                 Toast.makeText(this, BackupCode.spentMessage(prefs), Toast.LENGTH_LONG).show()
                 finish()
             }
-            else -> scan.launch(BackupCode.ONLY to "Escanea tu código de reserva")
+            else -> scan.launch(ScanSequence(listOf(BackupCode.ONLY), listOf("Escanea tu código de reserva")))
         }
     }
 

@@ -15,7 +15,7 @@ data class BlockSchedule(
     val id: String = UUID.randomUUID().toString(),
     val name: String = "Bloqueo",
     val enabled: Boolean = true,
-    /** [HOURS], or the key of the routine it lasts for ("morning", "night"). */
+    /** [HOURS], [MODE], or the key of the routine it lasts for. */
     val trigger: String = HOURS,
     /** Days it starts on: Monday = bit 0 … Sunday = bit 6. */
     val days: Int = ALL_DAYS,
@@ -24,13 +24,19 @@ data class BlockSchedule(
     val blockAll: Boolean = false,
     val packages: Set<String> = emptySet(),
     /** The apps not blocked are not free either: a pause before opening them (a soft block). */
-    val pauseRest: Boolean = false
+    val pauseRest: Boolean = false,
+    val launchApps: Set<String> = emptySet(),
+    val durationMinutes: Int = 90
 ) {
-    val isRoutine: Boolean get() = trigger != HOURS
+    val isRoutine: Boolean get() = trigger == MORNING || trigger == NIGHT
+    val isMode: Boolean get() = trigger == MODE
+    fun startsWith(pkg: String) = enabled && isMode && pkg in launchApps
+    fun exempts(pkg: String) = isMode && pkg in launchApps
 
     fun hasDay(index: Int) = days and (1 shl index) != 0
 
     companion object {
+        const val MODE = "mode"
         const val HOURS = "hours"
         const val MORNING = "morning"
         const val NIGHT = "night"
@@ -77,6 +83,11 @@ object BlockSchedules {
     /** The block [schedule] puts in force at [now] (the phone's clock), or null. */
     fun periodAt(schedule: BlockSchedule, prefs: PlusPrefs, now: Long): BlockPeriod? {
         if (!schedule.enabled) return null
+        if (schedule.isMode) {
+            val start = prefs.modeStart(schedule.id)
+            val end = start + schedule.durationMinutes.coerceIn(1, 480) * 60_000L
+            return if (start > 0 && now + prefs.clockOffset in start until end) BlockPeriod(schedule, start, end) else null
+        }
         if (schedule.isRoutine) {
             val running = prefs.routineActive && prefs.routineKind == schedule.trigger &&
                 now - prefs.routineStartedAt in 0 until ROUTINE_LIMIT_MS
@@ -106,7 +117,7 @@ object BlockSchedules {
      * own protection already covers the time before it.
      */
     fun startWithin(schedule: BlockSchedule, prefs: PlusPrefs, now: Long, windowMs: Long): Long? {
-        if (!schedule.enabled || windowMs <= 0) return null
+        if (!schedule.enabled || schedule.isMode || windowMs <= 0) return null
         if (schedule.isRoutine) {
             if (schedule.trigger != BlockSchedule.NIGHT) return null
             val at = prefs.nightScheduledAt
@@ -124,6 +135,18 @@ object BlockSchedules {
         return null
     }
 
+    /** Starts once per session, even if the gym app is reopened between sets. */
+    fun startMode(prefs: PlusPrefs, mode: BlockSchedule, now: Long): Boolean {
+        if (!prefs.blockEnabled || !mode.enabled || !mode.isMode || periodAt(mode, prefs, now) != null) return false
+        if (!mode.blockAll && (mode.packages - mode.launchApps).isEmpty()) return false
+        prefs.startMode(mode.id, now + prefs.clockOffset)
+        return true
+    }
+
+    fun onOpen(prefs: PlusPrefs, pkg: String, now: Long): List<BlockSchedule> =
+        if (!prefs.blockEnabled) emptyList()
+        else prefs.blockSchedules.filter { it.startsWith(pkg) && startMode(prefs, it, now) }
+
     /** The apps blocked right now by the blocks in force that block only some apps. */
     fun activeApps(prefs: PlusPrefs, now: Long = System.currentTimeMillis()): Set<String>? {
         val active = prefs.activeBlocks(now).filter { !it.schedule.blockAll }
@@ -140,7 +163,7 @@ object BlockSchedules {
         if (active.isEmpty()) return false
         if (active.any { it.schedule.trigger == Pomodoro.TRIGGER }) prefs.focusPackages = prefs.focusPackages + packages
         val ids = active.map { it.schedule.id }.toSet()
-        prefs.blockSchedules = prefs.blockSchedules.map { if (it.id in ids) it.copy(packages = it.packages + packages) else it }
+        prefs.blockSchedules = prefs.blockSchedules.map { if (it.id in ids) it.copy(packages = it.packages + (if (it.isMode) packages - it.launchApps else packages)) else it }
         return true
     }
 
@@ -154,6 +177,7 @@ object BlockSchedules {
         }.timeInMillis
 
     fun whenLabel(s: BlockSchedule): String = when (s.trigger) {
+        BlockSchedule.MODE -> s.name
         BlockSchedule.MORNING -> "Rutina de mañana"
         BlockSchedule.NIGHT -> "Rutina de noche"
         else -> "${AppBlocker.minuteLabel(s.startMinute)} – ${AppBlocker.minuteLabel(s.endMinute)}"
@@ -170,12 +194,18 @@ object BlockSchedules {
     fun summary(s: BlockSchedule): String =
         listOfNotNull(
             s.name.takeIf { it != whenLabel(s) },
-            if (s.isRoutine) "mientras la haces" else BlockSchedule.daysLabel(s.days),
+            when {
+                s.isMode -> "${s.durationMinutes} min · " + if (s.launchApps.isEmpty()) "manual" else "al abrir una app"
+                s.isRoutine -> "mientras la haces"
+                else -> BlockSchedule.daysLabel(s.days)
+            },
             whatLabel(s)
         ).joinToString(" · ")
 
     /** Ready-made periods to start from. */
     fun templates(apps: Set<String>): List<Pair<BlockSchedule, String>> = listOf(
+        BlockSchedule(name = "Entrenar", trigger = BlockSchedule.MODE) to
+            "Al abrir Dreamfit u otra app, o a mano. Elige la duración y qué bloquear.",
         BlockSchedule(name = "Noche", startMinute = 23 * 60, endMinute = 7 * 60, packages = apps) to
             "23:00 – 07:00, todos los días",
         BlockSchedule(

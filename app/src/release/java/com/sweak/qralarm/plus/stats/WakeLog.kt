@@ -19,13 +19,18 @@ data class Morning(
     /** The last scan after the alarm rang again (back asleep): the real moment you got up. */
     val upAgainAt: Long = 0,
     /** Got up, but the app missed the scan (it restarted): told afterwards, by hand. */
-    val recovered: Boolean = false
+    val recovered: Boolean = false,
+    val routineStarted: Long = 0,
+    val trialChecked: Boolean = false,
+    val trialTechnicalIssue: Boolean = false,
+    val trialResponse: String = "",
+    val rerangAt: Long = 0
 ) {
     /** When you were really up: the first scan, or the last one if it had to ring again. */
     val upAt: Long get() = if (upAgainAt > dismissedAt) upAgainAt else dismissedAt
 
     /** It had to ring again after the first scan (a wake-up check or a routine step missed). */
-    val rangAgain: Boolean get() = upAgainAt > 0
+    val rangAgain: Boolean get() = upAgainAt > 0 || rerangAt > 0
 
     /** Seconds from the first ring until you were really up, or null if the code was never scanned. */
     val secondsToGetUp: Long? get() = if (dismissedAt > 0) ((upAt - ringAt) / 1000L).coerceAtLeast(0) else null
@@ -82,10 +87,28 @@ object WakeLog {
     fun onRing(prefs: PlusPrefs, now: Long = System.currentTimeMillis()) {
         val mornings = load(prefs)
         val current = mornings.lastOrNull()
-        if (current != null && now - current.ringAt <= MORNING_SPAN_MS) return
+        if (current != null && now - current.ringAt <= MORNING_SPAN_MS) {
+            if (current.dismissedAt > 0 && current.rerangAt == 0L) {
+                updateCurrent(prefs, now) { it.copy(rerangAt = now) }
+            }
+            return
+        }
         // Routine already done before this alarm: the morning starts with it done.
         val early = prefs.earlyMorningDone == FocusLog.dayKey(now + prefs.clockOffset)
         save(prefs, mornings + Morning(ringAt = now, routineDone = early))
+    }
+
+    fun onRoutineStart(prefs: PlusPrefs, now: Long) {
+        updateCurrent(prefs, now) {
+            if (it.dismissedAt in 1..now && it.routineStarted == 0L) it.copy(routineStarted = now) else it
+        }
+    }
+
+    fun trialEvent(prefs: PlusPrefs, response: String = "", technical: Boolean = false) {
+        updateCurrent(prefs, System.currentTimeMillis()) {
+            it.copy(trialChecked = true, trialTechnicalIssue = it.trialTechnicalIssue || technical,
+                trialResponse = response.ifBlank { it.trialResponse })
+        }
     }
 
     fun onSnooze(prefs: PlusPrefs, now: Long = System.currentTimeMillis()) {

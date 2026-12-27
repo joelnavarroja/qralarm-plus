@@ -102,6 +102,7 @@ internal val plusModules: List<PlusModule> = listOf(
         isActive = { _, prefs -> GuardService.isRunning() && guardsOn(prefs) > 0 },
         summary = { _, prefs ->
             listOfNotNull(
+                if (prefs.travelling) "Modo viaje" else null,
                 prefs.alarmSoundSummary.substringBefore(" · ").ifBlank { null },
                 if (GuardService.isRunning()) "${guardsOn(prefs)}/4 bloqueos" else "protección apagada",
                 if (prefs.wakeCheckMinutes > 0) "comprueba a los ${prefs.wakeCheckMinutes} min" else null
@@ -181,7 +182,7 @@ internal val plusModules: List<PlusModule> = listOf(
         summary = { _, prefs ->
             val creed = com.sweak.qralarm.plus.mind.Creed
             when {
-                creed.isEmpty(prefs) -> "Principios, palabra dada y testamento anual"
+                creed.isEmpty(prefs) -> "Principios, palabra dada y testamento anual ${creed.testamentYear()}"
                 else -> {
                     val (m, n) = creed.readToday(prefs)
                     val streak = creed.streak(prefs)
@@ -325,10 +326,10 @@ internal val plusModules: List<PlusModule> = listOf(
             when {
                 prefs.blockEnabled && prefs.isInBlockWindow() ->
                     "En marcha · " + (AppBlocker.blockEnd(prefs)?.asUntil()?.lowercase() ?: "ahora")
-                prefs.blockEnabled && on.isEmpty() -> "Ningún horario activo"
+                prefs.blockEnabled && on.isEmpty() -> "Ningún bloqueo activo"
                 prefs.blockEnabled && on.size == 1 ->
                     BlockSchedules.whenLabel(on[0]) + " · " + BlockSchedules.summary(on[0])
-                prefs.blockEnabled -> "${on.size} horarios · " + on.joinToString(", ") { it.name }
+                prefs.blockEnabled -> "${on.size} bloqueos · " + on.joinToString(", ") { it.name }
                 prefs.unlockCode.isBlank() -> "Desactivado · falta el código de desbloqueo"
                 else -> "Desactivado"
             }
@@ -696,7 +697,7 @@ internal fun appsPage(scope: ModuleScope, tab: Int) = when (tab) {
     else -> BlockAppsScreen(scope)
 }
 
-internal val ALARM_TABS = listOf("Sonido", "Mientras suena", "Retos", "¿Sigues despierto?")
+internal val ALARM_TABS = listOf("Sonido y códigos", "Mientras suena", "Retos", "¿Sigues despierto?")
 
 @Composable
 internal fun alarmPage(scope: ModuleScope, tab: Int) = when (tab) {

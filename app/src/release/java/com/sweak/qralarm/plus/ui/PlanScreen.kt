@@ -862,8 +862,8 @@ private fun LeftoverCard(scope: ModuleScope, items: List<com.sweak.qralarm.plus.
             if (index > 0) RowDivider()
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(item.text.removeSuffix(" (de ayer)"), style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    if (item.fromWord || item.extra) Text(if (item.extra) "Extra" else "Palabra dada", style = MaterialTheme.typography.bodySmall, color = muted())
+                    Text(item.text, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (item.extra) Text("Extra", style = MaterialTheme.typography.bodySmall, color = muted())
                 }
                 TextButton(colors = dialogButtonColors(), onClick = { bring(listOf(item)) }) { Text("Traer a hoy") }
             }

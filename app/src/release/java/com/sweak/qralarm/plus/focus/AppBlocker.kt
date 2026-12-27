@@ -33,7 +33,7 @@ object AppBlocker {
         // The cheap check first: this runs on every screen change while a block is on.
         val hit = active.any { period ->
             val s = period.schedule
-            s.blockAll || pkg in s.packages || BlockTargets.isFamilyBlocked(pkg, s.packages)
+            !s.exempts(pkg) && (s.blockAll || pkg in s.packages || BlockTargets.isFamilyBlocked(pkg, s.packages))
         }
         return hit && !isAlwaysAllowed(context, pkg) && !isRoutineMediaApp(context, pkg)
     }
@@ -194,7 +194,7 @@ object AppBlocker {
     fun isNightBlock(prefs: PlusPrefs, now: Long = System.currentTimeMillis()): Boolean =
         prefs.activeBlocks(now).any { p ->
             val s = p.schedule
-            s.trigger == BlockSchedule.NIGHT || (!s.isRoutine && (s.startMinute > s.endMinute || s.startMinute >= 21 * 60))
+            s.trigger == BlockSchedule.NIGHT || (s.trigger == BlockSchedule.HOURS && (s.startMinute > s.endMinute || s.startMinute >= 21 * 60))
         }
 
     fun label(context: Context, pkg: String): String = try {

@@ -70,6 +70,18 @@ class CodeReaderTest {
         assertThat(CodeReader().read(ByteArray(stride * height) { 120 })).isNull()
     }
 
+    @Test
+    fun `a QR then an upright product barcode completes one alarm`() {
+        val scan = com.sweak.qralarm.core.domain.alarm.ScanSequence(listOf("bath", "96385074"), listOf("Baño", "Café"))
+        val reader = CodeReader()
+        val qr = frame("bath", BarcodeFormat.QR_CODE, true)
+        val bar = frame("96385074", BarcodeFormat.EAN_8, true)
+        val results = listOf(qr, qr, bar, bar, bar).mapNotNull { image ->
+            reader.read(image)?.let { scan.accept(it).name }
+        }
+        assertThat(results).isEqualTo(listOf("NEXT", "REPEATED", "COMPLETE"))
+    }
+
     private fun String.withEanCheck(): String {
         val body = take(12)
         val sum = body.mapIndexed { i, c -> (c - '0') * if (i % 2 == 0) 1 else 3 }.sum()

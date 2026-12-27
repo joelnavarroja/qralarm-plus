@@ -28,10 +28,9 @@ import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.flow.first
 
 /**
- * The only place where Despertar Plus touches upstream QRAlarm code.
+ * Adapter between Despertar Plus and QRAlarm services and repositories.
  *
- * Upstream files are never edited: if an upstream update renames something used here, the build
- * fails in this file and nowhere else, and the daily build opens an issue to fix it.
+ * The shared scan sequence and code retention hooks are in core/domain/alarm/ScanSequence.kt.
  */
 @EntryPoint
 @InstallIn(SingletonComponent::class)
@@ -184,12 +183,12 @@ object Upstream {
         entryPoint(context).codesRepository().getCodesFlow().first().map { it.name to it.value }
     }.getOrDefault(emptyList())
 
-    /** Saves a code (a routine's) in QRAlarm's list, so an alarm can pick it too. */
-    suspend fun rememberCode(context: Context, value: String, name: String?) {
-        runCatching {
-            val repo = entryPoint(context).codesRepository()
-            val id = repo.findOrCreateCode(value)
-            if (!name.isNullOrBlank() && repo.getCode(id)?.name.isNullOrBlank()) repo.updateCodeName(id, name)
+    /** Return only after Room has saved it. Keep names already chosen. */
+    suspend fun rememberCode(context: Context, value: String, name: String) {
+        val repo = entryPoint(context).codesRepository()
+        val id = repo.findOrCreateCode(value)
+        if (name.isNotBlank() && repo.getCode(id)?.name.isNullOrBlank()) {
+            repo.updateCodeName(id, name)
         }
     }
 

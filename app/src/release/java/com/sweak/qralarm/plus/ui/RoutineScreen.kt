@@ -8,7 +8,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -67,7 +66,6 @@ import com.sweak.qralarm.plus.routine.RoutineKind
 import com.sweak.qralarm.plus.routine.RoutineStep
 import com.sweak.qralarm.plus.routine.RoutineStore
 import com.sweak.qralarm.plus.routine.StepMode
-import com.sweak.qralarm.plus.scan.CodeScanActivity
 import com.sweak.qralarm.plus.sleep.Bedtime
 
 /** Morning or night routine: when it starts, and its steps (add, edit, reorder, try it). */
@@ -402,23 +400,14 @@ private fun StepEditor(
     var exercise by remember { mutableStateOf(com.sweak.qralarm.plus.routine.Exercise.of(initial.exercise)) }
     var reps by remember { mutableStateOf(initial.reps.coerceAtLeast(1)) }
     var nudge by remember { mutableStateOf(initial.nudge) }
-    val registerCode = rememberLauncherForActivityResult(CodeScanActivity.Contract()) { scanned ->
-        if (scanned != null) code = scanned
-    }
     var link by remember { mutableStateOf(initial.mediaLink) }
     var mediaName by remember { mutableStateOf(initial.mediaName) }
     var pickingMusic by remember { mutableStateOf(false) }
     val editorContext = androidx.compose.ui.platform.LocalContext.current
-    val coroutines = androidx.compose.runtime.rememberCoroutineScope()
     var pickingCode by remember { mutableStateOf(false) }
-    // Every code already in use: QRAlarm's saved ones and the other routine steps'.
-    val savedCodes by androidx.compose.runtime.produceState(emptyList<Pair<String, String>>()) {
-        val prefs = com.sweak.qralarm.plus.PlusPrefs(editorContext)
-        val fromSteps = RoutineKind.entries.flatMap { k -> RoutineStore.load(prefs, k) }
-            .filter { it.code.isNotBlank() }.map { it.title to it.code }
-        val fromAlarms = com.sweak.qralarm.plus.Upstream.savedCodes(editorContext)
-            .map { (name, value) -> (name?.takeIf { it.isNotBlank() } ?: "Código de alarma ···${value.takeLast(4)}") to value }
-        value = (fromSteps + fromAlarms).distinctBy { it.second }
+    if (pickingCode && !lockCode) CodePicker({ pickingCode = false }) {
+        code = it.value
+        pickingCode = false
     }
     // Music already used in any step, to put it on this one too.
     val usedMusic = remember {
@@ -512,16 +501,8 @@ private fun StepEditor(
                             modifier = Modifier.weight(1f),
                             style = MaterialTheme.typography.bodyMedium
                         )
-                        if (!lockCode) OutlinedButton(onClick = { registerCode.launch(null to "Escanea el QR o código de barras de este paso") }) {
+                        if (!lockCode) OutlinedButton(onClick = { pickingCode = true }) {
                             Text(if (code.isBlank()) "Registrar" else "Cambiar")
-                        }
-                    }
-                    if (!lockCode && savedCodes.any { it.second != code }) Box {
-                        TextButton(colors = dialogButtonColors(), onClick = { pickingCode = true }) { Text("Usar uno que ya tienes") }
-                        DropdownMenu(expanded = pickingCode, onDismissRequest = { pickingCode = false }) {
-                            savedCodes.filter { it.second != code }.forEach { (name, value) ->
-                                DropdownMenuItem(text = { Text(name) }, onClick = { code = value; pickingCode = false })
-                            }
                         }
                     }
                 }
@@ -718,10 +699,6 @@ private fun StepEditor(
             TextButton(
                 colors = dialogButtonColors(),
                 onClick = {
-                    if (mode == StepMode.SCAN && code.isNotBlank()) {
-                        val name = title.trim()
-                        coroutines.launch { com.sweak.qralarm.plus.Upstream.rememberCode(editorContext.applicationContext, code, name) }
-                    }
                     onSave(
                         initial.copy(
                             title = when {
