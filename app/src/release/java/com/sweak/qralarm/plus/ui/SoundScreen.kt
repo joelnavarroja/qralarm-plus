@@ -100,7 +100,7 @@ private fun secondsLabel(seconds: Int): String = when {
 internal fun soundSummary(alarm: Alarm): String = listOfNotNull(
     ringtoneLabel(alarm.ringtone),
     Upstream.volumePercent(alarm)?.let { "$it %" },
-    if (alarm.areVibrationsEnabled) "vibración" else null,
+    if (alarm.vibrationIntensityPercentage > 0) "vibración" else null,
     if (alarm.gentleWakeUpDurationInSeconds > 0) "sube en ${secondsLabel(alarm.gentleWakeUpDurationInSeconds)}" else null
 ).joinToString(" · ")
 
@@ -384,8 +384,8 @@ internal fun SoundScreen(scope: ModuleScope) {
 
         item {
             SettingsGroup("Al sonar") {
-                SwitchSetting("Vibración", alarm.areVibrationsEnabled, editable || !alarm.areVibrationsEnabled) { on ->
-                    edit { it.copy(areVibrationsEnabled = on) }
+                SwitchSetting("Vibración", alarm.vibrationIntensityPercentage > 0, editable || alarm.vibrationIntensityPercentage == 0) { on ->
+                    edit { it.copy(vibrationIntensityPercentage = if (on) 100 else 0) }
                 }
                 RowDivider()
                 ChoiceSetting(
@@ -445,7 +445,7 @@ internal fun SoundScreen(scope: ModuleScope) {
                             it.copy(
                                 ringtone = if (customTone) it.ringtone else source.ringtone,
                                 alarmVolumeMode = source.alarmVolumeMode,
-                                areVibrationsEnabled = source.areVibrationsEnabled,
+                                vibrationIntensityPercentage = source.vibrationIntensityPercentage,
                                 gentleWakeUpDurationInSeconds = source.gentleWakeUpDurationInSeconds,
                                 temporaryMuteDurationInSeconds = source.temporaryMuteDurationInSeconds
                             )

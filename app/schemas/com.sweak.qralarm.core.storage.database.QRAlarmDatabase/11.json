@@ -2,11 +2,11 @@
   "formatVersion": 1,
   "database": {
     "version": 11,
-    "identityHash": "5e33b580c57fee0a43a24493cb37f920",
+    "identityHash": "e82bfd2af8d9f7b760f3e1839147501d",
     "entities": [
       {
         "tableName": "alarm",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`alarmId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `alarmHourOfDay` INTEGER NOT NULL, `alarmMinute` INTEGER NOT NULL, `isAlarmEnabled` INTEGER NOT NULL, `isAlarmRunning` INTEGER NOT NULL, `nextAlarmTimeInMillis` INTEGER NOT NULL, `repeatingAlarmDays` TEXT, `numberOfSnoozes` INTEGER NOT NULL, `snoozeDurationInMinutes` INTEGER NOT NULL, `numberOfSnoozesLeft` INTEGER NOT NULL, `isAlarmSnoozed` INTEGER NOT NULL, `nextSnoozedAlarmTimeInMillis` INTEGER, `ringtone` TEXT NOT NULL, `customRingtoneUriString` TEXT, `alarmVolumePercentage` INTEGER NOT NULL DEFAULT 0, `areVibrationsEnabled` INTEGER NOT NULL, `isUsingCode` INTEGER NOT NULL, `assignedCodeId` INTEGER, `isOpenCodeLinkEnabled` INTEGER NOT NULL DEFAULT FALSE, `cancelLockDurationInMinutes` INTEGER NOT NULL DEFAULT 60, `isEmergencyTaskEnabled` INTEGER NOT NULL DEFAULT TRUE, `alarmLabel` TEXT, `gentleWakeUpDurationInSeconds` INTEGER NOT NULL, `temporaryMuteDurationInSeconds` INTEGER NOT NULL, `skipAlarmUntilTimeInMillis` INTEGER, `additionalCodeValues` TEXT, FOREIGN KEY(`assignedCodeId`) REFERENCES `code`(`codeId`) ON UPDATE NO ACTION ON DELETE SET NULL )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`alarmId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `alarmHourOfDay` INTEGER NOT NULL, `alarmMinute` INTEGER NOT NULL, `isAlarmEnabled` INTEGER NOT NULL, `isAlarmRunning` INTEGER NOT NULL, `nextAlarmTimeInMillis` INTEGER NOT NULL, `repeatingAlarmDays` TEXT, `numberOfSnoozes` INTEGER NOT NULL, `snoozeDurationInMinutes` INTEGER NOT NULL, `numberOfSnoozesLeft` INTEGER NOT NULL, `isAlarmSnoozed` INTEGER NOT NULL, `nextSnoozedAlarmTimeInMillis` INTEGER, `ringtone` TEXT NOT NULL, `customRingtoneUriString` TEXT, `alarmVolumePercentage` INTEGER NOT NULL DEFAULT 0, `vibrationIntensityPercentage` INTEGER NOT NULL, `isUsingCode` INTEGER NOT NULL, `assignedCodeId` INTEGER, `isOpenCodeLinkEnabled` INTEGER NOT NULL DEFAULT FALSE, `cancelLockDurationInMinutes` INTEGER NOT NULL DEFAULT 60, `isEmergencyTaskEnabled` INTEGER NOT NULL DEFAULT TRUE, `alarmLabel` TEXT, `gentleWakeUpDurationInSeconds` INTEGER NOT NULL, `temporaryMuteDurationInSeconds` INTEGER NOT NULL, `skipAlarmUntilTimeInMillis` INTEGER, FOREIGN KEY(`assignedCodeId`) REFERENCES `code`(`codeId`) ON UPDATE NO ACTION ON DELETE SET NULL )",
         "fields": [
           {
             "fieldPath": "alarmId",
@@ -97,8 +97,8 @@
             "defaultValue": "0"
           },
           {
-            "fieldPath": "areVibrationsEnabled",
-            "columnName": "areVibrationsEnabled",
+            "fieldPath": "vibrationIntensityPercentage",
+            "columnName": "vibrationIntensityPercentage",
             "affinity": "INTEGER",
             "notNull": true
           },
@@ -155,11 +155,6 @@
             "fieldPath": "skipAlarmUntilTimeInMillis",
             "columnName": "skipAlarmUntilTimeInMillis",
             "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "additionalCodeValues",
-            "columnName": "additionalCodeValues",
-            "affinity": "TEXT"
           }
         ],
         "primaryKey": {
@@ -236,7 +231,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '5e33b580c57fee0a43a24493cb37f920')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'e82bfd2af8d9f7b760f3e1839147501d')"
     ]
   }
 }

@@ -93,7 +93,7 @@ class AlarmDraftMapper @Inject constructor(
                 } else {
                     null
                 },
-            areVibrationsEnabled = alarm.areVibrationsEnabled,
+            vibrationIntensityPercentage = alarm.vibrationIntensityPercentage,
             isCodeEnabled = alarm.isUsingCode,
             additionalCodes = alarm.additionalCodes.map { Code(it.codeId, it.value, it.name) },
             currentlyAssignedCode = alarm.assignedCode?.let {
@@ -142,7 +142,7 @@ class AlarmDraftMapper @Inject constructor(
             } else {
                 Alarm.AlarmVolumeMode.System
             },
-            areVibrationsEnabled = draft.areVibrationsEnabled,
+            vibrationIntensityPercentage = draft.vibrationIntensityPercentage,
             isUsingCode = draft.isCodeEnabled,
             additionalCodes = if (primary == null) emptyList() else draft.additionalCodes
                 .filterNot { it.value == primary.value }
