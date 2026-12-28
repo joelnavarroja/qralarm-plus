@@ -23,6 +23,10 @@ enum class Exercise(val key: String, val label: String, val unit: String, val ho
         "steps", "Pasos", "pasos",
         "Camina con el móvil en la mano o en el bolsillo. Cuenta el sensor de pasos del móvil."
     ),
+    HAMSTRINGS(
+        "hamstrings", "Isquiotibiales", "estiramientos",
+        com.sweak.qralarm.plus.vision.AiExercise.HAMSTRINGS.setup
+    ),
     PUSHUPS(
         "pushups", "Flexiones", "flexiones",
         "Coloca el móvil de lado a 1,5–2 m para que se te vea de cuerpo entero. Mantén un segundo cada posición."

@@ -577,7 +577,7 @@ internal val setupItems: List<SetupItem> = listOf(
         action = "Activar",
         required = true,
         ok = { _, _ -> GuardService.isRunning() },
-        onAction = { context, _ -> context.startActivity(GuardService.settingsIntent()) }
+        onAction = { context, _ -> openProtectionSettings(context) }
     ),
     SetupItem(
         title = "Que Android no la apague (opcional)",
@@ -612,9 +612,7 @@ internal val setupItems: List<SetupItem> = listOf(
             context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
         },
         onAction = { context, _ ->
-            runCatching {
-                context.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, appUri(context)))
-            }
+            openBatterySettings(context)
         }
     ),
     SetupItem(

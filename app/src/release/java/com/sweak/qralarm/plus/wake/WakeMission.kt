@@ -45,13 +45,14 @@ object WakeMission {
 
     fun squatsNeeded(prefs: PlusPrefs) = prefs.missionSquats.coerceAtLeast(0)
     fun pushupsNeeded(prefs: PlusPrefs) = prefs.missionPushups.coerceAtLeast(0)
+    fun hamstringsNeeded(prefs: PlusPrefs) = prefs.missionHamstrings.coerceAtLeast(0)
     /** Cold water on the face: with the washbasin code, scanned there; without one, confirmed after 30 s. */
     fun waterNeeded(prefs: PlusPrefs) = prefs.missionWater
     fun waterHasCode(prefs: PlusPrefs) = !prefs.missionWaterCode.isNullOrBlank()
 
     fun isEnabled(prefs: PlusPrefs) =
         prefs.missionEnabled &&
-            (squatsNeeded(prefs) > 0 || pushupsNeeded(prefs) > 0 || prefs.missionLight || waterNeeded(prefs) || extrasNeeded(prefs).isNotEmpty())
+            (squatsNeeded(prefs) > 0 || pushupsNeeded(prefs) > 0 || hamstringsNeeded(prefs) > 0 || prefs.missionLight || waterNeeded(prefs) || extrasNeeded(prefs).isNotEmpty())
 
     fun isActive(prefs: PlusPrefs, now: Long = System.currentTimeMillis()) =
         prefs.missionSince > 0 && now - prefs.missionSince < GIVE_UP_MS
@@ -77,6 +78,7 @@ object WakeMission {
     fun allDone(prefs: PlusPrefs) =
         prefs.missionSquatsDone >= squatsNeeded(prefs) &&
             (prefs.missionPushupsSkipped || prefs.missionPushupsDone >= pushupsNeeded(prefs)) &&
+            (prefs.missionHamstringsSkipped || prefs.missionHamstringsDone >= hamstringsNeeded(prefs)) &&
             (!prefs.missionLight || prefs.missionLightDone) &&
             (!waterNeeded(prefs) || prefs.missionWaterDone) &&
             extrasNeeded(prefs).all { it.key in prefs.missionExtrasDone }
@@ -102,7 +104,9 @@ object WakeMission {
         prefs.missionTest = test
         prefs.missionSquatsDone = 0
         prefs.missionPushupsDone = 0
+        prefs.missionHamstringsDone = 0
         prefs.missionPushupsSkipped = false
+        prefs.missionHamstringsSkipped = false
         prefs.missionLightDone = false
         prefs.missionWaterDone = false
         prefs.missionExtrasDone = emptySet()
@@ -180,6 +184,21 @@ object WakeMission {
         val prefs = PlusPrefs(context)
         if (prefs.missionSince <= 0 || prefs.missionPushupsSkipped) return
         prefs.missionPushupsSkipped = true
+        check(context)
+    }
+
+    fun onHamstrings(context: Context, total: Int) {
+        val prefs = PlusPrefs(context)
+        if (total <= prefs.missionHamstringsDone) return
+        prefs.missionHamstringsDone = total
+        quiet(QUIET_AFTER_REP_MS)
+        check(context)
+    }
+
+    fun skipHamstrings(context: Context) {
+        val prefs = PlusPrefs(context)
+        if (prefs.missionSince <= 0 || prefs.missionHamstringsSkipped) return
+        prefs.missionHamstringsSkipped = true
         check(context)
     }
 

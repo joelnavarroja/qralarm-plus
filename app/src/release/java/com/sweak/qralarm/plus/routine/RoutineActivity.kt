@@ -470,7 +470,7 @@ private fun MoveStep(snapshot: RoutineEngine.Snapshot, step: RoutineStep, now: L
     val context = LocalContext.current
     val view = androidx.compose.ui.platform.LocalView.current
     val exercise = Exercise.of(step.exercise)
-    val camera = exercise == Exercise.PUSHUPS
+    val camera = exercise == Exercise.PUSHUPS || exercise == Exercise.HAMSTRINGS
     var count by androidx.compose.runtime.saveable.rememberSaveable(step.id) { mutableStateOf(0) }
     var available by remember(step.id) { mutableStateOf(true) }
     val nudge = remember(step.id) { MoveNudge(context, step) }
@@ -542,7 +542,8 @@ private fun MoveStep(snapshot: RoutineEngine.Snapshot, step: RoutineStep, now: L
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             if (camera) {
                 androidx.compose.runtime.key(step.id) {
-                    com.sweak.qralarm.plus.vision.PushupCamera(
+                    com.sweak.qralarm.plus.vision.ExerciseCamera(
+                        exercise = com.sweak.qralarm.plus.vision.AiExercise.of(exercise.key),
                         onRep = { rep() },
                         onSkip = { nudge.stop(); RoutineEngine.next(context, scanned = true) }
                     )

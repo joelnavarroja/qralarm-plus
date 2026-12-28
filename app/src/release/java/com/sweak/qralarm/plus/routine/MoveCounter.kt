@@ -30,6 +30,7 @@ class MoveCounter(private val context: Context, private val exercise: Exercise, 
     val available: Boolean = when (exercise) {
         Exercise.STEPS -> manager?.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR) != null
         Exercise.SQUATS -> manager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) != null
+        Exercise.HAMSTRINGS -> false // counted by camera
         Exercise.PUSHUPS -> manager?.getDefaultSensor(Sensor.TYPE_PROXIMITY) != null
     }
 
@@ -37,6 +38,7 @@ class MoveCounter(private val context: Context, private val exercise: Exercise, 
         val m = manager ?: return
         when (exercise) {
             Exercise.STEPS -> m.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR)?.let { m.registerListener(this, it, SensorManager.SENSOR_DELAY_FASTEST) }
+            Exercise.HAMSTRINGS -> Unit
             Exercise.PUSHUPS -> m.getDefaultSensor(Sensor.TYPE_PROXIMITY)?.let {
                 nearBelow = it.maximumRange
                 m.registerListener(this, it, SensorManager.SENSOR_DELAY_FASTEST)

@@ -216,18 +216,9 @@ private fun HomeScreen(scope: ModuleScope) {
                 Text("Despertar", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
                 val greeting = remember(scope.version) { greetingLine() }
                 Text(greeting, style = MaterialTheme.typography.bodyMedium, color = muted())
-                if (!guardOn) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(top = 4.dp).clickable { scope.open("setup") }
-                    ) {
-                        Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.error, CircleShape))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Falta activar el servicio: toca aquí", style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
             }
         }
+        if (!guardOn) item { ProtectionStatus(scope) }
 
         if (pending > 0) {
             item {

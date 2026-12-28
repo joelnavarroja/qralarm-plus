@@ -3,8 +3,16 @@ package com.sweak.qralarm.plus.vision
 import org.junit.Assert.*
 import org.junit.Test
 
-class PushupDetectorTest {
-    private val detector = PushupDetector()
+class PoseCounterTest {
+    private val detector = PoseCounter()
+
+    @Test fun foldsNeedAnUprightStartAndAFullReturn() {
+        val fold = PoseCounter(requireUpright = true)
+        val poses = listOf("down", "up", "down", "down", "up", "up", "down", "up",
+            "none", "down", "up")
+        val counted = poses.mapIndexed { index, pose -> fold.sample(pose, 0.9, index * 800L) }
+        assertEquals(listOf(4, 7), counted.indices.filter { counted[it] })
+    }
 
     @Test fun requiresDistinctDownAndUp() {
         assertFalse(detector.sample("up", 1.0, 0))

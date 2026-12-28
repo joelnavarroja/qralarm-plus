@@ -507,7 +507,7 @@ private fun StepEditor(
                     }
                 }
                 if (mode == StepMode.MOVE) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         com.sweak.qralarm.plus.routine.Exercise.entries.forEach { e ->
                             androidx.compose.material3.FilterChip(
                                 selected = exercise == e,

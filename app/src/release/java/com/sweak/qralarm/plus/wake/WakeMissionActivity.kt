@@ -102,7 +102,9 @@ private fun MissionScreen(onClose: () -> Unit) {
     val squatsNeeded = WakeMission.squatsNeeded(prefs)
     val squats = prefs.missionSquatsDone.coerceAtMost(squatsNeeded)
     val pushupsNeeded = WakeMission.pushupsNeeded(prefs)
+    val hamstringsNeeded = WakeMission.hamstringsNeeded(prefs)
     val pushups = prefs.missionPushupsDone.coerceAtMost(pushupsNeeded)
+    val hamstrings = prefs.missionHamstringsDone.coerceAtMost(hamstringsNeeded)
     val lightNeeded = prefs.missionLight
     val waterNeeded = WakeMission.waterNeeded(prefs)
     val active = prefs.missionSince > 0
@@ -265,7 +267,8 @@ private fun MissionScreen(onClose: () -> Unit) {
                     progress = pushups.toFloat() / pushupsNeeded,
                     status = if (prefs.missionPushupsSkipped) "Omitido" else "$pushups / $pushupsNeeded"
                 ) {
-                    if (active) com.sweak.qralarm.plus.vision.PushupCamera(
+                    if (active) com.sweak.qralarm.plus.vision.ExerciseCamera(
+                        exercise = com.sweak.qralarm.plus.vision.AiExercise.PUSHUPS,
                         onRep = {
                             if (prefs.missionSince > 0 && prefs.missionPushupsDone < pushupsNeeded) {
                                 view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
@@ -273,6 +276,27 @@ private fun MissionScreen(onClose: () -> Unit) {
                             }
                         },
                         onSkip = { WakeMission.skipPushups(context) }
+                    )
+                }
+            }
+            if (hamstringsNeeded > 0) {
+                Challenge(
+                    Icons.Rounded.FitnessCenter,
+                    "Estirar isquiotibiales",
+                    Exercise.HAMSTRINGS.how,
+                    done = prefs.missionHamstringsSkipped || hamstrings >= hamstringsNeeded,
+                    progress = hamstrings.toFloat() / hamstringsNeeded,
+                    status = if (prefs.missionHamstringsSkipped) "Omitido" else "$hamstrings / $hamstringsNeeded"
+                ) {
+                    if (active && (prefs.missionPushupsSkipped || pushups >= pushupsNeeded)) com.sweak.qralarm.plus.vision.ExerciseCamera(
+                        exercise = com.sweak.qralarm.plus.vision.AiExercise.HAMSTRINGS,
+                        onRep = {
+                            if (prefs.missionSince > 0 && prefs.missionHamstringsDone < hamstringsNeeded) {
+                                view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                                WakeMission.onHamstrings(context, prefs.missionHamstringsDone + 1)
+                            }
+                        },
+                        onSkip = { WakeMission.skipHamstrings(context) }
                     )
                 }
             }

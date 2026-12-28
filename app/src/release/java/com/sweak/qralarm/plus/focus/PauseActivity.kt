@@ -107,7 +107,8 @@ class PauseActivity : ComponentActivity() {
                         )
                         finish()
                     },
-                    onOpen = {
+                    onOpen = { exclude ->
+                        if (exclude) prefs.excludeFromPause(pkg, true)
                         PauseGate.pass(prefs, pkg)
                         packageManager.getLaunchIntentForPackage(pkg)?.let { startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                         finish()
@@ -148,7 +149,7 @@ private fun Pause(
     onStayOut: () -> Unit,
     onBreathe: () -> Unit,
     onGoal: () -> Unit,
-    onOpen: () -> Unit
+    onOpen: (Boolean) -> Unit
 ) {
     var ready by remember { mutableStateOf(seconds <= 0) }
     var why by remember { mutableStateOf(Why.NONE) }
@@ -186,6 +187,10 @@ private fun Pause(
                 style = MaterialTheme.typography.titleSmall,
                 color = Mist
             )
+        }
+
+        TextButton(onClick = { onOpen(true) }) {
+            Text("No volver a pausar $label", color = Mist, textAlign = TextAlign.Center)
         }
 
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -228,10 +233,10 @@ private fun Pause(
                         TextButton(onClick = if (nextGoal != null) onGoal else onStayOut) {
                             Text(if (nextGoal != null) "Ir a mi objetivo" else "Volver a lo mío", color = Color.White.copy(alpha = 0.85f))
                         }
-                        TextButton(onClick = onOpen) { Text("Abrir igualmente", color = Mist) }
+                        TextButton(onClick = { onOpen(false) }) { Text("Abrir igualmente", color = Mist) }
                     } else {
                         MainChoice("Seguir con lo mío", onClick = onStayOut)
-                        TextButton(onClick = onOpen) {
+                        TextButton(onClick = { onOpen(false) }) {
                             Text("Algo concreto · abrir $graceMinutes min", color = Color.White.copy(alpha = 0.85f))
                         }
                         TextButton(onClick = { why = Why.HABIT }) { Text("Ha sido por costumbre", color = Mist) }

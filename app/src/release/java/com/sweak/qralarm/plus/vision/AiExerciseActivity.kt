@@ -98,6 +98,18 @@ enum class AiExercise(
         "Puntas arriba",
         "Pies planos"
     ),
+    HAMSTRINGS(
+        "hamstrings",
+        "Estirar isquiotibiales",
+        "estiramientos",
+        "Coloca el móvil de lado para que se te vea de cuerpo entero. Empieza de pie, inclínate hacia los pies y vuelve a erguirte. Mantén cada posición un segundo.",
+        "Side view of a standing person performing a forward fold. Classify their current position. Only count standing poses with feet on the floor.",
+        "Standing upright with torso vertical and hips extended",
+        "Still standing with legs mostly straight, torso clearly folded forward at the hips and hands reaching down toward the feet. Touching the floor is not required",
+        "Nobody clearly visible, partial view, sitting, kneeling, squatting, or ambiguous pose",
+        "De pie",
+        "Inclinado"
+    ),
     PUSHUPS(
         "pushups",
         "Flexiones",
@@ -110,6 +122,9 @@ enum class AiExercise(
         "Arriba",
         "Abajo"
     );
+
+    fun provider(context: Context) =
+        if (this == HAMSTRINGS) VisionAi.Provider.OPENAI else VisionAi.provider(context)
 
     val criteria get() = mapOf("up" to up, "down" to down, "none" to none)
 
@@ -159,7 +174,7 @@ class AiExerciseActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         exercise = AiExercise.of(intent.getStringExtra(EXTRA_EXERCISE))
         target = intent.getIntExtra(EXTRA_TARGET, 10).coerceIn(1, 100)
-        provider = VisionAi.provider(this)
+        provider = exercise.provider(this)
         key = VisionAi.key(this, provider) ?: run {
             Toast.makeText(this, "Primero pon tu clave de ${provider.title} en Retos", Toast.LENGTH_LONG).show()
             finish()
@@ -217,7 +232,7 @@ class AiExerciseActivity : ComponentActivity() {
                 delay(1000)
             }
             phase = Phase.RUNNING
-            var armed = false
+            val detector = PoseCounter(requireUpright = exercise == AiExercise.HAMSTRINGS)
             var failures = 0
             while (isActive && reps < target && shots < MAX_SHOTS && failures < 5) {
                 val started = SystemClock.elapsedRealtime()
@@ -241,13 +256,9 @@ class AiExerciseActivity : ComponentActivity() {
                     model = a.model
                     label = a.choice
                     confidence = a.confidence
-                    if (a.confidence >= 0.5) when (a.choice) {
-                        "down" -> armed = true
-                        "up" -> if (armed) {
-                            armed = false
-                            reps++
-                            onRep()
-                        }
+                    if (detector.sample(a.choice, a.confidence, started)) {
+                        reps++
+                        onRep()
                     }
                 } catch (e: VisionAi.AiError) {
                     error = e.message

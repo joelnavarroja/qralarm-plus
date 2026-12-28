@@ -38,11 +38,11 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /** A missing key, denied camera or unavailable provider must never trap a ringing alarm. */
 @Composable
-internal fun PushupCamera(onRep: () -> Unit, onSkip: () -> Unit) {
+internal fun ExerciseCamera(exercise: AiExercise, onRep: () -> Unit, onSkip: () -> Unit) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val lifecycle by owner.lifecycle.currentStateAsState()
-    val provider = remember { runCatching { VisionAi.provider(context) }.getOrNull() }
+    val provider = remember { runCatching { exercise.provider(context) }.getOrNull() }
     val key = remember { provider?.let { runCatching { VisionAi.key(context, it) }.getOrNull() } }
     val skip by rememberUpdatedState(onSkip)
     val rep by rememberUpdatedState(onRep)
@@ -56,7 +56,7 @@ internal fun PushupCamera(onRep: () -> Unit, onSkip: () -> Unit) {
     LaunchedEffect(lifecycle) {
         if (lifecycle != Lifecycle.State.RESUMED) return@LaunchedEffect
         if (provider == null || key == null) {
-            failure = "Falta la clave de IA en Retos"
+            failure = "Falta la clave de ${provider?.title ?: "IA"} en Retos"
         } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
             PackageManager.PERMISSION_GRANTED) {
             allowed = true
@@ -67,7 +67,7 @@ internal fun PushupCamera(onRep: () -> Unit, onSkip: () -> Unit) {
     }
     if (failure != null) {
         LaunchedEffect(Unit) {
-            Toast.makeText(context, "Flexiones omitidas · $failure", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, "${exercise.title} · Reto omitido · $failure", Toast.LENGTH_LONG).show()
             skip()
         }
         return
@@ -115,13 +115,12 @@ internal fun PushupCamera(onRep: () -> Unit, onSkip: () -> Unit) {
                     delay(1000)
                 }
                 cue = "Comprobando la posición…"
-                val detector = PushupDetector()
+                val detector = PoseCounter(requireUpright = exercise == AiExercise.HAMSTRINGS)
                 var progressAt = SystemClock.elapsedRealtime()
-                repeat(200) {
+                repeat(if (exercise == AiExercise.HAMSTRINGS) 360 else 200) {
                     val start = SystemClock.elapsedRealtime()
                     requestedFrame.set(true)
                     val photo = withTimeout(3500) { frames.receive() }
-                    val exercise = AiExercise.PUSHUPS
                     val answer = withTimeout(15000) {
                         runInterruptible(Dispatchers.IO) {
                             VisionAi.choose(provider, key, photo, exercise.instructions, exercise.criteria)
@@ -134,6 +133,7 @@ internal fun PushupCamera(onRep: () -> Unit, onSkip: () -> Unit) {
                     }
                     cue = when {
                         answer.confidence !in 0.5..1.0 -> "Mantén la posición un segundo"
+                        detector.needsUpright -> "Empieza de pie"
                         answer.choice == "up" -> "Arriba · baja"
                         answer.choice == "down" -> "Abajo · sube"
                         else -> "No te veo · ajusta el encuadre"

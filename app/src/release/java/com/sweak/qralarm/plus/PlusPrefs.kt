@@ -119,6 +119,15 @@ class PlusPrefs(context: Context) {
     var missionPushupsDone: Int
         get() = sp.getInt("mission_pushups_done", 0)
         set(v) = sp.edit { putInt("mission_pushups_done", v) }
+    var missionHamstrings: Int
+        get() = sp.getInt("mission_hamstrings", 0).coerceIn(0, 60)
+        set(v) = sp.edit { putInt("mission_hamstrings", v) }
+    var missionHamstringsSkipped: Boolean
+        get() = sp.getBoolean("mission_hamstrings_skipped", false)
+        set(v) = sp.edit { putBoolean("mission_hamstrings_skipped", v) }
+    var missionHamstringsDone: Int
+        get() = sp.getInt("mission_hamstrings_done", 0)
+        set(v) = sp.edit { putInt("mission_hamstrings_done", v) }
     var missionLight: Boolean
         get() = sp.getBoolean("mission_light", true)
         set(v) = sp.edit { putBoolean("mission_light", v) }
@@ -765,13 +774,35 @@ class PlusPrefs(context: Context) {
         get() = sp.getBoolean("remind_crescendo", true)
         set(v) = sp.edit { putBoolean("remind_crescendo", v) }
 
+    var guardReminders: Boolean
+        get() = sp.getBoolean("guard_reminders", true)
+        set(v) = sp.edit { putBoolean("guard_reminders", v) }
+
     // Pause before distracting apps (focus/PauseGate.kt)
     var pauseEnabled: Boolean
         get() = sp.getBoolean("pause_enabled", false)
         set(v) = sp.edit { putBoolean("pause_enabled", v) }
+    val pauseExcluded: Set<String>
+        get() = sp.getStringSet("pause_excluded", emptySet()).orEmpty()
+
+    private val selectedForPause: Set<String>
+        get() = sp.getStringSet("pause_pkgs", emptySet()).orEmpty()
+
+    // Keep the original selection hidden during an exception so restoring also works for
+    // apps paused only by a schedule. Explicitly ticking an app cancels its exception.
     var pausePkgs: Set<String>
-        get() = sp.getStringSet("pause_pkgs", emptySet()) ?: emptySet()
-        set(v) = sp.edit { putStringSet("pause_pkgs", v) }
+        get() = selectedForPause - pauseExcluded
+        set(v) {
+            val hidden = pauseExcluded - v
+            sp.edit {
+                putStringSet("pause_pkgs", v + selectedForPause.intersect(hidden))
+                putStringSet("pause_excluded", hidden)
+            }
+        }
+
+    fun excludeFromPause(pkg: String, exclude: Boolean) {
+        sp.edit { putStringSet("pause_excluded", if (exclude) pauseExcluded + pkg else pauseExcluded - pkg) }
+    }
     var pauseSeconds: Int
         get() = sp.getInt("pause_s", 10)
         set(v) = sp.edit { putInt("pause_s", v) }

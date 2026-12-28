@@ -230,6 +230,7 @@ class GuardService : AccessibilityService() {
             ContextCompat.RECEIVER_EXPORTED // a system broadcast
         )
         GuardAlert.clear(this)
+        GuardAlert.monitor(this, prefs.guardReminders)
         handler.post(tick)
     }
 

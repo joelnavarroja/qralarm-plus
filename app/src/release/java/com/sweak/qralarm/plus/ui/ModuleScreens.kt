@@ -2,6 +2,7 @@ package com.sweak.qralarm.plus.ui
 
 import android.content.Intent
 import android.net.Uri
+import com.sweak.qralarm.plus.vision.AiExercise
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -495,7 +496,7 @@ internal fun SetupScreen(scope: ModuleScope) {
     val context = scope.context
     val items = remember(scope.version) { setupItems.filter { it.visible(context) } }
     PlusScreenScaffold("Configuración inicial", scope.back) {
-        item { Note("Se hace una vez. Si algo se desactiva, aquí lo verás en rojo.") }
+        item { ProtectionStatus(scope, showSwitch = true) }
         item {
             SettingsGroup {
                 items.forEachIndexed { index, setup ->
@@ -684,10 +685,11 @@ private fun AiExerciseSettings() {
             RowDivider()
             ActionSetting(
                 e.title,
-                "10 ${e.unit} contadas por la cámara.",
+                "10 ${e.unit} con ${e.provider(context).title}.",
                 "Probar",
                 ok = null,
-                enabled = key != null
+                enabled = if (e.provider(context) == provider) key != null
+                    else com.sweak.qralarm.plus.vision.VisionAi.key(context, e.provider(context)) != null
             ) { com.sweak.qralarm.plus.vision.AiExerciseActivity.start(context, e) }
         }
     }
@@ -760,26 +762,42 @@ private fun MissionSettings(scope: ModuleScope) {
                 onDecrease = { prefs.missionPushups = (p - 5).coerceAtLeast(0); scope.refresh() },
                 onIncrease = { prefs.missionPushups = p + 5; scope.refresh() }
             )
-            var testPushups by remember { mutableStateOf(false) }
-            TextButton(onClick = { testPushups = true }, modifier = Modifier.fillMaxWidth()) {
+            var testExercise by remember { mutableStateOf<AiExercise?>(null) }
+            TextButton(onClick = { testExercise = AiExercise.PUSHUPS }, modifier = Modifier.fillMaxWidth()) {
                 Text("Probar 3 flexiones con cámara")
             }
-            if (testPushups) {
+            RowDivider()
+            val folds = prefs.missionHamstrings
+            StepperSetting(
+                "Estirar isquiotibiales",
+                if (folds == 0) "No" else "$folds",
+                true,
+                "De pie, baja hacia los pies y vuelve a subir. Usa OpenAI Decisions. Si falta la clave, el saldo o la conexión, se omite.",
+                canDecrease = editable && folds > 0,
+                canIncrease = folds < 60,
+                onDecrease = { prefs.missionHamstrings = folds - 1; scope.refresh() },
+                onIncrease = { prefs.missionHamstrings = folds + 1; scope.refresh() }
+            )
+            TextButton(onClick = { testExercise = AiExercise.HAMSTRINGS }, modifier = Modifier.fillMaxWidth()) {
+                Text("Probar 3 estiramientos con cámara")
+            }
+            testExercise?.let { exercise ->
                 var count by remember { mutableStateOf(0) }
                 androidx.compose.material3.AlertDialog(
-                    onDismissRequest = { testPushups = false },
-                    title = { Text("Flexiones · $count / 3") },
+                    onDismissRequest = { testExercise = null },
+                    title = { Text("${exercise.title} · $count / 3") },
                     text = {
                         Column {
                             if (count < 3) {
-                                Text(com.sweak.qralarm.plus.routine.Exercise.PUSHUPS.how)
-                                com.sweak.qralarm.plus.vision.PushupCamera(
-                                    onRep = { count++ }, onSkip = { testPushups = false }
+                                Text(exercise.setup)
+                                com.sweak.qralarm.plus.vision.ExerciseCamera(
+                                    exercise = exercise,
+                                    onRep = { count++ }, onSkip = { testExercise = null }
                                 )
                             } else Text("¡Prueba completada!")
                         }
                     },
-                    confirmButton = { TextButton(onClick = { testPushups = false }) { Text("Cerrar") } }
+                    confirmButton = { TextButton(onClick = { testExercise = null }) { Text("Cerrar") } }
                 )
             }
             RowDivider()

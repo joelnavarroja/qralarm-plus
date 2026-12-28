@@ -21,6 +21,7 @@ object PauseGate {
 
     /** Called by the guard for the app in front. */
     fun check(context: Context, prefs: PlusPrefs, pkg: String) {
+        if (pkg in prefs.pauseExcluded) return
         val now = System.currentTimeMillis()
         val listed = prefs.pauseEnabled && pkg in prefs.pausePkgs
         val soft = !listed && softBlockOn(prefs, now, pkg) && pkg != context.packageName &&

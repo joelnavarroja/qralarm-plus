@@ -22,8 +22,8 @@ object GuardHeal {
 
     fun isEnabled(context: Context): Boolean {
         val enabled = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
-        val me = component(context)
-        return enabled.split(':').any { it.equals(me, ignoreCase = true) }
+        val me = ComponentName(context, GuardService::class.java)
+        return enabled.split(':').any { ComponentName.unflattenFromString(it) == me }
     }
 
     /** Switches the guard back on if it was taken out; true if it did. */
