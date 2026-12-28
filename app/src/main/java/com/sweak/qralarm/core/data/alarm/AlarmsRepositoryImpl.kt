@@ -10,6 +10,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
+import com.sweak.qralarm.core.domain.alarm.CodePolicy
+import kotlinx.serialization.json.Json
 import java.time.DayOfWeek
 import javax.inject.Inject
 
@@ -45,6 +47,7 @@ class AlarmsRepositoryImpl @Inject constructor(
                 areVibrationsEnabled = alarm.areVibrationsEnabled,
                 isUsingCode = alarm.isUsingCode,
                 assignedCodeId = alarm.assignedCode?.codeId,
+                additionalCodeValues = Json.encodeToString(alarm.additionalCodes.map { it.value }),
                 isOpenCodeLinkEnabled = alarm.isOpenCodeLinkEnabled,
                 cancelLockDurationInMinutes = alarm.cancelLockDurationInMinutes,
                 isEmergencyTaskEnabled = alarm.isEmergencyTaskEnabled,
@@ -156,6 +159,11 @@ class AlarmsRepositoryImpl @Inject constructor(
             Alarm.RepeatingMode.Once
         }
 
+        val first = resolveCode(alarmEntity.assignedCodeId)
+        val additional = alarmEntity.additionalCodeValues?.let { json ->
+            Json.decodeFromString<List<String>>(json).map { Code(0L, it, null) }
+        } ?: CodePolicy.legacyCodes(alarmEntity.alarmId, first)
+
         return Alarm(
             alarmId = alarmEntity.alarmId,
             alarmHourOfDay = alarmEntity.alarmHourOfDay,
@@ -181,7 +189,11 @@ class AlarmsRepositoryImpl @Inject constructor(
             },
             areVibrationsEnabled = alarmEntity.areVibrationsEnabled,
             isUsingCode = alarmEntity.isUsingCode,
-            assignedCode = resolveCode(alarmEntity.assignedCodeId),
+            assignedCode = first,
+            additionalCodes = additional.map { code ->
+                // Keep requiring the value even if its contact name is missing.
+                codesDao.getCodeByValue(code.value)?.let { Code(it.codeId, it.value, it.name) } ?: code
+            },
             isOpenCodeLinkEnabled = alarmEntity.isOpenCodeLinkEnabled,
             cancelLockDurationInMinutes = alarmEntity.cancelLockDurationInMinutes,
             isEmergencyTaskEnabled = alarmEntity.isEmergencyTaskEnabled,

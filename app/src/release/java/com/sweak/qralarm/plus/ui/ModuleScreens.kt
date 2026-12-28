@@ -754,12 +754,34 @@ private fun MissionSettings(scope: ModuleScope) {
                 "Flexiones",
                 if (p == 0) "No" else "$p",
                 true,
-                "Móvil en el suelo bajo tu cara: el sensor de proximidad cuenta cada una.",
+                "La cámara envía fotos a la IA configurada abajo. Sin clave, saldo o conexión, se omite este reto.",
                 canDecrease = editable && p > 0,
                 canIncrease = p < 50,
                 onDecrease = { prefs.missionPushups = (p - 5).coerceAtLeast(0); scope.refresh() },
                 onIncrease = { prefs.missionPushups = p + 5; scope.refresh() }
             )
+            var testPushups by remember { mutableStateOf(false) }
+            TextButton(onClick = { testPushups = true }, modifier = Modifier.fillMaxWidth()) {
+                Text("Probar 3 flexiones con cámara")
+            }
+            if (testPushups) {
+                var count by remember { mutableStateOf(0) }
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { testPushups = false },
+                    title = { Text("Flexiones · $count / 3") },
+                    text = {
+                        Column {
+                            if (count < 3) {
+                                Text(com.sweak.qralarm.plus.routine.Exercise.PUSHUPS.how)
+                                com.sweak.qralarm.plus.vision.PushupCamera(
+                                    onRep = { count++ }, onSkip = { testPushups = false }
+                                )
+                            } else Text("¡Prueba completada!")
+                        }
+                    },
+                    confirmButton = { TextButton(onClick = { testPushups = false }) { Text("Cerrar") } }
+                )
+            }
             RowDivider()
             SwitchSetting(
                 "Encender la luz",
@@ -780,7 +802,7 @@ private fun MissionSettings(scope: ModuleScope) {
                 ActionSetting(
                     "Código del lavabo",
                     if (code == null) "Opcional: con un código junto al lavabo, tendrás que ir hasta allí para escanearlo."
-                    else "Registrado.",
+                    else savedLabel(code),
                     "Registrar",
                     ok = code != null,
                     enabled = editable || code == null,

@@ -66,7 +66,7 @@ class AlarmViewModel @AssistedInject constructor(
                         UiText.StringResource(resId = R.string.alarm_snoozed_until)
                     } else null
                     val codeName = if (it.isUsingCode && (isAlarmRunning || isAlarmSnoozed)) {
-                        it.assignedCode?.name
+                        com.sweak.qralarm.core.domain.alarm.CodePolicy.sequence(it).title
                     } else null
                     val timeToShow =
                         if (isAlarmSnoozed && it.snoozeConfig.nextSnoozedAlarmTimeInMillis != null) {
@@ -94,7 +94,8 @@ class AlarmViewModel @AssistedInject constructor(
     fun onEvent(event: AlarmScreenUserEvent) {
         when (event) {
             is AlarmScreenUserEvent.TryStopAlarm -> {
-                val isUsingCode = ::alarm.isInitialized && alarm.isUsingCode
+                if (!::alarm.isInitialized) return
+                val isUsingCode = alarm.isUsingCode
 
                 if (!isUsingCode) {
                     viewModelScope.launch {

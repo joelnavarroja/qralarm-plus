@@ -76,7 +76,7 @@ object WakeMission {
 
     fun allDone(prefs: PlusPrefs) =
         prefs.missionSquatsDone >= squatsNeeded(prefs) &&
-            prefs.missionPushupsDone >= pushupsNeeded(prefs) &&
+            (prefs.missionPushupsSkipped || prefs.missionPushupsDone >= pushupsNeeded(prefs)) &&
             (!prefs.missionLight || prefs.missionLightDone) &&
             (!waterNeeded(prefs) || prefs.missionWaterDone) &&
             extrasNeeded(prefs).all { it.key in prefs.missionExtrasDone }
@@ -102,6 +102,7 @@ object WakeMission {
         prefs.missionTest = test
         prefs.missionSquatsDone = 0
         prefs.missionPushupsDone = 0
+        prefs.missionPushupsSkipped = false
         prefs.missionLightDone = false
         prefs.missionWaterDone = false
         prefs.missionExtrasDone = emptySet()
@@ -177,7 +178,8 @@ object WakeMission {
 
     fun skipPushups(context: Context) {
         val prefs = PlusPrefs(context)
-        prefs.missionPushupsDone = pushupsNeeded(prefs)
+        if (prefs.missionSince <= 0 || prefs.missionPushupsSkipped) return
+        prefs.missionPushupsSkipped = true
         check(context)
     }
 

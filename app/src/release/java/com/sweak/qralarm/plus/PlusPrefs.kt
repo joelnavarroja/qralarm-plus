@@ -109,10 +109,13 @@ class PlusPrefs(context: Context) {
     var missionSquats: Int
         get() = sp.getInt("mission_squats", 15)
         set(v) = sp.edit { putInt("mission_squats", v) }
-    /** Push-ups to do after the code (0 = none), counted with the proximity sensor. */
+    /** Push-ups to do after the code (0 = none), counted with the configured vision provider. */
     var missionPushups: Int
         get() = sp.getInt("mission_pushups", 0)
         set(v) = sp.edit { putInt("mission_pushups", v) }
+    var missionPushupsSkipped: Boolean
+        get() = sp.getBoolean("mission_pushups_skipped", false)
+        set(v) = sp.edit { putBoolean("mission_pushups_skipped", v) }
     var missionPushupsDone: Int
         get() = sp.getInt("mission_pushups_done", 0)
         set(v) = sp.edit { putInt("mission_pushups_done", v) }

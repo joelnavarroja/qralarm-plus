@@ -99,6 +99,7 @@ class CodeScanActivity : ComponentActivity() {
         sequence = ScanSequence(
             intent.getStringArrayListExtra(EXTRA_CHAIN) ?: listOfNotNull(expected),
             intent.getStringArrayListExtra(EXTRA_LABELS).orEmpty(),
+            travel = intent.getBooleanExtra(EXTRA_TRAVEL, false),
             index = savedInstanceState?.getInt("position") ?: 0
         )
         stepTitle = sequence.title
@@ -241,6 +242,7 @@ class CodeScanActivity : ComponentActivity() {
                         if (done.compareAndSet(false, true)) runOnUiThread { deliver(code) }
                     }
                     backup && intent.getBooleanExtra(EXTRA_TEST, false) -> say("En la prueba no se usa el código de reserva")
+                    backup && sequence.values.size > 1 -> say("Para usar la reserva, pulsa «Código de reserva»")
                     backup && BackupCode.usable(prefs) -> {
                         if (done.compareAndSet(false, true)) {
                             BackupCode.record(prefs)
@@ -333,6 +335,7 @@ class CodeScanActivity : ComponentActivity() {
         override fun createIntent(context: Context, input: ScanSequence): Intent =
             intent(context, input.current, input.title ?: "Escanea el código de la alarma").apply {
                 putExtra(EXTRA_TEST, test)
+                putExtra(EXTRA_TRAVEL, input.travel)
                 putStringArrayListExtra(EXTRA_CHAIN, ArrayList(input.values))
                 putStringArrayListExtra(EXTRA_LABELS, ArrayList(input.labels.map { it.orEmpty() }))
             }
@@ -341,6 +344,7 @@ class CodeScanActivity : ComponentActivity() {
     }
 
     companion object {
+        private const val EXTRA_TRAVEL = "travel"
         private const val EXTRA_TEST = "test"
         private const val EXTRA_CHAIN = "chain"
         private const val EXTRA_LABELS = "labels"

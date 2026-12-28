@@ -1,6 +1,10 @@
 package com.sweak.qralarm.plus.scan
 
-import com.sweak.qralarm.core.domain.alarm.ScanSequence
+import com.sweak.qralarm.core.domain.alarm.Code
+import com.sweak.qralarm.core.domain.alarm.CodePolicy
+import com.sweak.qralarm.core.domain.fixture.alarm
+import org.junit.After
+import org.junit.Before
 import com.sweak.qralarm.core.domain.alarm.ScanSequence.Result.*
 import com.sweak.qralarm.plus.PlusPrefs
 import io.mockk.every
@@ -17,8 +21,20 @@ class ScanSequenceTest {
         ))
     }
 
+    @Before fun init() = CodeBook.install(prefs)
+
+    @After fun reset() {
+        CodePolicy.travelOverride = { null }
+        CodePolicy.legacyCodes = { _, _ -> emptyList() }
+        CodePolicy.retainSavedCodes = false
+    }
+
+    private fun route(value: String?) = alarm(assignedCode = value?.let { Code(1, it, null) }).let {
+        CodePolicy.sequence(it.copy(additionalCodes = CodePolicy.legacyCodes(17, it.assignedCode)))
+    }
+
     @Test fun orderIsRequiredAndRepeatedFramesCannotAdvance() {
-        val scan = CodeBook.route(prefs, 17, "qr", null)
+        val scan = route("qr")
         assertEquals(WRONG, scan.accept("84123"))
         assertEquals(NEXT, scan.accept("qr"))
         assertEquals("2 de 3 · Café", scan.title)
@@ -26,28 +42,28 @@ class ScanSequenceTest {
         assertEquals(WRONG, scan.accept("key"))
         assertEquals(NEXT, scan.accept("84123"))
         assertEquals(COMPLETE, scan.accept("key"))
-        assertEquals("qr", CodeBook.route(prefs, 17, "qr", null).current)
+        assertEquals("qr", route("qr").current)
     }
 
     @Test fun travelTemporarilyReplacesAllStops() {
         every { prefs.travelling } returns true
         every { prefs.travelCode } returns "local"
-        val scan = CodeBook.route(prefs, 17, "qr", null)
+        val scan = route("qr")
         assertTrue(scan.travel)
         assertEquals(WRONG, scan.accept("qr"))
         assertEquals(COMPLETE, scan.accept("local"))
         every { prefs.travelCode } returns null
-        assertEquals(COMPLETE, CodeBook.route(prefs, 17, "qr", null).accept("hotel"))
+        assertEquals(COMPLETE, route("qr").accept("hotel"))
         every { prefs.travelling } returns false
-        assertEquals(3, CodeBook.route(prefs, 17, "qr", null).values.size)
+        assertEquals(3, route("qr").values.size)
     }
 
     @Test fun changedAssignmentsNeverAskForOldStops() {
-        val scan = CodeBook.route(prefs, 17, "new", null)
+        val scan = route("new")
         assertEquals(WRONG, scan.accept("qr"))
         assertEquals(COMPLETE, scan.accept("new"))
-        assertEquals(COMPLETE, CodeBook.route(prefs, 17, null, null).accept("any"))
+        assertEquals(COMPLETE, route(null).accept("any"))
         every { prefs.chain(17) } returns "damaged"
-        assertEquals(COMPLETE, CodeBook.route(prefs, 17, "qr", null).accept("qr"))
+        assertEquals(COMPLETE, route("qr").accept("qr"))
     }
 }

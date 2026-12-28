@@ -41,6 +41,7 @@ data class AlarmDto(
     val alarmVolumePercentage: Int = 0,
     val areVibrationsEnabled: Boolean = true,
     val isUsingCode: Boolean = false,
+    val additionalCodeValues: String? = null,
     val assignedCodeId: Long? = null,
     val isOpenCodeLinkEnabled: Boolean = false,
     val cancelLockDurationInMinutes: Int = DEFAULT_CANCEL_LOCK_DURATION_IN_MINUTES,

@@ -23,8 +23,12 @@ data class Alarm(
     val alarmLabel: String?,
     val gentleWakeUpDurationInSeconds: Int,
     val temporaryMuteDurationInSeconds: Int,
-    val skipAlarmUntilTimeInMillis: Long?
+    val skipAlarmUntilTimeInMillis: Long?,
+    val additionalCodes: List<Code> = emptyList()
 ) {
+    val requiredCodes: List<Code>
+        get() = (listOfNotNull(assignedCode) + additionalCodes).distinctBy { it.value }
+
     sealed class RepeatingMode {
         data object Once : RepeatingMode()
         data class Days(val repeatingDaysOfWeek: List<DayOfWeek>) : RepeatingMode()

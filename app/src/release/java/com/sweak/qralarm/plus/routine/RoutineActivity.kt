@@ -470,26 +470,27 @@ private fun MoveStep(snapshot: RoutineEngine.Snapshot, step: RoutineStep, now: L
     val context = LocalContext.current
     val view = androidx.compose.ui.platform.LocalView.current
     val exercise = Exercise.of(step.exercise)
-    var count by remember(step.id) { mutableStateOf(0) }
+    val camera = exercise == Exercise.PUSHUPS
+    var count by androidx.compose.runtime.saveable.rememberSaveable(step.id) { mutableStateOf(0) }
     var available by remember(step.id) { mutableStateOf(true) }
-    androidx.compose.runtime.DisposableEffect(step.id) {
-        var done = false
-        val nudge = MoveNudge(context, step)
-        val counter = MoveCounter(context, exercise) { n ->
-            count = n
-            view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
-            nudge.onRep()
-            if (n >= step.reps && !done) {
-                done = true
-                nudge.stop()
-                RoutineEngine.next(context, scanned = true)
-            }
+    val nudge = remember(step.id) { MoveNudge(context, step) }
+    fun rep() {
+        if (count >= step.reps) return
+        count++
+        view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
+        nudge.onRep()
+        if (count == step.reps) {
+            nudge.stop()
+            RoutineEngine.next(context, scanned = true)
         }
-        available = counter.available
-        counter.start()
+    }
+    androidx.compose.runtime.DisposableEffect(step.id) {
+        val counter = if (camera) null else MoveCounter(context, exercise) { rep() }
+        available = counter?.available ?: true
+        counter?.start()
         if (available) nudge.play()
         onDispose {
-            counter.stop()
+            counter?.stop()
             nudge.stop()
         }
     }
@@ -502,6 +503,7 @@ private fun MoveStep(snapshot: RoutineEngine.Snapshot, step: RoutineStep, now: L
         modifier = Modifier
             .fillMaxSize()
             .safeDrawingPadding()
+            .then(if (camera) Modifier.verticalScroll(rememberScrollState()) else Modifier)
             .padding(24.dp),
         verticalArrangement = Arrangement.SpaceBetween,
         horizontalAlignment = Alignment.CenterHorizontally
@@ -510,7 +512,7 @@ private fun MoveStep(snapshot: RoutineEngine.Snapshot, step: RoutineStep, now: L
             Text("Paso ${snapshot.index + 1} de ${snapshot.total}", style = MaterialTheme.typography.labelLarge)
             Spacer(Modifier.height(8.dp))
             LinearProgressIndicator(progress = { (snapshot.index + 1f) / snapshot.total }, modifier = Modifier.fillMaxWidth())
-            Spacer(Modifier.height(32.dp))
+            Spacer(Modifier.height(if (camera) 8.dp else 32.dp))
             Text(step.title, fontSize = 36.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
             Spacer(Modifier.height(12.dp))
             Text(step.instructions.ifBlank { exercise.how }, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
@@ -518,7 +520,7 @@ private fun MoveStep(snapshot: RoutineEngine.Snapshot, step: RoutineStep, now: L
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 "$count",
-                fontSize = 120.sp,
+                fontSize = if (camera) 50.sp else 120.sp,
                 fontWeight = FontWeight.ExtraBold,
                 modifier = Modifier.graphicsLayer(scaleX = bounce, scaleY = bounce)
             )
@@ -538,7 +540,14 @@ private fun MoveStep(snapshot: RoutineEngine.Snapshot, step: RoutineStep, now: L
             }
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            if (!available) {
+            if (camera) {
+                androidx.compose.runtime.key(step.id) {
+                    com.sweak.qralarm.plus.vision.PushupCamera(
+                        onRep = { rep() },
+                        onSkip = { nudge.stop(); RoutineEngine.next(context, scanned = true) }
+                    )
+                }
+            } else if (!available) {
                 Text("Este móvil no tiene el sensor para contarlas: hazlas y pulsa «Hecho».", textAlign = TextAlign.Center)
                 Spacer(Modifier.height(8.dp))
                 Button(onClick = { RoutineEngine.next(context, scanned = true) }, modifier = Modifier.fillMaxWidth().height(64.dp)) {

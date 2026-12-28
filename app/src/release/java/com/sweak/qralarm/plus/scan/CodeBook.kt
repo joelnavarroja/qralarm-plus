@@ -4,6 +4,7 @@ import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
+import com.sweak.qralarm.core.domain.alarm.Code
 import com.sweak.qralarm.core.domain.alarm.CodePolicy
 import com.sweak.qralarm.core.domain.alarm.ScanSequence
 import com.sweak.qralarm.plus.PlusPrefs
@@ -33,12 +34,21 @@ data class SavedCode(val value: String, val name: String) {
 }
 
 object CodeBook {
-    fun install(context: Context) {
-        val prefs = PlusPrefs(context)
+    fun install(context: Context) = install(PlusPrefs(context))
+
+    internal fun install(prefs: PlusPrefs) {
         CodePolicy.retainSavedCodes = true
-        CodePolicy.sequence = { alarm ->
-            route(prefs, alarm.alarmId, alarm.assignedCode?.value, alarm.assignedCode?.name)
+        CodePolicy.legacyCodes = { id, first ->
+            home(prefs, id, first?.value, first?.name).drop(1).map { Code(0, it.value, it.name) }
         }
+        CodePolicy.travelOverride = {
+            if (prefs.travelling) travel(prefs) else null
+        }
+    }
+
+    private fun travel(prefs: PlusPrefs): ScanSequence {
+        val code = prefs.travelCode?.takeIf { it.isNotBlank() }
+        return ScanSequence(listOfNotNull(code), listOf(code?.let { "Escanea el código de viaje" }), travel = true)
     }
 
     /** If the original editor assigned another code, never demand the old chain. */
@@ -51,15 +61,6 @@ object CodeBook {
             ?: listOf(SavedCode(first, name.orEmpty()))
     }
 
-    fun route(prefs: PlusPrefs, id: Long, first: String?, name: String?): ScanSequence {
-        if (prefs.travelling) {
-            val code = prefs.travelCode?.takeIf { it.isNotBlank() }
-            return ScanSequence(listOfNotNull(code), listOf(code?.let { "Escanea el código de viaje" }), travel = true)
-        }
-        val chain = home(prefs, id, first, name)
-        return ScanSequence(chain.map { it.value }, chain.map { it.label })
-    }
-
     suspend fun assign(context: Context, id: Long, chain: List<SavedCode>): Boolean {
         val prefs = PlusPrefs(context)
         if (prefs.isAlarmLocked() || prefs.travelling || chain.isEmpty() ||
@@ -67,9 +68,11 @@ object CodeBook {
             chain.any { it.value.isBlank() || BackupCode.matches(prefs, it.value) }) return false
         val alarm = Upstream.alarm(context, id) ?: return false
         if (alarm.isAlarmRunning) return false
-        if ((!alarm.isUsingCode || alarm.assignedCode?.value != chain.first().value) &&
-            !Upstream.setAlarmCode(context, id, chain.first().value)) return false
-        prefs.setChain(id, if (chain.size > 1) Json.encodeToString(chain) else null)
+        val values = chain.map { it.value }
+        if (!Upstream.setAlarmCodes(context, id, values)) return false
+        val saved = Upstream.alarm(context, id) ?: return false
+        if (!saved.isUsingCode || saved.requiredCodes.map { it.value } != values) return false
+        prefs.setChain(id, null)
         return true
     }
 

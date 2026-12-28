@@ -239,8 +239,8 @@ internal fun BlockAppsScreen(scope: ModuleScope) {
                     title = "Código de desbloqueo",
                     description = when {
                         !hasCode -> "Cualquier QR o código de barras. Mejor uno que esté lejos de la cama."
-                        scope.locked -> "Guardado. Durante un bloqueo no se puede cambiar: así no vale cualquier código que tengas a mano."
-                        else -> "Guardado. Si lo pierdes, cámbialo aquí fuera de las horas de bloqueo: el anterior deja de valer."
+                        scope.locked -> "${savedLabel(prefs.unlockCode)}. Durante un bloqueo no se puede cambiar: así no vale cualquier código que tengas a mano."
+                        else -> "${savedLabel(prefs.unlockCode)}. Si lo pierdes, cámbialo aquí fuera de las horas de bloqueo: el anterior deja de valer."
                     },
                     action = "Registrar",
                     ok = hasCode,

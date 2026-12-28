@@ -15,6 +15,10 @@ import com.sweak.qralarm.core.ui.components.code_scanner.CodeScannerCamera
 import com.sweak.qralarm.core.ui.components.code_scanner.CodeScannerCameraInitializationException
 import com.sweak.qralarm.core.ui.components.code_scanner.analyzer.ZXingCodeAnalyzer
 import com.sweak.qralarm.fixture.MainDispatcherRule
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.MultiFormatWriter
+import com.sweak.qralarm.core.domain.alarm.Code
+import io.mockk.coVerify
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -154,6 +158,35 @@ class DisableAlarmScannerViewModelTest {
             // Then
             assertThat(viewModel.state.value.isFlashEnabled).isFalse()
         }
+
+    @Test
+    fun firstCodeDoesNotDismissRingingAlarmEvenAcrossRepeatedFrames() = runTest {
+        val analyzer = slot<ImageAnalysis.Analyzer>()
+        coEvery { codeScannerCamera.run(any(), any(), any(), capture(analyzer), any()) } coAnswers {
+            awaitCancellation()
+        }
+        coEvery { alarmsRepository.getAlarm(ALARM_ID) } returns
+            alarm(isAlarmRunning = true, assignedCode = Code(1, "bedroom", "Habitación")).copy(
+                alarmId = ALARM_ID, additionalCodes = listOf(Code(2, "123456", "Café"))
+            )
+        val dismiss = mockk<DismissAlarm>()
+        coEvery { dismiss(ALARM_ID, DismissAlarm.Reason.CodeScanned) } returns DismissAlarm.Result.Finished
+        val vm = DisableAlarmScannerViewModel(ALARM_ID, false, alarmsRepository, dismiss, codeScannerCamera)
+        val events = collectBackendEvents(vm)
+        initializeCamera(vm)
+        fun frame(value: String, format: BarcodeFormat) {
+            val image = MultiFormatWriter().encode(value, format, 320, 320)
+            val bytes = ByteArray(320 * 320) { if (image[it % 320, it / 320]) 0 else -1 }
+            (analyzer.captured as ZXingCodeAnalyzer).analyse(bytes, 320, 320, 0, 0, 320, 320)
+        }
+        repeat(3) { frame("bedroom", BarcodeFormat.QR_CODE) }
+        assertThat(vm.state.value.codeName).isEqualTo("2 de 2 · Café")
+        coVerify(exactly = 0) { dismiss(any(), any()) }
+        assertThat(events).containsExactly()
+        repeat(2) { frame("123456", BarcodeFormat.CODE_128) }
+        coVerify(exactly = 1) { dismiss(ALARM_ID, DismissAlarm.Reason.CodeScanned) }
+        assertThat(events.size).isEqualTo(1)
+    }
 
     private companion object {
         const val ALARM_ID = 1L

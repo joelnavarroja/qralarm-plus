@@ -235,7 +235,16 @@ private fun Celebration(kind: String, what: String, onClose: () -> Unit) {
         (wins.won && prefs.dayWonShown != today).also { if (it) { prefs.dayWonShown = today; Soundscape.fanfare() } }
     }
     val totalWon = remember { runCatching { com.sweak.qralarm.plus.stats.Rewards.dayStats(prefs).won }.getOrDefault(0) }
-    val prize = remember { if (dayJustWon) runCatching { com.sweak.qralarm.plus.stats.Rewards.next(prefs) }.getOrNull() else null }
+    val prizes = remember {
+        val today = DayPlans.dayKey(prefs, 0)
+        runCatching { com.sweak.qralarm.plus.stats.Rewards.progress(prefs) }.getOrDefault(emptyList())
+            .filterNot { it.reward.enjoyed }
+            .sortedWith(compareBy({ when {
+                it.reward.earnedOn == today -> 0
+                it.reward.earned -> 2
+                else -> 1
+            } }, { it.left }))
+    }
     val quote = remember { Quotes.pick(Quote.Tag.GROWTH, Quote.Tag.FOCUS, Quote.Tag.MIND, salt = 3) }
     var keeping by rememberSaveable { mutableStateOf(false) }
     var feeling by rememberSaveable { mutableStateOf("") }
@@ -321,9 +330,9 @@ private fun Celebration(kind: String, what: String, onClose: () -> Unit) {
                 .padding(horizontal = 24.dp, vertical = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(Modifier.height(if (keeping) 12.dp else 56.dp))
-            Badge(tint, symbol(kind), small = keeping)
-            Spacer(Modifier.height(if (keeping) 16.dp else 28.dp))
+            Spacer(Modifier.height(6.dp))
+            Badge(tint, symbol(kind), small = keeping || prizes.isNotEmpty())
+            Spacer(Modifier.height(6.dp))
             Text(
                 headline(kind),
                 style = MaterialTheme.typography.displaySmall,
@@ -340,6 +349,10 @@ private fun Celebration(kind: String, what: String, onClose: () -> Unit) {
                     maxLines = 3,
                     modifier = Modifier.padding(top = 6.dp)
                 )
+            }
+            if (!keeping && (prizes.isNotEmpty() || wins.possible > 0)) {
+                Spacer(Modifier.height(18.dp))
+                RewardShowcase(prizes, tint, wins.achieved, wins.possible / 2 + 1)
             }
             if (stats.isNotEmpty()) {
                 Spacer(Modifier.height(18.dp))
@@ -389,32 +402,13 @@ private fun Celebration(kind: String, what: String, onClose: () -> Unit) {
                         color = Color(0xFF2A1400),
                         textAlign = TextAlign.Center
                     )
-                    if (surprise != null) {
-                        Text(
-                            "🎁 Sorpresa: $surprise",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF2A1400),
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(top = 6.dp)
-                        )
-                    }
+                    if (surprise != null) SurpriseUnwrap(surprise)
                     if (piggyPerDay > 0) {
                         Text(
                             "+$piggyPerDay € a tu hucha",
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = Color(0xFF2A1400),
-                            modifier = Modifier.padding(top = 4.dp)
-                        )
-                    }
-                    if (prize != null) {
-                        Text(
-                            if (prize.left == 0) "«${prize.reward.text}» ya es tuyo."
-                            else "Un paso más hacia «${prize.reward.text}»: te ${if (prize.left == 1) "falta 1" else "faltan ${prize.left}"}.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Color(0xFF2A1400),
-                            textAlign = TextAlign.Center,
                             modifier = Modifier.padding(top = 4.dp)
                         )
                     }
@@ -614,12 +608,11 @@ internal fun Confetti(modifier: Modifier) {
             )
         }
     }
-    val transition = rememberInfiniteTransition(label = "confetti")
-    val t by transition.animateFloat(0f, 1f, infiniteRepeatable(tween(3_200, easing = LinearEasing)), label = "t")
-    var finished by remember { mutableStateOf(false) }
-    if (t > 0.97f) finished = true
-    if (finished) return
+    val fall = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { fall.animateTo(1f, tween(3600, easing = LinearEasing)) }
     Canvas(modifier) {
+        val t = fall.value
+        if (t >= 1f) return@Canvas
         pieces.forEach { p ->
             val progress = ((t - p.delay) * p.speed * 1.6f).coerceAtLeast(0f)
             if (progress <= 0f || progress > 1.1f) return@forEach

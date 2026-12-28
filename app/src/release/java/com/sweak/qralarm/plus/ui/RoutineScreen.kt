@@ -497,7 +497,7 @@ private fun StepEditor(
                 if (mode == StepMode.SCAN) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            if (code.isBlank()) "Falta registrar el código" else "Código registrado ✓",
+                            if (code.isBlank()) "Falta registrar el código" else savedLabel(code),
                             modifier = Modifier.weight(1f),
                             style = MaterialTheme.typography.bodyMedium
                         )

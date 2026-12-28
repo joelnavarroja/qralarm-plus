@@ -319,10 +319,25 @@ object Rewards {
 
     const val MAX_SURPRISES = 30
 
+    val PRIZE_IDEAS = listOf(
+        "Una escapada en tren", "Un desayuno junto al mar", "Una entrada para un concierto",
+        "Una clase de cerámica", "Una sesión de escalada", "Una cena con amigos",
+        "Una tarde de spa", "Un libro de mi lista", "Un día de playa sin móvil",
+        "Entradas para un monólogo", "Una sesión de fotos", "Material para mi afición",
+        "Una excursión a un pueblo nuevo", "Una noche de cine en casa", "Un domingo sin horarios"
+    )
+
     val SURPRISE_IDEAS = listOf(
         "Un capítulo de tu serie sin culpa", "Tu café o batido favorito", "Ese dulce que te gusta",
         "30 min de videojuego", "Un baño o ducha larga", "Pedir tu comida favorita",
-        "Una tarde libre de pendientes", "Un libro o cómic nuevo", "Una canción nueva en bucle"
+        "Una tarde libre de pendientes", "Un libro o cómic nuevo", "Una canción nueva en bucle",
+        "Un paseo para ver el atardecer", "Elegir la película de esta noche", "20 min para dibujar",
+        "Un desayuno en la terraza", "Una siesta corta", "Un picnic improvisado",
+        "Media hora para tocar música", "Una partida de cartas con amigos", "Un helado de dos sabores",
+        "Ir a una exposición", "Tiempo para volver a ese proyecto personal", "Una ruta nueva en bici",
+        "Leer al sol media hora", "Probar una receta nueva", "Un paseo con mi podcast favorito",
+        "Una tarde de fotos por el barrio", "Probar una cafetería nueva", "Una noche de juegos de mesa",
+        "Una hora en modo avión", "Una entrada de cine", "Un ramo de flores"
     )
 
     fun surprises(prefs: PlusPrefs): List<String> = runCatching {

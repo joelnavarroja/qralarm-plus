@@ -358,6 +358,20 @@ private fun RewardDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                if (isNew && text.isBlank()) {
+                    var offset by remember { mutableStateOf(0) }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Ideas de premios", Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                        TextButton(onClick = { offset = (offset + 3) % Rewards.PRIZE_IDEAS.size }) {
+                            Text("Más ideas")
+                        }
+                    }
+                    Rewards.PRIZE_IDEAS.drop(offset).take(3).forEach { idea ->
+                        Text(idea, color = Prize, modifier = Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp)).background(Prize.copy(alpha = 0.12f))
+                            .clickable { text = idea }.padding(10.dp))
+                    }
+                }
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
                     if (photo.isNotBlank()) {
                         RewardPhoto(photo, 1f, Modifier.size(64.dp), rounded = 14)
@@ -719,7 +733,7 @@ private fun SurprisesGroup(scope: ModuleScope) {
     var adding by remember { mutableStateOf("") }
     SettingsGroup("Sorpresas") {
         Text(
-            "Caprichos pequeños que salen al azar algunos días ganados. Lo inesperado engancha más que lo seguro.",
+            "Elige tus caprichos favoritos. Algunos días ganados se abrirá un regalo al azar de esta lista.",
             style = MaterialTheme.typography.bodySmall, color = muted(),
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)
         )
@@ -753,8 +767,13 @@ private fun SurprisesGroup(scope: ModuleScope) {
                 onClick = { Rewards.setSurprises(prefs, pool + adding); adding = ""; scope.refresh() }
             ) { Icon(Icons.Rounded.Add, contentDescription = "Añadir") }
         }
-        val ideas = Rewards.SURPRISE_IDEAS.filter { it !in pool }.take(if (pool.isEmpty()) 6 else 3)
-        if (ideas.isNotEmpty()) {
+        val options = Rewards.SURPRISE_IDEAS.filter { it !in pool }
+        var offset by remember(pool) { mutableStateOf(0) }
+        val ideas = (options.drop(offset) + options.take(offset)).take(6)
+        if (options.size > 6 && pool.size < Rewards.MAX_SURPRISES) {
+            TextButton(onClick = { offset = (offset + 6) % options.size }) { Text("Ver otras sorpresas") }
+        }
+        if (ideas.isNotEmpty() && pool.size < Rewards.MAX_SURPRISES) {
             androidx.compose.foundation.layout.FlowRow(
                 Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),

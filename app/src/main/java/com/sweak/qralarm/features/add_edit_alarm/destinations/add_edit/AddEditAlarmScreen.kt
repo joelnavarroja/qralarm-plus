@@ -454,6 +454,7 @@ private fun AddEditAlarmSections(
         AlarmCodeCard(
             isCodeEnabled = draft.isCodeEnabled,
             assignedCode = draft.temporaryAssignedCode ?: draft.currentlyAssignedCode,
+            additionalCodes = draft.additionalCodes,
             onCodeEnabledChanged = {
                 onEvent(AddEditAlarmScreenUserEvent.CodeEnabledChanged(isEnabled = it))
             },

@@ -36,7 +36,14 @@ class ScanSequence(
 /** Optional extension installed by the Plus application at startup. */
 object CodePolicy {
     var retainSavedCodes = false
-    var sequence: (Alarm) -> ScanSequence = { alarm ->
-        ScanSequence(listOfNotNull(alarm.assignedCode?.value), listOf(alarm.assignedCode?.name))
+    var legacyCodes: (Long, Code?) -> List<Code> = { _, _ -> emptyList() }
+    var travelOverride: () -> ScanSequence? = { null }
+
+    fun sequence(alarm: Alarm): ScanSequence {
+        travelOverride()?.let { return it }
+        val codes = alarm.requiredCodes
+        return ScanSequence(codes.map { it.value }, codes.map {
+            it.name?.takeIf(String::isNotBlank) ?: "Código ···" + it.value.takeLast(4)
+        })
     }
 }

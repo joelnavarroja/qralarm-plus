@@ -47,7 +47,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -167,8 +166,9 @@ internal fun SoundScreen(scope: ModuleScope) {
     val editable = !scope.alarmLocked
     val coroutines = rememberCoroutineScope()
     var reload by remember { mutableIntStateOf(0) }
-    val alarms by produceState<List<Alarm>?>(null, reload, scope.version) {
-        value = runCatching { Upstream.allAlarms(context) }.getOrDefault(emptyList())
+    var alarms by remember { mutableStateOf<List<Alarm>?>(null) }
+    LaunchedEffect(reload, scope.version) {
+        alarms = runCatching { Upstream.allAlarms(context) }.getOrDefault(emptyList())
             .sortedBy { it.alarmHourOfDay * 60 + it.alarmMinute }
     }
     var selectedId by remember { mutableStateOf<Long?>(null) }
@@ -232,6 +232,7 @@ internal fun SoundScreen(scope: ModuleScope) {
     PlusScreenScaffold("Sonido de la alarma", scope.back) {
         if (scope.alarmLocked) item { LockedBanner(alarm = true) }
 
+        item { MyCodes() }
         item { TravelSetting(scope) }
         if (list == null) {
             item {
@@ -295,11 +296,18 @@ internal fun SoundScreen(scope: ModuleScope) {
 
         item {
             AlarmCodes(scope, alarm, editable && !saving) { codes ->
+                selectedId = alarm.alarmId
                 saving = true
                 coroutines.launch {
-                    val ok = runCatching { CodeBook.assign(context, alarm.alarmId, codes) }.getOrDefault(false)
-                    if (!ok) Toast.makeText(context, "No se pudo cambiar la cadena", Toast.LENGTH_LONG).show()
-                    reload++
+                    val updated = runCatching {
+                        check(CodeBook.assign(context, alarm.alarmId, codes))
+                        Upstream.allAlarms(context).sortedBy { it.alarmHourOfDay * 60 + it.alarmMinute }
+                    }.getOrNull()
+                    if (updated != null) {
+                        alarms = updated
+                        val message = if (codes.size == 1) "Código guardado" else "Cadena guardada · ${codes.size} códigos"
+                        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                    } else Toast.makeText(context, "No se pudo cambiar la cadena", Toast.LENGTH_LONG).show()
                     saving = false
                 }
             }

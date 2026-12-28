@@ -207,24 +207,6 @@ class AiExerciseActivity : ComponentActivity() {
         }, ContextCompat.getMainExecutor(this))
     }
 
-    /** Upright, about 768 px on the long side (Jev wants each side between 280 and 1568). */
-    private fun toJpeg(image: ImageProxy): ByteArray {
-        val src = image.toBitmap()
-        val long = maxOf(src.width, src.height).toFloat()
-        val short = minOf(src.width, src.height).toFloat()
-        var scale = minOf(1f, 768f / long)
-        if (short * scale < 300f) scale = 300f / short
-        val m = Matrix().apply {
-            postRotate(image.imageInfo.rotationDegrees.toFloat())
-            postScale(scale, scale)
-        }
-        val upright = Bitmap.createBitmap(src, 0, 0, src.width, src.height, m, true)
-        return ByteArrayOutputStream().use {
-            upright.compress(Bitmap.CompressFormat.JPEG, 80, it)
-            it.toByteArray()
-        }
-    }
-
     private fun start() {
         job?.cancel()
         reps = 0; shots = 0; tokens = 0; label = null; error = null
@@ -436,5 +418,23 @@ class AiExerciseActivity : ComponentActivity() {
                     .putExtra(EXTRA_TARGET, target)
             )
         }
+    }
+}
+
+/** Upright, about 768 px on the long side (Jev wants each side between 280 and 1568). */
+internal fun toJpeg(image: ImageProxy): ByteArray {
+    val src = image.toBitmap()
+    val long = maxOf(src.width, src.height).toFloat()
+    val short = minOf(src.width, src.height).toFloat()
+    var scale = minOf(1f, 768f / long)
+    if (short * scale < 300f) scale = 300f / short
+    val m = Matrix().apply {
+        postRotate(image.imageInfo.rotationDegrees.toFloat())
+        postScale(scale, scale)
+    }
+    val upright = Bitmap.createBitmap(src, 0, 0, src.width, src.height, m, true)
+    return ByteArrayOutputStream().use {
+        upright.compress(Bitmap.CompressFormat.JPEG, 80, it)
+        it.toByteArray()
     }
 }

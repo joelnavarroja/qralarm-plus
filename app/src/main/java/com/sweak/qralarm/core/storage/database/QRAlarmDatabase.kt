@@ -10,7 +10,7 @@ import com.sweak.qralarm.core.storage.database.dao.CodesDao
 import com.sweak.qralarm.core.storage.database.model.AlarmEntity
 import com.sweak.qralarm.core.storage.database.model.CodeEntity
 
-const val QRALARM_DATABASE_VERSION = 10
+const val QRALARM_DATABASE_VERSION = 11
 
 @Database(
     entities = [AlarmEntity::class, CodeEntity::class],
@@ -21,7 +21,8 @@ const val QRALARM_DATABASE_VERSION = 10
         AutoMigration(from = 2, to = 3),
         AutoMigration(from = 4, to = 5),
         AutoMigration(from = 5, to = 6),
-        AutoMigration(from = 6, to = 7)
+        AutoMigration(from = 6, to = 7),
+        AutoMigration(from = 10, to = 11)
     ]
 )
 abstract class QRAlarmDatabase : RoomDatabase() {

@@ -28,6 +28,7 @@ data class AlarmDraft(
     val isCodeEnabled: Boolean = true,
     val currentlyAssignedCode: Code? = null,
     val temporaryAssignedCode: Code? = null,
+    val additionalCodes: List<Code> = emptyList(),
     val isOpenCodeLinkEnabled: Boolean = false,
     val cancelLockDurationInMinutes: Int = DEFAULT_CANCEL_LOCK_DURATION_IN_MINUTES,
     val isEmergencyTaskEnabled: Boolean = true,

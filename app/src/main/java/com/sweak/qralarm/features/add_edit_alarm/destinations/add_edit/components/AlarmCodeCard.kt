@@ -51,6 +51,7 @@ fun AlarmCodeCard(
     onClearAssignedCodeClicked: () -> Unit,
     onAlarmsChainClicked: () -> Unit,
     onDownloadCodeClicked: () -> Unit,
+    additionalCodes: List<Code> = emptyList(),
     modifier: Modifier = Modifier
 ) {
     Card(modifier = modifier) {
@@ -83,7 +84,15 @@ fun AlarmCodeCard(
 
                         SettingDivider()
 
-                        SimpleSetting(
+                        if (isAnyCodeAssigned && additionalCodes.isNotEmpty()) {
+                            val chain = (listOfNotNull(assignedCode) + additionalCodes).distinctBy { it.value }
+                            Text(
+                                "Códigos para apagarla · " + chain.size + "\n" +
+                                    chain.joinToString(" → ") { it.name ?: "···" + it.value.takeLast(4) } +
+                                    "\nPara editar la cadena, abre «Códigos y modo viaje».",
+                                modifier = Modifier.padding(MaterialTheme.space.medium)
+                            )
+                        } else SimpleSetting(
                             onClick = onAlarmsChainClicked,
                             title = stringResource(R.string.alarms_chain),
                             description = pluralStringResource(R.plurals.alarms_active, 0, 0),

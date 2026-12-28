@@ -95,6 +95,7 @@ class AlarmDraftMapper @Inject constructor(
                 },
             areVibrationsEnabled = alarm.areVibrationsEnabled,
             isCodeEnabled = alarm.isUsingCode,
+            additionalCodes = alarm.additionalCodes.map { Code(it.codeId, it.value, it.name) },
             currentlyAssignedCode = alarm.assignedCode?.let {
                 Code(id = it.codeId, value = it.value, name = it.name)
             },
@@ -111,6 +112,7 @@ class AlarmDraftMapper @Inject constructor(
         val alarmHourOfDay = draft.alarmHourOfDay ?: return null
         val alarmMinute = draft.alarmMinute ?: return null
 
+        val primary = draft.temporaryAssignedCode ?: draft.currentlyAssignedCode
         return Alarm(
             alarmId = alarmId,
             alarmHourOfDay = alarmHourOfDay,
@@ -142,7 +144,10 @@ class AlarmDraftMapper @Inject constructor(
             },
             areVibrationsEnabled = draft.areVibrationsEnabled,
             isUsingCode = draft.isCodeEnabled,
-            assignedCode = (draft.temporaryAssignedCode ?: draft.currentlyAssignedCode)
+            additionalCodes = if (primary == null) emptyList() else draft.additionalCodes
+                .filterNot { it.value == primary.value }
+                .map { DomainCode(it.id, it.value, it.name) },
+            assignedCode = primary
                 ?.let { uiCode ->
                     DomainCode(codeId = uiCode.id, value = uiCode.value, name = uiCode.name)
                 },

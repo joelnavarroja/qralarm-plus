@@ -25,7 +25,7 @@ enum class Exercise(val key: String, val label: String, val unit: String, val ho
     ),
     PUSHUPS(
         "pushups", "Flexiones", "flexiones",
-        "Deja el móvil en el suelo, pantalla arriba, bajo tu cara. Cada vez que bajas hasta casi tocarlo y subes, cuenta una."
+        "Coloca el móvil de lado a 1,5–2 m para que se te vea de cuerpo entero. Mantén un segundo cada posición."
     );
 
     companion object {

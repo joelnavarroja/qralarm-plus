@@ -53,6 +53,7 @@ data class BackupAlarm(
     val alarmVolumePercentage: Int,
     val areVibrationsEnabled: Boolean,
     val isUsingCode: Boolean,
+    val additionalCodeValues: String? = null,
     val assignedCodeId: Long?,
     val isOpenCodeLinkEnabled: Boolean,
     val cancelLockDurationInMinutes: Int,

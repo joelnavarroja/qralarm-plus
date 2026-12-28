@@ -306,12 +306,25 @@ object Upstream {
 
     fun codeOf(alarm: Alarm): String? = alarm.assignedCode?.value
 
-    /** From now on this alarm is turned off with [value], scanned by Despertar's own scanner. */
-    suspend fun setAlarmCode(context: Context, alarmId: Long, value: String): Boolean {
-        // Without its name, QRAlarm would erase the one the code already has.
-        val name = savedCodes(context).firstOrNull { it.second == value }?.first
-        val code = com.sweak.qralarm.core.domain.alarm.Code(codeId = 0L, value = value, name = name)
-        return editAlarmSound(context, alarmId) { it.copy(isUsingCode = true, assignedCode = code) }
+    /** Save the primary code and every following value in the same Room upsert. */
+    suspend fun setAlarmCodes(context: Context, alarmId: Long, values: List<String>): Boolean {
+        val repo = entryPoint(context).codesRepository()
+        val codes = values.map { value ->
+            repo.getCode(repo.findOrCreateCode(value)) ?: return false
+        }
+        return editAlarmSound(context, alarmId) {
+            it.copy(isUsingCode = true, assignedCode = codes.first(), additionalCodes = codes.drop(1))
+        }
+    }
+
+    fun codeNames(context: Context) = entryPoint(context).codesRepository().getCodesFlow()
+
+    suspend fun renameCode(context: Context, value: String, name: String) {
+        require(name.isNotBlank())
+        val repo = entryPoint(context).codesRepository()
+        val id = repo.findOrCreateCode(value)
+        repo.updateCodeName(id, name.trim())
+        check(repo.getCode(id)?.name == name.trim())
     }
 
     /**
