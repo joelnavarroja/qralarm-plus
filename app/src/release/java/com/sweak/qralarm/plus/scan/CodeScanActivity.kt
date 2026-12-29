@@ -62,6 +62,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.sweak.qralarm.core.designsystem.theme.QRAlarmTheme
+import com.sweak.qralarm.core.domain.alarm.CodePolicy
 import com.sweak.qralarm.core.domain.alarm.ScanSequence
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -103,6 +104,7 @@ class CodeScanActivity : ComponentActivity() {
             index = savedInstanceState?.getInt("position") ?: 0
         )
         stepTitle = sequence.title
+        CodePolicy.scanning = stepTitle
         val title = intent.getStringExtra(EXTRA_TITLE)
             ?: if (expected == null) "Escanea el QR o código de barras que quieres usar" else "Escanea el código"
 
@@ -193,6 +195,7 @@ class CodeScanActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        CodePolicy.scanning = null
         analysisExecutor.shutdown()
         super.onDestroy()
     }
@@ -236,6 +239,7 @@ class CodeScanActivity : ComponentActivity() {
                     result == ScanSequence.Result.REPEATED -> Unit
                     result == ScanSequence.Result.NEXT -> {
                         val label = sequence.title
+                        CodePolicy.scanning = label
                         runOnUiThread { stepTitle = label; vibrate() }
                     }
                     result == ScanSequence.Result.COMPLETE -> {

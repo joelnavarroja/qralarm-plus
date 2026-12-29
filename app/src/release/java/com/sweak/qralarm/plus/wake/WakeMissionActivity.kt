@@ -202,7 +202,7 @@ private fun MissionScreen(onClose: () -> Unit) {
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                if (active) "Haz los retos y se calla. Mientras los haces se calla sola un rato."
+                if (active) "Haz los retos y se calla. Cada uno que completas suma ${WakeMission.BONUS_SECONDS} s de silencio."
                 else "Retos hechos. Buenos días.",
                 color = Color.White.copy(alpha = 0.8f),
                 textAlign = TextAlign.Center
@@ -237,7 +237,8 @@ private fun MissionScreen(onClose: () -> Unit) {
                     Spacer(Modifier.width(8.dp))
                     Text(
                         when {
-                            quiet -> "En silencio · ${(quietLeft + 999) / 1000} s"
+                            quiet -> "En silencio · ${(quietLeft + 999) / 1000} s" +
+                                if (WakeMission.justRewarded()) " · ¡+${WakeMission.BONUS_SECONDS} s!" else ""
                             mutesLeft > 0 -> "Silenciar ${WakeMission.muteLabel(prefs.missionMuteSeconds)} · quedan $mutesLeft"
                             else -> "Sin silencios hoy: termina los retos"
                         },
@@ -269,6 +270,9 @@ private fun MissionScreen(onClose: () -> Unit) {
                 ) {
                     if (active) com.sweak.qralarm.plus.vision.ExerciseCamera(
                         exercise = com.sweak.qralarm.plus.vision.AiExercise.PUSHUPS,
+                        count = pushups,
+                        target = pushupsNeeded,
+                        onStart = { WakeMission.onCamera() },
                         onRep = {
                             if (prefs.missionSince > 0 && prefs.missionPushupsDone < pushupsNeeded) {
                                 view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
@@ -290,6 +294,9 @@ private fun MissionScreen(onClose: () -> Unit) {
                 ) {
                     if (active && (prefs.missionPushupsSkipped || pushups >= pushupsNeeded)) com.sweak.qralarm.plus.vision.ExerciseCamera(
                         exercise = com.sweak.qralarm.plus.vision.AiExercise.HAMSTRINGS,
+                        count = hamstrings,
+                        target = hamstringsNeeded,
+                        onStart = { WakeMission.onCamera() },
                         onRep = {
                             if (prefs.missionSince > 0 && prefs.missionHamstringsDone < hamstringsNeeded) {
                                 view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)

@@ -66,12 +66,18 @@ class DisableAlarmScannerViewModel @AssistedInject constructor(
             alarmsRepository.getAlarm(alarmId = idOfAlarm)?.let {
                 sequence = CodePolicy.sequence(it)
                 alarm = it
+                CodePolicy.scanning = sequence.title
 
                 _state.update { currentState ->
                     currentState.copy(codeName = sequence.title)
                 }
             }
         }
+    }
+
+    override fun onCleared() {
+        CodePolicy.scanning = null
+        super.onCleared()
     }
 
     fun onEvent(event: DisableAlarmScannerScreenUserEvent) {
@@ -128,8 +134,11 @@ class DisableAlarmScannerViewModel @AssistedInject constructor(
                             shouldScan = false
                             dismissAlarmWithCode(sequence.values.firstOrNull() ?: codeValue)
                         }
-                        ScanSequence.Result.NEXT -> _state.update {
-                            it.copy(codeName = sequence.title, shouldShowIncorrectCodeWarning = false)
+                        ScanSequence.Result.NEXT -> {
+                            CodePolicy.scanning = sequence.title
+                            _state.update {
+                                it.copy(codeName = sequence.title, shouldShowIncorrectCodeWarning = false)
+                            }
                         }
                         ScanSequence.Result.WRONG -> showIncorrectCodeWarning()
                         ScanSequence.Result.REPEATED -> Unit

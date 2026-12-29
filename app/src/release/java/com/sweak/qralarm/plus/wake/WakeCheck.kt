@@ -256,13 +256,18 @@ object WakeCheck {
         context.getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification)
     }
 
-    private fun vibrator(context: Context): Vibrator? =
+    /**
+     * Always from the application: Android only cancels a vibration for the same context that
+     * started it, and this one starts in a receiver and is stopped from the screen.
+     */
+    private fun vibrator(context: Context): Vibrator? = context.applicationContext.let { app ->
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            context.getSystemService(VibratorManager::class.java).defaultVibrator
+            app.getSystemService(VibratorManager::class.java).defaultVibrator
         } else {
             @Suppress("DEPRECATION")
-            context.getSystemService(Vibrator::class.java)
+            app.getSystemService(Vibrator::class.java)
         }
+    }
 
     private fun vibrate(context: Context) {
         // Pulses for the whole response time, so a dozing user notices it.

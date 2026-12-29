@@ -544,6 +544,8 @@ private fun MoveStep(snapshot: RoutineEngine.Snapshot, step: RoutineStep, now: L
                 androidx.compose.runtime.key(step.id) {
                     com.sweak.qralarm.plus.vision.ExerciseCamera(
                         exercise = com.sweak.qralarm.plus.vision.AiExercise.of(exercise.key),
+                        count = count,
+                        target = step.reps,
                         onRep = { rep() },
                         onSkip = { nudge.stop(); RoutineEngine.next(context, scanned = true) }
                     )

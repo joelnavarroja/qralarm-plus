@@ -29,7 +29,7 @@ enum class Exercise(val key: String, val label: String, val unit: String, val ho
     ),
     PUSHUPS(
         "pushups", "Flexiones", "flexiones",
-        "Coloca el móvil de lado a 1,5–2 m para que se te vea de cuerpo entero. Mantén un segundo cada posición."
+        com.sweak.qralarm.plus.vision.AiExercise.PUSHUPS.setup
     );
 
     companion object {

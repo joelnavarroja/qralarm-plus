@@ -13,6 +13,7 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.view.WindowManager
+import com.sweak.qralarm.core.domain.alarm.CodePolicy
 import com.sweak.qralarm.plus.PlusPrefs
 import com.sweak.qralarm.plus.Upstream
 import com.sweak.qralarm.plus.scan.BackupAlarmActivity
@@ -23,7 +24,8 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 
 /**
- * A small bar over the ringing alarm: «Silenciar» (the morning's silences, to walk to the code
+ * A small bar over the ringing alarm: which code to scan now (QRAlarm paints its name right under
+ * this bar, where it cannot be read), «Silenciar» (the morning's silences, to walk to the code
  * without the whole house awake), «Código de reserva» (if the real code is lost) and «Escanear con
  * zoom» (Despertar's scanner, for the bar codes QRAlarm's own doesn't read).
  */
@@ -34,6 +36,10 @@ object RingBar {
     private var view: LinearLayout? = null
     private var muteButton: TextView? = null
     private var backupButton: TextView? = null
+    private var codeLabel: TextView? = null
+    private var purposeLabel: TextView? = null
+    /** The first code of the ringing alarm; the scanner says which one comes next. */
+    private var firstCode: String? = null
     private var service: AccessibilityService? = null
     private var muteUntil = 0L
 
@@ -99,9 +105,26 @@ object RingBar {
                     cornerRadius = dp(18).toFloat()
                     setColor(0xE6301A00.toInt())
                 }
+                purposeLabel = this
             }, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
             ))
+        }
+        codeLabel = TextView(service).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(0xFF101010.toInt())
+            gravity = Gravity.CENTER
+            maxWidth = (service.resources.displayMetrics.widthPixels * 0.86f).toInt()
+            setPadding(dp(18), dp(10), dp(18), dp(10))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(18).toFloat()
+                setColor(0xFFFFFFFF.toInt())
+            }
+            visibility = View.GONE
+            root.addView(this, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) })
         }
         if (bar.childCount > 0) root.addView(bar, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
@@ -126,6 +149,10 @@ object RingBar {
         scope.launch {
             val alarm = Upstream.ringingAlarmId(service)?.let { id -> runCatching { Upstream.alarm(service, id) }.getOrNull() }
             if (alarm == null || Upstream.usesCode(alarm)) zoomButton.visibility = View.VISIBLE
+            if (view === root && alarm != null && Upstream.usesCode(alarm)) {
+                firstCode = CodePolicy.sequence(alarm).title
+                showCode()
+            }
         }
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -142,9 +169,27 @@ object RingBar {
             view = root
             handler.post(refresh)
         } catch (_: Throwable) {
-            muteButton = null
-            backupButton = null
+            forget()
         }
+    }
+
+    private fun forget() {
+        muteButton = null
+        backupButton = null
+        codeLabel = null
+        purposeLabel = null
+        firstCode = null
+    }
+
+    private fun showCode() {
+        val scanning = CodePolicy.scanning
+        val code = scanning ?: firstCode
+        codeLabel?.apply {
+            text = if (scanning == null) "Te toca escanear:\n$code" else "Escanea ahora:\n$code"
+            visibility = if (code == null) View.GONE else View.VISIBLE
+        }
+        // With the camera open, leave it as much room as possible.
+        purposeLabel?.visibility = if (scanning == null) View.VISIBLE else View.GONE
     }
 
     fun hide() {
@@ -152,8 +197,7 @@ object RingBar {
         muteUntil = 0L
         val bar = view ?: return
         view = null
-        muteButton = null
-        backupButton = null
+        forget()
         runCatching { service?.getSystemService(WindowManager::class.java)?.removeView(bar) }
         service = null
     }
@@ -199,6 +243,7 @@ object RingBar {
                 }
                 b.alpha = if (left > 0 || isMuted(now)) 1f else 0.6f
             }
+            showCode()
             backupButton?.let { b ->
                 b.visibility = if (BackupCode.usable(prefs)) View.VISIBLE else View.GONE
             }

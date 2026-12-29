@@ -19,15 +19,17 @@ import kotlinx.coroutines.flow.MutableStateFlow
  * until the wake-up challenges are done: squats counted by the phone, the light on (the light
  * sensor must see it) and cold water on the face (proved with a code stuck by the washbasin).
  *
- * While you do them it goes quiet by itself (after every squat, after each challenge, while
- * scanning), and there are a few one-minute silences for walking to the light or the bathroom.
+ * While you do them it goes quiet by itself (after every squat, while scanning), each finished
+ * challenge adds [BONUS_SECONDS] to the silence, and there are a few one-minute silences for walking to the light or the bathroom.
  * Leave the screen and it comes back. After [GIVE_UP_MS] it gives up, so it never rings forever.
  */
 object WakeMission {
 
     const val LIGHT_LUX = 40f
     private const val QUIET_AFTER_REP_MS = 12_000L
-    private const val QUIET_AFTER_DONE_MS = 8_000L
+    /** Extra silence for each finished challenge, on top of what is left. */
+    const val BONUS_SECONDS = 30
+    private const val SHOW_BONUS_MS = 4_000L
     private const val QUIET_WHILE_SCANNING_MS = 25_000L
     private const val GIVE_UP_MS = 30 * 60_000L
     private const val BRING_BACK_EVERY_MS = 10_000L
@@ -38,7 +40,8 @@ object WakeMission {
     private val handler = Handler(Looper.getMainLooper())
     private var appContext: Context? = null
     private var player: MediaPlayer? = null
-    private var quietUntil = 0L
+    private val quietTime = QuietTime()
+    private var rewardedAt = 0L
     private var lastBroughtBack = 0L
     private var volumeFloor = -1
     private var running = false
@@ -93,7 +96,10 @@ object WakeMission {
     }
 
     /** Milliseconds of silence left (0 = ringing). */
-    fun quietLeft(now: Long = System.currentTimeMillis()) = (quietUntil - now).coerceAtLeast(0)
+    fun quietLeft(now: Long = System.currentTimeMillis()) = quietTime.left(now)
+
+    /** A challenge was finished just now: its extra seconds are worth showing. */
+    fun justRewarded(now: Long = System.currentTimeMillis()) = now - rewardedAt < SHOW_BONUS_MS
 
     /** After the alarm is dismissed with its code ([alarmId] null = «Probar»). */
     fun start(context: Context, alarmId: Long?, test: Boolean = false) {
@@ -110,7 +116,8 @@ object WakeMission {
         prefs.missionLightDone = false
         prefs.missionWaterDone = false
         prefs.missionExtrasDone = emptySet()
-        quietUntil = 0L
+        quietTime.clear()
+        rewardedAt = 0L
         volumeFloor = -1
         resume(context)
     }
@@ -154,29 +161,37 @@ object WakeMission {
     fun mute(context: Context): Boolean {
         val prefs = PlusPrefs(context)
         if (!Hush.take(prefs)) return false
-        quiet(prefs.missionMuteSeconds * 1000L)
+        quietTime.earn(prefs.missionMuteSeconds * 1000L, System.currentTimeMillis())
+        hushNow()
         return true
     }
 
     /** About to scan the washbasin code: quiet so the camera is not a fight. */
     fun onScanning() = quiet(QUIET_WHILE_SCANNING_MS)
 
+    /** The exercise camera opens: quiet while you place the phone and get into position. */
+    fun onCamera() = quiet(QUIET_WHILE_SCANNING_MS)
+
     /** Off to the washbasin (no code): quiet while you go and come back. */
     fun onWaterStart() = quiet(45_000L)
 
     fun onSquats(context: Context, total: Int) {
         val prefs = PlusPrefs(context)
-        if (total <= prefs.missionSquatsDone) return
+        val before = prefs.missionSquatsDone
+        if (total <= before) return
         prefs.missionSquatsDone = total
         quiet(QUIET_AFTER_REP_MS)
+        if (squatsNeeded(prefs) in (before + 1)..total) reward()
         check(context)
     }
 
     fun onPushups(context: Context, total: Int) {
         val prefs = PlusPrefs(context)
-        if (total <= prefs.missionPushupsDone) return
+        val before = prefs.missionPushupsDone
+        if (total <= before) return
         prefs.missionPushupsDone = total
         quiet(QUIET_AFTER_REP_MS)
+        if (pushupsNeeded(prefs) in (before + 1)..total) reward()
         check(context)
     }
 
@@ -189,9 +204,11 @@ object WakeMission {
 
     fun onHamstrings(context: Context, total: Int) {
         val prefs = PlusPrefs(context)
-        if (total <= prefs.missionHamstringsDone) return
+        val before = prefs.missionHamstringsDone
+        if (total <= before) return
         prefs.missionHamstringsDone = total
         quiet(QUIET_AFTER_REP_MS)
+        if (hamstringsNeeded(prefs) in (before + 1)..total) reward()
         check(context)
     }
 
@@ -213,14 +230,15 @@ object WakeMission {
         val prefs = PlusPrefs(context)
         if (prefs.missionLightDone) return
         prefs.missionLightDone = true
-        quiet(QUIET_AFTER_DONE_MS)
+        reward()
         check(context)
     }
 
     fun onWater(context: Context) {
         val prefs = PlusPrefs(context)
+        if (prefs.missionWaterDone) return
         prefs.missionWaterDone = true
-        quiet(QUIET_AFTER_DONE_MS)
+        reward()
         check(context)
     }
 
@@ -243,13 +261,24 @@ object WakeMission {
         if (extra.key in prefs.missionExtrasDone) return
         prefs.missionExtrasDone = prefs.missionExtrasDone + extra.key
         if (extra == Extra.CREED) Creed.markRead(prefs)
-        quietUntil = 0L
-        quiet(QUIET_AFTER_DONE_MS)
+        quietTime.endLoan()
+        reward()
         check(context)
     }
 
     private fun quiet(ms: Long) {
-        quietUntil = maxOf(quietUntil, System.currentTimeMillis() + ms)
+        quietTime.lend(ms, System.currentTimeMillis())
+        hushNow()
+    }
+
+    private fun reward() {
+        val now = System.currentTimeMillis()
+        quietTime.earn(BONUS_SECONDS * 1000L, now)
+        rewardedAt = now
+        hushNow()
+    }
+
+    private fun hushNow() {
         pauseSound()
         version.value++
     }
@@ -289,7 +318,7 @@ object WakeMission {
                 complete(ctx)
                 return stop()
             }
-            if (now < quietUntil || inCall(ctx)) {
+            if (now < quietTime.until || inCall(ctx)) {
                 // A call (an emergency one too) always wins: no sound and no coming back over it.
                 pauseSound()
             } else {

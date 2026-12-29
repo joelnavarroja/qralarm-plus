@@ -50,6 +50,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -59,14 +60,15 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.sweak.qralarm.core.designsystem.theme.QRAlarmTheme
 import com.sweak.qralarm.plus.mind.Soundscape
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeout
 import java.io.ByteArrayOutputStream
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -82,7 +84,11 @@ enum class AiExercise(
     val down: String,
     val none: String,
     val upLabel: String,
-    val downLabel: String
+    val downLabel: String,
+    /** The phone sees the whole body better on its side (true) or standing up. */
+    val landscape: Boolean = false,
+    /** How often a photo is taken: fast exercises need more, or whole reps go by unseen. */
+    val everyMs: Long = 650
 ) {
     TIBIAL(
         "tibial",
@@ -114,13 +120,16 @@ enum class AiExercise(
         "pushups",
         "Flexiones",
         "flexiones",
-        "Apoya el móvil de pie contra algo, en el suelo, a 1,5–2 m y de lado: que se te vea entero.",
+        "Pon el móvil en horizontal, en el suelo y apoyado contra la pared, con la pantalla hacia ti. " +
+            "Tú de lado, a 1,5–2 m: que se te vea de la cabeza a los pies. Baja del todo y sube, sin prisa.",
         "Side photo of a person who may be doing push-ups on the floor. Which position is the person in?",
         "High push-up position: arms straight, body straight, supported on hands and toes",
         "Low push-up position: elbows bent, chest close to the floor",
         "Nobody in a push-up position (standing, sitting, lying without using the hands, or nobody visible)",
         "Arriba",
-        "Abajo"
+        "Abajo",
+        landscape = true,
+        everyMs = 350
     );
 
     fun provider(context: Context) =
@@ -143,6 +152,14 @@ class AiExerciseActivity : ComponentActivity() {
     private val analysisExecutor = Executors.newSingleThreadExecutor()
     @Volatile private var pending: CompletableDeferred<ByteArray>? = null
     private var cameraProvider: ProcessCameraProvider? = null
+    private var analysis: ImageAnalysis? = null
+    private var rotation by mutableIntStateOf(android.view.Surface.ROTATION_0)
+    private val rotationListener by lazy {
+        phoneRotationListener(this) {
+            rotation = it
+            analysis?.targetRotation = it
+        }
+    }
     private var job: Job? = null
     private lateinit var exercise: AiExercise
     private var target = 10
@@ -186,6 +203,16 @@ class AiExerciseActivity : ComponentActivity() {
         } else askCamera.launch(Manifest.permission.CAMERA)
     }
 
+    override fun onStart() {
+        super.onStart()
+        rotationListener.enable()
+    }
+
+    override fun onStop() {
+        rotationListener.disable()
+        super.onStop()
+    }
+
     override fun onDestroy() {
         job?.cancel()
         analysisExecutor.shutdown()
@@ -199,7 +226,9 @@ class AiExerciseActivity : ComponentActivity() {
             val preview = Preview.Builder().build().apply { setSurfaceProvider { surfaceRequest = it } }
             val analysis = ImageAnalysis.Builder()
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                .setTargetRotation(rotation)
                 .build()
+            this.analysis = analysis
             analysis.setAnalyzer(analysisExecutor) { image ->
                 try {
                     val want = pending
@@ -232,46 +261,42 @@ class AiExerciseActivity : ComponentActivity() {
                 delay(1000)
             }
             phase = Phase.RUNNING
-            val detector = PoseCounter(requireUpright = exercise == AiExercise.HAMSTRINGS)
-            var failures = 0
-            while (isActive && reps < target && shots < MAX_SHOTS && failures < 5) {
-                val started = SystemClock.elapsedRealtime()
-                val frame = CompletableDeferred<ByteArray>().also { pending = it }
-                val jpeg = withTimeoutOrNull(3000) { frame.await() }
-                pending = null
-                if (jpeg == null) {
-                    failures++
-                    error = "La cámara no da imagen"
-                    continue
-                }
-                try {
-                    val a = withContext(Dispatchers.IO) {
-                        VisionAi.choose(provider, key, jpeg, exercise.instructions, exercise.criteria)
+            try {
+                watchReps(
+                    exercise,
+                    clock = SystemClock::elapsedRealtime,
+                    frame = {
+                        val photo = CompletableDeferred<ByteArray>().also { pending = it }
+                        withTimeout(3500) { photo.await() }
+                    },
+                    ask = { photo ->
+                        withTimeout(15000) {
+                            runInterruptible(Dispatchers.IO) {
+                                VisionAi.choose(provider, key, photo, exercise.instructions, exercise.criteria)
+                            }
+                        }
                     }
-                    failures = 0
-                    error = null
+                ) { a, counted, _ ->
                     shots++
                     tokens += a.inputTokens
                     lastMs = a.millis
                     model = a.model
                     label = a.choice
                     confidence = a.confidence
-                    if (detector.sample(a.choice, a.confidence, started)) {
+                    if (counted) {
                         reps++
                         onRep()
                     }
-                } catch (e: VisionAi.AiError) {
-                    error = e.message
-                    if (e.code in setOf(401, 402, 403)) break
-                    failures++
-                    delay(1500)
-                } catch (_: Exception) {
-                    error = "Sin conexión con ${provider.title}"
-                    failures++
-                    delay(1500)
+                    reps < target && shots < MAX_SHOTS
                 }
-                val wait = 500 - (SystemClock.elapsedRealtime() - started)
-                if (wait > 0) delay(wait)
+            } catch (_: TimeoutCancellationException) {
+                error = "La cámara o la IA no responde"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: VisionAi.AiError) {
+                error = e.message
+            } catch (_: Exception) {
+                error = "Sin conexión con ${provider.title}"
             }
             phase = Phase.DONE
             if (reps >= target) Soundscape.fanfare()
@@ -340,10 +365,12 @@ class AiExerciseActivity : ComponentActivity() {
     @androidx.compose.runtime.Composable
     private fun Setup() {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(if (exercise.landscape) "Móvil en horizontal" else "Móvil en vertical", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(8.dp))
             Text(exercise.setup, color = Color.White, textAlign = TextAlign.Center)
             Spacer(Modifier.height(12.dp))
             Text(
-                "Mantén cada posición un segundo: la IA mira una foto cada segundo más o menos. " +
+                "La IA mira varias fotos por segundo. " +
                     "Las fotos se envían a ${provider.title} y no se guardan en el móvil.",
                 color = Color.White.copy(alpha = 0.75f),
                 style = MaterialTheme.typography.bodySmall,
@@ -365,7 +392,7 @@ class AiExerciseActivity : ComponentActivity() {
 
     @androidx.compose.runtime.Composable
     private fun Big(value: String, caption: String) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.rotate(textDegrees(rotation)), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(value, color = Color.White, fontSize = 96.sp, fontWeight = FontWeight.Black)
             Text(caption, color = Color.White, style = MaterialTheme.typography.titleMedium)
         }
@@ -420,7 +447,7 @@ class AiExerciseActivity : ComponentActivity() {
     companion object {
         private const val EXTRA_EXERCISE = "exercise"
         private const val EXTRA_TARGET = "target"
-        private const val MAX_SHOTS = 200
+        private const val MAX_SHOTS = 600
 
         fun start(context: Context, exercise: AiExercise, target: Int = 10) {
             context.startActivity(

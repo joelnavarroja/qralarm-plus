@@ -22,6 +22,20 @@ class PoseCounterTest {
         assertFalse(detector.sample("up", 0.9, 3000))
     }
 
+    @Test fun aBlurHalfwayKeepsTheRep() {
+        detector.sample("down", 0.9, 0)
+        assertFalse(detector.sample("none", 0.9, 350))
+        assertFalse(detector.sample("up", 0.3, 700))
+        assertTrue(detector.sample("up", 0.9, 1050))
+    }
+
+    @Test fun hesitationIsNotTwoReps() {
+        detector.sample("down", 0.9, 0)
+        assertTrue(detector.sample("up", 0.9, 400))
+        detector.sample("down", 0.9, 600)
+        assertFalse(detector.sample("up", 0.9, 900))
+    }
+
     @Test fun noPartialOrUncertainReps() {
         detector.sample("down", 0.9, 0)
         detector.sample("none", 0.9, 800)

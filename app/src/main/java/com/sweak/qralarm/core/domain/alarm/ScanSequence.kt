@@ -39,6 +39,10 @@ object CodePolicy {
     var legacyCodes: (Long, Code?) -> List<Code> = { _, _ -> emptyList() }
     var travelOverride: () -> ScanSequence? = { null }
 
+    /** What the open scanner is asking for right now (null: no scanner open). */
+    @Volatile
+    var scanning: String? = null
+
     fun sequence(alarm: Alarm): ScanSequence {
         travelOverride()?.let { return it }
         val codes = alarm.requiredCodes

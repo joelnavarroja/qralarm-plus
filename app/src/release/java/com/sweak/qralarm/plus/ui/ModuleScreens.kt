@@ -735,7 +735,7 @@ private fun MissionSettings(scope: ModuleScope) {
             prefs.missionEnabled,
             editable || !prefs.missionEnabled,
             "Al escanear el código sigue sonando hasta que haces los retos. Mientras los haces se calla " +
-                "sola un rato después de cada sentadilla y de cada reto."
+                "sola un rato, y cada reto completado suma ${com.sweak.qralarm.plus.wake.WakeMission.BONUS_SECONDS} s de silencio."
         ) { prefs.missionEnabled = it; scope.refresh() }
         if (prefs.missionEnabled) {
             RowDivider()
@@ -792,6 +792,8 @@ private fun MissionSettings(scope: ModuleScope) {
                                 Text(exercise.setup)
                                 com.sweak.qralarm.plus.vision.ExerciseCamera(
                                     exercise = exercise,
+                                    count = count,
+                                    target = 3,
                                     onRep = { count++ }, onSkip = { testExercise = null }
                                 )
                             } else Text("¡Prueba completada!")

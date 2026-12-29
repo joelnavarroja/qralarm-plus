@@ -3,6 +3,7 @@ package com.sweak.qralarm.plus.vision
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.SystemClock
+import android.view.Surface
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -17,53 +18,72 @@ import androidx.camera.viewfinder.core.ImplementationMode
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.StayCurrentLandscape
+import androidx.compose.material.icons.rounded.StayCurrentPortrait
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.channels.Channel
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** A missing key, denied camera or unavailable provider must never trap a ringing alarm. */
+private const val MAX_SESSION_MS = 5 * 60_000L
+private const val NO_REPS_MS = 45_000L
+
+/**
+ * An exercise counted with the camera: how to place the phone and «Empezar»; only then does the
+ * camera open, full screen. A missing key, denied camera or unavailable provider must never trap a
+ * ringing alarm: the challenge is skipped.
+ */
 @Composable
-internal fun ExerciseCamera(exercise: AiExercise, onRep: () -> Unit, onSkip: () -> Unit) {
+internal fun ExerciseCamera(
+    exercise: AiExercise,
+    count: Int,
+    target: Int,
+    onRep: () -> Unit,
+    onSkip: () -> Unit,
+    onStart: () -> Unit = {}
+) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val lifecycle by owner.lifecycle.currentStateAsState()
     val provider = remember { runCatching { exercise.provider(context) }.getOrNull() }
     val key = remember { provider?.let { runCatching { VisionAi.key(context, it) }.getOrNull() } }
     val skip by rememberUpdatedState(onSkip)
-    val rep by rememberUpdatedState(onRep)
     var failure by remember { mutableStateOf<String?>(null) }
-    var requested by rememberSaveable { mutableStateOf(false) }
-    var allowed by remember { mutableStateOf(false) }
-    val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        allowed = it
-        if (!it) failure = "Sin permiso de cámara"
+    var running by remember { mutableStateOf(false) }
+    var asking by remember { mutableStateOf(false) }
+    val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        asking = false
+        if (granted) {
+            running = true
+            onStart()
+        } else failure = "Sin permiso de cámara"
     }
     LaunchedEffect(lifecycle) {
-        if (lifecycle != Lifecycle.State.RESUMED) return@LaunchedEffect
-        if (provider == null || key == null) {
+        // Leaving the foreground ends the session. Returning requires a fresh tap to send photos.
+        if (lifecycle != Lifecycle.State.RESUMED) {
+            if (!asking) running = false
+        } else if (provider == null || key == null) {
             failure = "Falta la clave de ${provider?.title ?: "IA"} en Retos"
-        } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
-            PackageManager.PERMISSION_GRANTED) {
-            allowed = true
-        } else if (!requested) {
-            requested = true
-            request.launch(Manifest.permission.CAMERA)
-        } else if (allowed) failure = "Sin permiso de cámara"
+        }
     }
     if (failure != null) {
         LaunchedEffect(Unit) {
@@ -72,121 +92,225 @@ internal fun ExerciseCamera(exercise: AiExercise, onRep: () -> Unit, onSkip: () 
         }
         return
     }
-    if (!allowed || provider == null || key == null || lifecycle != Lifecycle.State.RESUMED) return
+    if (provider == null || key == null) return
 
-    // Leaving the foreground disposes the session. Returning requires a fresh tap to send photos.
-    key(owner) {
-        var running by remember { mutableStateOf(false) }
-        var front by remember { mutableStateOf(true) }
-        var surface by remember { mutableStateOf<SurfaceRequest?>(null) }
-        var cue by remember { mutableStateOf("Abriendo cámara…") }
-        var ready by remember { mutableStateOf(false) }
-        LaunchedEffect(owner, front) {
-            val preview = Preview.Builder().build()
-            val analysis = ImageAnalysis.Builder()
-                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
-            val executor = Executors.newSingleThreadExecutor()
-            val frames = Channel<ByteArray>(Channel.CONFLATED)
-            val requestedFrame = AtomicBoolean(false)
-            val first = CompletableDeferred<Unit>()
-            var cameras: ProcessCameraProvider? = null
-            try {
-                withTimeout(8000) {
-                    val camera = ProcessCameraProvider.awaitInstance(context)
-                    cameras = camera
-                    preview.setSurfaceProvider { surface = it }
-                    analysis.setAnalyzer(executor) { image ->
-                        image.use {
-                            first.complete(Unit)
-                            if (requestedFrame.compareAndSet(true, false)) {
-                                runCatching { toJpeg(it) }.getOrNull()?.let { bytes -> frames.trySend(bytes) }
-                            }
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Icon(
+                if (exercise.landscape) Icons.Rounded.StayCurrentLandscape else Icons.Rounded.StayCurrentPortrait,
+                contentDescription = null,
+                modifier = Modifier.size(48.dp)
+            )
+            Spacer(Modifier.width(12.dp))
+            Text(
+                if (exercise.landscape) "Móvil en horizontal" else "Móvil en vertical",
+                fontWeight = FontWeight.Bold,
+                fontSize = 18.sp
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Al empezar se enviarán fotos a ${provider.title} y se consumirá saldo.",
+            style = MaterialTheme.typography.bodySmall
+        )
+        Spacer(Modifier.height(8.dp))
+        Button(
+            onClick = {
+                if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                    running = true
+                    onStart()
+                } else {
+                    asking = true
+                    request.launch(Manifest.permission.CAMERA)
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Empezar", fontWeight = FontWeight.Bold) }
+    }
+
+    if (running && lifecycle == Lifecycle.State.RESUMED) Dialog(
+        onDismissRequest = { running = false },
+        properties = DialogProperties(
+            dismissOnClickOutside = false,
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        CameraSession(
+            exercise, provider, key, owner, count, target,
+            onRep = onRep,
+            onFail = { failure = it },
+            onExit = { running = false }
+        )
+    }
+}
+
+@Composable
+private fun CameraSession(
+    exercise: AiExercise,
+    provider: VisionAi.Provider,
+    key: String,
+    owner: LifecycleOwner,
+    count: Int,
+    target: Int,
+    onRep: () -> Unit,
+    onFail: (String) -> Unit,
+    onExit: () -> Unit
+) {
+    val context = LocalContext.current
+    val rep by rememberUpdatedState(onRep)
+    val fail by rememberUpdatedState(onFail)
+    var front by remember { mutableStateOf(true) }
+    var surface by remember { mutableStateOf<SurfaceRequest?>(null) }
+    var countdown by remember { mutableIntStateOf(0) }
+    var cue by remember { mutableStateOf("Abriendo cámara…") }
+    var rotation by remember { mutableIntStateOf(Surface.ROTATION_0) }
+    val analysis = remember(front) {
+        ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
+    }
+    DisposableEffect(Unit) {
+        val listener = phoneRotationListener(context) { rotation = it }
+        listener.enable()
+        onDispose { listener.disable() }
+    }
+    LaunchedEffect(analysis, rotation) { analysis.targetRotation = rotation }
+
+    LaunchedEffect(owner, front) {
+        val preview = Preview.Builder().build()
+        val executor = Executors.newSingleThreadExecutor()
+        val frames = Channel<ByteArray>(Channel.CONFLATED)
+        val wanted = AtomicBoolean(false)
+        val first = CompletableDeferred<Unit>()
+        var cameras: ProcessCameraProvider? = null
+        var watching = false
+        try {
+            withTimeout(8000) {
+                val camera = ProcessCameraProvider.awaitInstance(context)
+                cameras = camera
+                preview.setSurfaceProvider { surface = it }
+                analysis.setAnalyzer(executor) { image ->
+                    image.use {
+                        first.complete(Unit)
+                        if (wanted.compareAndSet(true, false)) {
+                            runCatching { toJpeg(it) }.getOrNull()?.let { bytes -> frames.trySend(bytes) }
                         }
                     }
-                    val lens = if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
-                    camera.bindToLifecycle(owner, lens, preview, analysis)
-                    first.await()
                 }
-                ready = true
-                cue = "Comprueba el encuadre"
-                snapshotFlow { running }.first { it }
-                for (second in 5 downTo 1) {
-                    cue = "Colócate · $second"
-                    delay(1000)
-                }
-                cue = "Comprobando la posición…"
-                val detector = PoseCounter(requireUpright = exercise == AiExercise.HAMSTRINGS)
-                var progressAt = SystemClock.elapsedRealtime()
-                repeat(if (exercise == AiExercise.HAMSTRINGS) 360 else 200) {
-                    val start = SystemClock.elapsedRealtime()
-                    requestedFrame.set(true)
-                    val photo = withTimeout(3500) { frames.receive() }
-                    val answer = withTimeout(15000) {
+                val lens = if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+                camera.bindToLifecycle(owner, lens, preview, analysis)
+                first.await()
+            }
+            cue = "Colócate"
+            for (second in 5 downTo 1) {
+                countdown = second
+                delay(1000)
+            }
+            countdown = 0
+            cue = "Buscándote…"
+            watching = true
+            val startedAt = SystemClock.elapsedRealtime()
+            var progressAt = startedAt
+            var stop: String? = null
+            watchReps(
+                exercise,
+                clock = SystemClock::elapsedRealtime,
+                frame = {
+                    wanted.set(true)
+                    withTimeout(3500) { frames.receive() }
+                },
+                ask = { photo ->
+                    withTimeout(15000) {
                         runInterruptible(Dispatchers.IO) {
                             VisionAi.choose(provider, key, photo, exercise.instructions, exercise.criteria)
                         }
                     }
-                    ensureActive()
-                    if (detector.sample(answer.choice, answer.confidence, start)) {
-                        progressAt = start
-                        rep()
-                    }
-                    cue = when {
-                        answer.confidence !in 0.5..1.0 -> "Mantén la posición un segundo"
-                        detector.needsUpright -> "Empieza de pie"
-                        answer.choice == "up" -> "Arriba · baja"
-                        answer.choice == "down" -> "Abajo · sube"
-                        else -> "No te veo · ajusta el encuadre"
-                    }
-                    if (start - progressAt >= 45000L) {
-                        failure = "La IA no detecta repeticiones"
-                        return@LaunchedEffect
-                    }
-                    delay((650 - (SystemClock.elapsedRealtime() - start)).coerceAtLeast(0))
                 }
-                failure = "Límite de fotos alcanzado"
-            } catch (_: TimeoutCancellationException) {
-                failure = "La cámara o la IA no responde"
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: VisionAi.AiError) {
-                failure = when (e.code) {
+            ) { answer, counted, counter ->
+                val now = SystemClock.elapsedRealtime()
+                if (counted) {
+                    progressAt = now
+                    rep()
+                }
+                cue = when {
+                    answer.choice != "up" && answer.choice != "down" -> "No te veo entero: aléjate o gira el móvil"
+                    answer.confidence !in 0.5..1.0 -> "Sigue…"
+                    counter.needsUpright -> "Empieza de pie"
+                    answer.choice == "up" -> "Baja"
+                    else -> "Sube"
+                }
+                if (now - progressAt >= NO_REPS_MS) stop = "La IA no detecta repeticiones"
+                else if (now - startedAt >= MAX_SESSION_MS) stop = "Límite de fotos alcanzado"
+                stop == null
+            }
+            stop?.let { fail(it) }
+        } catch (_: TimeoutCancellationException) {
+            fail("La cámara o la IA no responde")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: VisionAi.AiError) {
+            fail(
+                when (e.code) {
                     402 -> "Sin saldo"
                     401, 403 -> "Revisa la clave de IA"
                     429 -> "Sin saldo o límite de uso"
                     else -> "IA no disponible"
                 }
-            } catch (_: Exception) {
-                failure = if (running) "No se pudo consultar la IA" else "Cámara no disponible"
-            } finally {
-                analysis.clearAnalyzer()
-                cameras?.unbind(preview, analysis)
-                executor.shutdown()
-                frames.close()
-            }
+            )
+        } catch (_: Exception) {
+            fail(if (watching) "No se pudo consultar la IA" else "Cámara no disponible")
+        } finally {
+            analysis.clearAnalyzer()
+            cameras?.unbind(preview, analysis)
+            executor.shutdown()
+            frames.close()
         }
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.fillMaxWidth().height(190.dp).clip(RoundedCornerShape(16.dp)).background(Color.Black)) {
-                surface?.let {
-                    CameraXViewfinder(surfaceRequest = it, implementationMode = ImplementationMode.EMBEDDED,
-                        modifier = Modifier.fillMaxSize())
-                }
-                Text(cue, color = Color.White, modifier = Modifier.align(Alignment.BottomCenter)
-                    .fillMaxWidth().background(Color.Black.copy(alpha = 0.72f)).padding(8.dp),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-            }
-            if (!running) {
-                Text("Al empezar se enviarán fotos a " + provider.title + " y se consumirá saldo.",
-                    style = MaterialTheme.typography.bodySmall)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Button(enabled = ready, onClick = { running = true }) { Text("Empezar") }
-                    TextButton(enabled = ready, onClick = {
-                        surface = null
-                        ready = false
-                        front = !front
-                    }) { Text("Girar cámara") }
-                }
-            }
+    }
+
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        surface?.let {
+            CameraXViewfinder(
+                surfaceRequest = it,
+                implementationMode = ImplementationMode.EMBEDDED,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+        // Readable from the floor, also with the phone on its side.
+        Column(
+            Modifier
+                .align(Alignment.Center)
+                .rotate(textDegrees(rotation))
+                .width(300.dp)
+                .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(28.dp))
+                .padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                if (countdown > 0) "$countdown" else "$count / $target",
+                color = Color.White,
+                fontSize = 84.sp,
+                fontWeight = FontWeight.Black,
+                maxLines = 1
+            )
+            Text(cue, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            val lying = rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270
+            if (countdown > 0 && lying != exercise.landscape) Text(
+                if (exercise.landscape) "Mejor con el móvil en horizontal" else "Mejor con el móvil en vertical",
+                color = Color(0xFFFFD27F),
+                fontSize = 18.sp,
+                textAlign = TextAlign.Center
+            )
+        }
+        Row(
+            Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            FilledTonalButton(onClick = {
+                surface = null
+                countdown = 0
+                cue = "Abriendo cámara…"
+                front = !front
+            }) { Text("Girar cámara") }
+            FilledTonalButton(onClick = onExit) { Text("Salir") }
         }
     }
 }
