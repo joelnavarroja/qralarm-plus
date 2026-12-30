@@ -144,7 +144,7 @@ class SquatDetector(private val onRep: () -> Unit) {
 
     /** For the screen only: the count does not depend on it. */
     enum class Phase(val label: String) {
-        STILL("Listo: baja"), DOWN("Bajando"), UP("Subiendo")
+        STILL("Listo, baja"), DOWN("Bajando"), UP("Subiendo")
     }
 
     val phase: Phase get() {

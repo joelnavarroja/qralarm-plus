@@ -46,4 +46,13 @@ class AwayStepTest {
         assertThat(seen.toList()).containsExactly(SquatDetector.Phase.STILL, SquatDetector.Phase.DOWN, SquatDetector.Phase.UP)
         assertThat(detector.phase).isEqualTo(SquatDetector.Phase.STILL)
     }
+
+    @Test
+    fun `a stray tap on the way out does not skip the gym`() {
+        val start = 1_800_000_000_000L
+        assertThat(isGone(start, awayAt = 0, now = start + 60_000)).isFalse()
+        assertThat(isGone(start, awayAt = start - 24 * hour, now = start + 60_000)).isFalse()
+        assertThat(isGone(start, awayAt = start + 5_000, now = start + 60_000)).isTrue()
+        assertThat(isGone(start, awayAt = 0, now = start + hour)).isTrue()
+    }
 }

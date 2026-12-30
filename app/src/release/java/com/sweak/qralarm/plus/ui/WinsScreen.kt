@@ -83,21 +83,36 @@ internal fun dayLine(day: DayWins): String {
 
 /** A win with one single thing missing: «casi» is not a fail, it counts half. */
 @Composable
-internal fun AlmostLine(scope: ModuleScope, day: String, win: Win, label: String? = null, modifier: Modifier = Modifier) {
+internal fun AlmostLine(scope: ModuleScope, day: String, win: Win, title: Boolean = false, past: Boolean = false, modifier: Modifier = Modifier) {
     if (!win.canBeAlmost) return
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            (label?.let { "$it: " }.orEmpty()) + if (win.almost) "casi, cuenta la mitad" else "te falta solo una cosa",
-            style = MaterialTheme.typography.bodySmall,
-            color = if (win.almost) Ok else muted(),
-            modifier = Modifier.weight(1f)
-        )
+    // With large text the button drops under it instead of squeezing it.
+    androidx.compose.foundation.layout.FlowRow(
+        modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        itemVerticalAlignment = Alignment.CenterVertically
+    ) {
+        Column {
+            if (title) Text(win.kind.title, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                if (win.almost) "Casi: cuenta la mitad" else if (past) "Te faltó solo una cosa" else "Te falta solo una cosa",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (win.almost) Ok else muted()
+            )
+        }
         TextButton(colors = dialogButtonColors(), onClick = {
             Wins.setAlmost(scope.prefs, day, win.kind, !win.almost)
             scope.refresh()
         }) { Text(if (win.almost) "Quitar" else "Contar como casi") }
     }
 }
+
+/** A «casi»: half full, so it is told apart by its shape and not only by its shade. */
+private val HalfFull = androidx.compose.ui.graphics.Brush.verticalGradient(
+    0f to androidx.compose.ui.graphics.Color.Transparent,
+    0.5f to androidx.compose.ui.graphics.Color.Transparent,
+    0.5f to Ok,
+    1f to Ok
+)
 
 /** A win as a round badge: lit when done, outlined when still to do, faint when it does not count today. */
 @Composable
@@ -109,7 +124,7 @@ private fun WinBadge(win: Win, size: Int = 40) {
             .then(
                 when {
                     win.applies && win.done -> Modifier.background(Ok, CircleShape)
-                    win.almost -> Modifier.background(Ok.copy(alpha = 0.35f), CircleShape).border(1.5.dp, Ok, CircleShape)
+                    win.almost -> Modifier.background(HalfFull, CircleShape).border(1.5.dp, Ok, CircleShape)
                     win.applies -> Modifier.border(1.5.dp, content.copy(alpha = 0.55f), CircleShape)
                     else -> Modifier.background(content.copy(alpha = 0.05f), CircleShape)
                 }
@@ -118,7 +133,12 @@ private fun WinBadge(win: Win, size: Int = 40) {
     ) {
         Icon(
             win.kind.icon(),
-            contentDescription = win.kind.title,
+            contentDescription = win.kind.title + when {
+                win.applies && win.done -> ": hecho"
+                win.almost -> ": casi"
+                win.applies -> ": pendiente"
+                else -> ": hoy no cuenta"
+            },
             tint = when {
                 win.applies && win.done -> Color.White
                 win.applies -> content
@@ -154,11 +174,14 @@ internal fun WinsCard(scope: ModuleScope) {
                 }
                 Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = muted())
             }
-            Row(
+            // In one line; in two when large text would make the names run into each other.
+            val config = androidx.compose.ui.platform.LocalConfiguration.current
+            val perRow = if (config.screenWidthDp / config.fontScale < 310) 4 else today.wins.size.coerceAtLeast(1)
+            today.wins.chunked(perRow).forEach { wins -> Row(
                 Modifier.fillMaxWidth().padding(top = 14.dp),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                today.wins.forEach { win ->
+                wins.forEach { win ->
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
                         WinBadge(win)
                         Text(
@@ -172,7 +195,8 @@ internal fun WinsCard(scope: ModuleScope) {
                         )
                     }
                 }
-            }
+                repeat(perRow - wins.size) { Spacer(Modifier.weight(1f)) }
+            } }
             Text(
                 dayLine(today),
                 style = MaterialTheme.typography.bodyMedium,
@@ -222,7 +246,7 @@ internal fun WinsScreen(scope: ModuleScope) {
                 today.wins.forEachIndexed { index, win ->
                     if (index > 0) RowDivider()
                     Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = if (win.canBeAlmost) 0.dp else 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         WinBadge(win, size = 36)
@@ -238,7 +262,6 @@ internal fun WinsScreen(scope: ModuleScope) {
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (win.applies && win.done) Ok else muted()
                             )
-                            AlmostLine(scope, today.day, win)
                         }
                         val action = when {
                             win.done -> null
@@ -253,12 +276,14 @@ internal fun WinsScreen(scope: ModuleScope) {
                             TextButton(colors = dialogButtonColors(), onClick = action.second) { Text(action.first) }
                         }
                     }
+                    // Its own line, in step with the texts and the buttons above.
+                    AlmostLine(scope, today.day, win, modifier = Modifier.padding(start = 66.dp, end = 16.dp, bottom = 4.dp))
                 }
                 Text(
                     dayLine(today),
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (today.won) Ok else muted(),
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp)
                 )
             }
         }
@@ -268,7 +293,10 @@ internal fun WinsScreen(scope: ModuleScope) {
         val close = yesterday.wins.filter { it.canBeAlmost }
         if (close.isNotEmpty()) item {
             SettingsGroup("Ayer, por poco") {
-                close.forEach { AlmostLine(scope, yesterday.day, it, it.kind.title, Modifier.padding(start = 16.dp, end = 8.dp)) }
+                close.forEachIndexed { i, win ->
+                    if (i > 0) RowDivider()
+                    AlmostLine(scope, yesterday.day, win, title = true, past = true, modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp))
+                }
             }
         }
 
@@ -338,7 +366,7 @@ private fun Dot(applies: Boolean, done: Boolean, size: Int, almost: Boolean = fa
             .then(
                 when {
                     applies && done -> Modifier.background(Ok, CircleShape)
-                    almost -> Modifier.background(Ok.copy(alpha = 0.35f), CircleShape).border(1.5.dp, Ok, CircleShape)
+                    almost -> Modifier.background(HalfFull, CircleShape).border(1.5.dp, Ok, CircleShape)
                     applies -> Modifier.border(1.5.dp, content.copy(alpha = 0.5f), CircleShape)
                     else -> Modifier.background(content.copy(alpha = 0.08f), CircleShape)
                 }

@@ -254,7 +254,7 @@ private fun CameraSession(
                     rep()
                 }
                 cue = when {
-                    answer.choice != "up" && answer.choice != "down" -> "No te veo entero: aléjate o gira el móvil"
+                    answer.choice != "up" && answer.choice != "down" -> "Aléjate o gira el móvil"
                     answer.confidence !in 0.5..1.0 -> "Sigue…"
                     counter.needsUpright -> "Empieza de pie"
                     answer.choice == "up" -> "Baja"
@@ -297,9 +297,51 @@ private fun CameraSession(
                 modifier = Modifier.fillMaxSize()
             )
         }
-        val status = PoseStatus.of(pose, confidence)
-        // A frame seen at a glance from the floor: green or yellow, it sees you; red, it does not.
-        if (watched) Box(Modifier.fillMaxSize().border(10.dp, status.color))
+        val lying = rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270
+        CameraPanel(
+            exercise, count, target, countdown, cue,
+            status = if (watched) PoseStatus.of(pose, confidence) else null,
+            confidence = confidence,
+            flash = flash,
+            rotation = rotation,
+            hint = if (countdown > 0 && lying != exercise.landscape) {
+                if (exercise.landscape) "Mejor con el móvil en horizontal" else "Mejor con el móvil en vertical"
+            } else null
+        )
+        Row(
+            Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            FilledTonalButton(onClick = {
+                surface = null
+                countdown = 0
+                cue = "Abriendo cámara…"
+                front = !front
+            }) { Text("Girar cámara") }
+            FilledTonalButton(onClick = onExit) { Text("Salir") }
+        }
+    }
+}
+
+/** What is read from the floor over the camera: the count, whether it sees you and what to do next. */
+@Composable
+internal fun CameraPanel(
+    exercise: AiExercise,
+    count: Int,
+    target: Int,
+    countdown: Int,
+    cue: String,
+    /** Null while it is not watching yet. */
+    status: PoseStatus?,
+    confidence: Double,
+    flash: Boolean,
+    rotation: Int,
+    hint: String?
+) {
+    val seen = status?.takeIf { it != PoseStatus.LOOKING }
+    Box(Modifier.fillMaxSize()) {
+        // A frame seen at a glance: green or yellow, it sees you; orange, badly; red, not at all.
+        if (seen != null) Box(Modifier.fillMaxSize().border(10.dp, seen.color))
         // Readable from the floor, also with the phone on its side.
         Column(
             Modifier
@@ -317,7 +359,7 @@ private fun CameraSession(
                 fontWeight = FontWeight.Black,
                 maxLines = 1
             )
-            if (watched) {
+            if (status != null) {
                 LinearProgressIndicator(
                     progress = { (count.toFloat() / target.coerceAtLeast(1)).coerceIn(0f, 1f) },
                     color = PoseStatus.UP.color,
@@ -325,29 +367,18 @@ private fun CameraSession(
                     modifier = Modifier.fillMaxWidth().height(8.dp)
                 )
                 Spacer(Modifier.height(12.dp))
-                StatusPill(status.text(exercise, confidence), status.color, 18.sp)
+            }
+            if (seen != null) {
+                StatusPill(seen.text(exercise, confidence, brief = true), seen.color, 18.sp)
                 Spacer(Modifier.height(8.dp))
             }
             Text(cue, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-            val lying = rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270
-            if (countdown > 0 && lying != exercise.landscape) Text(
-                if (exercise.landscape) "Mejor con el móvil en horizontal" else "Mejor con el móvil en vertical",
+            if (hint != null) Text(
+                hint,
                 color = Color(0xFFFFD27F),
                 fontSize = 18.sp,
                 textAlign = TextAlign.Center
             )
-        }
-        Row(
-            Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            FilledTonalButton(onClick = {
-                surface = null
-                countdown = 0
-                cue = "Abriendo cámara…"
-                front = !front
-            }) { Text("Girar cámara") }
-            FilledTonalButton(onClick = onExit) { Text("Salir") }
         }
     }
 }

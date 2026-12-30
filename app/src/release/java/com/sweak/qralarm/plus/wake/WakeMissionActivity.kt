@@ -30,12 +30,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.LocalDrink
 import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.SelfImprovement
+import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Button
@@ -259,7 +262,7 @@ private fun MissionScreen(onClose: () -> Unit) {
                     progress = squats.toFloat() / squatsNeeded,
                     status = "$squats / $squatsNeeded"
                 ) {
-                    if (active && !noCounter) SquatPill(phase)
+                    if (active && !noCounter) Box(Modifier.fillMaxWidth()) { SquatPhase(phase) }
                 }
             }
             if (pushupsNeeded > 0) {
@@ -431,15 +434,28 @@ private fun MissionScreen(onClose: () -> Unit) {
     }
 }
 
-/** What the sensor notices right now: that it is following you, before the count moves. */
+/** What the sensor notices right now: that it is following you, before the count moves. Not a button, nor like one. */
 @Composable
-internal fun SquatPill(phase: com.sweak.qralarm.plus.routine.SquatDetector.Phase) {
-    val status = when (phase) {
+internal fun SquatPhase(phase: com.sweak.qralarm.plus.routine.SquatDetector.Phase, large: Boolean = false) {
+    val color = when (phase) {
         com.sweak.qralarm.plus.routine.SquatDetector.Phase.STILL -> com.sweak.qralarm.plus.vision.PoseStatus.LOOKING
         com.sweak.qralarm.plus.routine.SquatDetector.Phase.DOWN -> com.sweak.qralarm.plus.vision.PoseStatus.DOWN
         com.sweak.qralarm.plus.routine.SquatDetector.Phase.UP -> com.sweak.qralarm.plus.vision.PoseStatus.UP
+    }.color
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(
+            when (phase) {
+                com.sweak.qralarm.plus.routine.SquatDetector.Phase.STILL -> Icons.Rounded.Sensors
+                com.sweak.qralarm.plus.routine.SquatDetector.Phase.DOWN -> Icons.Rounded.ArrowDownward
+                com.sweak.qralarm.plus.routine.SquatDetector.Phase.UP -> Icons.Rounded.ArrowUpward
+            },
+            contentDescription = null,
+            tint = color,
+            modifier = Modifier.size(if (large) 32.dp else 22.dp)
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(phase.label, color = color, fontSize = if (large) 26.sp else 17.sp, fontWeight = FontWeight.Bold)
     }
-    com.sweak.qralarm.plus.vision.StatusPill(phase.label, status.color)
 }
 
 @Composable

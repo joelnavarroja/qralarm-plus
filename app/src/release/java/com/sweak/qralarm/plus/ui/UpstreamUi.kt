@@ -50,7 +50,13 @@ internal fun PlusTheme(content: @Composable () -> Unit) {
                     .fillMaxSize()
                     .background(Brush.verticalGradient(colors))
             ) {
-                if (sky != null && theme == AppTheme.CALM) CalmColors(content) else content()
+                if (sky != null && theme == AppTheme.CALM) CalmColors(content)
+                else if (sky != null) MaterialTheme(
+                    colorScheme = MaterialTheme.colorScheme.copy(outlineVariant = Color.White.copy(alpha = 0.5f)),
+                    typography = MaterialTheme.typography,
+                    content = content
+                )
+                else content()
             }
         }
     }
@@ -73,7 +79,8 @@ private fun CalmColors(content: @Composable () -> Unit) = MaterialTheme(
         surfaceContainerHighest = Color(0xFF26474F),
         onSurfaceVariant = Color(0xFFC3D2D3),
         outline = Color(0xFF7F9A9B),
-        outlineVariant = Color(0xFF3F5C60)
+        // The edge of chips and quiet buttons: it has to be seen on the warm end of the sky too.
+        outlineVariant = Color(0xFF9DB4B4)
     ),
     typography = MaterialTheme.typography,
     content = content

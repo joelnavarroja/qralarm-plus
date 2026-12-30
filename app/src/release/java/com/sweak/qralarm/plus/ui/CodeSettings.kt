@@ -208,7 +208,7 @@ internal fun savedLabel(value: String) = SavedCode(value, names()[value].orEmpty
 internal fun MyCodes() {
     var open by rememberSaveable { mutableStateOf(false) }
     OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
-        Text("Mis códigos · Guardar, comprobar o renombrar")
+        Text("Mis códigos · Guardar o comprobar")
     }
     if (open) CodePicker(onClose = { open = false })
 }

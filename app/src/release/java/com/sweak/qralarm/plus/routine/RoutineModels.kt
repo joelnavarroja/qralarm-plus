@@ -225,3 +225,6 @@ internal fun resumeWindowMs(step: RoutineStep?): Long = (if (step?.mode == StepM
 
 /** On the last of several steps: stopping there leaves one single thing undone. */
 internal fun stopIsAlmost(index: Int, total: Int) = total >= 2 && index == total - 1
+
+/** On a step out of home: gone since «Me voy», or since long enough ago to take it for granted. */
+internal fun isGone(stepSince: Long, awayAt: Long, now: Long) = awayAt >= stepSince || now - stepSince > 10 * 60_000L

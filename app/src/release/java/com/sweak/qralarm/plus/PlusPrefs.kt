@@ -452,6 +452,10 @@ class PlusPrefs(context: Context) {
     var nightDoneAt: Long
         get() = sp.getLong("night_done_at", 0)
         set(v) = sp.edit { putLong("night_done_at", v) }
+    /** When «Me voy» was tapped on a step out of home (the gym): from then on, it waits for you to be back. */
+    var routineAwayAt: Long
+        get() = sp.getLong("routine_away_at", 0)
+        set(v) = sp.edit { putLong("routine_away_at", v) }
     /** Wins with one single thing missing, marked as «casi»: "day/KIND" (stats/Wins.kt). */
     var almostWins: Set<String>
         get() = sp.getStringSet("almost_wins", null) ?: emptySet()

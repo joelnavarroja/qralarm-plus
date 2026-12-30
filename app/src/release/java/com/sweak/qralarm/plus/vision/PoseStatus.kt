@@ -20,16 +20,16 @@ internal enum class PoseStatus(val color: Color) {
     DOWN(Color(0xFFFFD27F)),
     /** Seen, but not clearly enough to count. */
     UNSURE(Color(0xFFFFB26B)),
-    LOST(Color(0xFFFFB4A8));
+    LOST(Color(0xFFFF7A6B));
 
-    fun text(exercise: AiExercise, confidence: Double): String {
+    fun text(exercise: AiExercise, confidence: Double, brief: Boolean = false): String {
         val sure = " · ${(confidence.coerceIn(0.0, 1.0) * 100).toInt()} %"
         return when (this) {
             LOOKING -> "Mirando…"
             UP -> exercise.upLabel + sure
             DOWN -> exercise.downLabel + sure
             UNSURE -> "Te veo a medias$sure"
-            LOST -> "No te veo: ponte en la imagen"
+            LOST -> if (brief) "No te veo" else "No te veo: ponte en la imagen"
         }
     }
 

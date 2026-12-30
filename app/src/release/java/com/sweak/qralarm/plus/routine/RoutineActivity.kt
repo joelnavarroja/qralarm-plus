@@ -1,5 +1,12 @@
 package com.sweak.qralarm.plus.routine
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
+import androidx.compose.material3.LocalContentColor
 import com.sweak.qralarm.plus.ui.CreedEditor
 import com.sweak.qralarm.plus.mind.CreedPart
 import com.sweak.qralarm.plus.mind.Creed
@@ -111,7 +118,7 @@ private fun RoutineScreen(onClose: () -> Unit) {
     } else if (step.isMove) {
         MoveStep(snapshot, step, now, onStop = { confirmStop = true })
     } else if (step.mode == StepMode.AWAY) {
-        AwayStep(snapshot, step, onClose = onClose, onStop = { confirmStop = true })
+        AwayStep(snapshot, step, now, onClose = onClose, onStop = { confirmStop = true })
     } else if (step.mode == StepMode.PLAN) {
         PlanStep(snapshot, step, isLast, onStop = { confirmStop = true })
     } else if (step.mode == StepMode.CREED) {
@@ -378,42 +385,70 @@ private fun CreedStep(snapshot: RoutineEngine.Snapshot, step: RoutineStep, isLas
     }
 }
 
-/** Out (the gym): the routine waits, without a clock, and carries on when you are back. */
+/**
+ * Out (the gym): first «Me voy», and once gone «Ya he vuelto», so a stray tap on the way out does
+ * not skip it. The routine waits without a clock and carries on when you are back.
+ */
 @Composable
-private fun AwayStep(snapshot: RoutineEngine.Snapshot, step: RoutineStep, onClose: () -> Unit, onStop: () -> Unit) {
+private fun AwayStep(snapshot: RoutineEngine.Snapshot, step: RoutineStep, now: Long, onClose: () -> Unit, onStop: () -> Unit) {
     val context = LocalContext.current
+    val prefs = remember { PlusPrefs(context) }
     val next = remember(snapshot.index) { RoutineEngine.nextTitle(context) }
+    val gone = isGone(prefs.routineTouchedAt, prefs.routineAwayAt, now)
     Column(
         modifier = Modifier
             .fillMaxSize()
             .safeDrawingPadding()
             .padding(24.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("Paso ${snapshot.index + 1} de ${snapshot.total}", style = MaterialTheme.typography.labelLarge)
-            Spacer(Modifier.height(8.dp))
-            LinearProgressIndicator(progress = { (snapshot.index + 1f) / snapshot.total }, modifier = Modifier.fillMaxWidth())
-            Spacer(Modifier.height(56.dp))
-            Text(step.title, fontSize = 40.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+        Text("Paso ${snapshot.index + 1} de ${snapshot.total}", style = MaterialTheme.typography.labelLarge)
+        Spacer(Modifier.height(8.dp))
+        LinearProgressIndicator(progress = { (snapshot.index + 1f) / snapshot.total }, modifier = Modifier.fillMaxWidth())
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 24.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            androidx.compose.material3.Icon(
+                Icons.AutoMirrored.Rounded.DirectionsRun,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(72.dp)
+            )
             Spacer(Modifier.height(16.dp))
-            if (step.instructions.isNotBlank()) Text(step.instructions, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+            Text(step.title, fontSize = 40.sp, lineHeight = 46.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(16.dp))
+            Text(
+                if (gone) "Tu rutina te espera." else step.instructions.ifBlank { "La rutina te espera aquí." },
+                style = MaterialTheme.typography.titleMedium,
+                textAlign = TextAlign.Center
+            )
             if (next != null) {
-                Spacer(Modifier.height(12.dp))
-                Text("Al volver: $next", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(24.dp))
+                Text(
+                    "Al volver: $next",
+                    style = MaterialTheme.typography.titleMedium,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .background(LocalContentColor.current.copy(alpha = 0.10f), RoundedCornerShape(50))
+                        .padding(horizontal = 20.dp, vertical = 10.dp)
+                )
             }
         }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Button(onClick = { RoutineEngine.next(context) }, modifier = Modifier.fillMaxWidth().height(72.dp)) {
-                Text("Ya he vuelto", fontSize = 24.sp)
-            }
-            Spacer(Modifier.height(8.dp))
-            OutlinedButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text("Me voy · cerrar esta pantalla") }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(colors = dialogButtonColors(), onClick = { RoutineEngine.next(context) }) { Text("Hoy no toca") }
-                if (snapshot.canStop) TextButton(colors = dialogButtonColors(), onClick = onStop) { Text("Parar rutina") }
-            }
+        Button(
+            onClick = {
+                if (gone) RoutineEngine.next(context) else {
+                    prefs.routineAwayAt = System.currentTimeMillis()
+                    onClose()
+                }
+            },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp)
+        ) { Text(if (gone) "Ya he vuelto" else "Me voy", fontSize = 24.sp) }
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (!gone) TextButton(colors = dialogButtonColors(), onClick = { RoutineEngine.next(context) }) { Text("Hoy no toca") }
+            if (snapshot.canStop) TextButton(colors = dialogButtonColors(), onClick = onStop) { Text("Parar rutina") }
         }
     }
 }
@@ -580,7 +615,7 @@ private fun MoveStep(snapshot: RoutineEngine.Snapshot, step: RoutineStep, now: L
             )
             if (exercise == Exercise.SQUATS && available) {
                 Spacer(Modifier.height(12.dp))
-                com.sweak.qralarm.plus.wake.SquatPill(phase)
+                com.sweak.qralarm.plus.wake.SquatPhase(phase, large = true)
             }
             if (snapshot.endsAt > 0) {
                 val remaining = ((snapshot.endsAt - now) / 1000).coerceAtLeast(0)
