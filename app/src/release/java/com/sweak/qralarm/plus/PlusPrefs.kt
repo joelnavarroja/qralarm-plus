@@ -448,6 +448,14 @@ class PlusPrefs(context: Context) {
     var nightDoneDays: Set<String>
         get() = sp.getStringSet("night_done_days", null) ?: emptySet()
         set(v) = sp.edit { putStringSet("night_done_days", v) }
+    /** When the night routine was last finished: from then until the alarm, reminders make no noise. */
+    var nightDoneAt: Long
+        get() = sp.getLong("night_done_at", 0)
+        set(v) = sp.edit { putLong("night_done_at", v) }
+    /** Wins with one single thing missing, marked as «casi»: "day/KIND" (stats/Wins.kt). */
+    var almostWins: Set<String>
+        get() = sp.getStringSet("almost_wins", null) ?: emptySet()
+        set(v) = sp.edit { putStringSet("almost_wins", v) }
     /** Day the morning routine was finished before the alarm rang: that morning counts it done. */
     var earlyMorningDone: String
         get() = sp.getString("early_morning_done", "") ?: ""

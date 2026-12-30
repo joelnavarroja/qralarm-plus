@@ -30,6 +30,10 @@ import java.util.Calendar
 import java.util.UUID
 import kotlin.math.abs
 
+/** A small step of a goal: what to do first when the whole of it looks too big. */
+@Serializable
+data class SubStep(val id: String = UUID.randomUUID().toString(), val text: String, val done: Boolean = false)
+
 /** One of the day's goals, with the time it is planned for (optional). */
 @Serializable
 data class Goal(
@@ -37,9 +41,20 @@ data class Goal(
     val text: String = "",
     /** Minute of the day, or -1 for no set time. */
     val minute: Int = -1,
-    val done: Boolean = false
+    val done: Boolean = false,
+    /** Optional: the goal split into small steps, in order. */
+    val steps: List<SubStep> = emptyList(),
+    /** Left undone on another day and brought here. */
+    val missed: Boolean = false
 ) {
     val hasTime: Boolean get() = minute >= 0
+    val nextStep: SubStep? get() = steps.firstOrNull { !it.done }
+
+    /** With one step ticked (or not): the last one finishes the goal, and unticking one reopens it. */
+    fun withStep(stepId: String, done: Boolean): Goal {
+        val changed = steps.map { if (it.id == stepId) it.copy(done = done) else it }
+        return copy(steps = changed, done = changed.isNotEmpty() && changed.all { it.done })
+    }
 }
 
 /** The goals of one day (yyyy-MM-dd). */
@@ -70,6 +85,7 @@ object DayPlans {
 
     const val MAX_GOALS = 3
     const val MAX_EXTRAS = 12
+    const val MAX_STEPS = 6
 
     private const val ACTION_REMIND = "com.sweak.qralarm.plus.PLAN_REMIND"
     private const val ACTION_DONE = "com.sweak.qralarm.plus.PLAN_DONE"
@@ -141,9 +157,29 @@ object DayPlans {
         val target = get(prefs, addDays(fromDay, days))
         if (target.tasks.any { it.text.equals(text, ignoreCase = true) }) return true
         val asGoal = target.written.size < MAX_GOALS
-        val goal = Goal(text = text.trim(), minute = minute)
+        val goal = again(get(prefs, fromDay), text, minute)
         save(context, if (asGoal) target.copy(goals = target.written + goal) else target.copy(extras = target.extrasWritten + goal))
         return asGoal
+    }
+
+    /** What was left undone in [from], to try again: with the steps it had, if it still says the same. */
+    internal fun again(from: DayPlan, text: String, minute: Int): Goal = Goal(
+        text = text.trim(),
+        minute = minute,
+        steps = from.tasks.firstOrNull { it.text.trim().equals(text.trim(), ignoreCase = true) }?.steps.orEmpty(),
+        missed = true
+    )
+
+    /** Ticks a step of a goal. Returns true when that finishes the goal. */
+    fun setStep(context: Context, day: String, goalId: String, stepId: String, done: Boolean): Boolean {
+        val plan = get(PlusPrefs(context), day)
+        val before = plan.tasks.firstOrNull { it.id == goalId } ?: return false
+        val after = before.withStep(stepId, done)
+        save(context, plan.copy(
+            goals = plan.goals.map { if (it.id == goalId) after else it },
+            extras = plan.extras.map { if (it.id == goalId) after else it }
+        ))
+        return after.done && !before.done
     }
 
     fun setDone(context: Context, day: String, goalId: String, done: Boolean) {
@@ -384,8 +420,9 @@ object DayPlans {
             )
         )
         if (prefs.planFullScreen) {
-            AlarmLike.show(context, NOTIFICATION_ID, builder, GoalAlertActivity.intent(context, day, goal, test, early = early && minutesLeft > 0), RC_ALERT, canRepeat = !test)
+            AlarmLike.show(context, NOTIFICATION_ID, builder, GoalAlertActivity.intent(context, day, goal, test, early = early && minutesLeft > 0), RC_ALERT, canRepeat = !test, quietAtNight = !test)
         } else {
+            if (!test && com.sweak.qralarm.plus.routine.NightRoutine.resting(prefs)) builder.setSilent(true)
             try {
                 manager.notify(NOTIFICATION_ID, builder.build())
             } catch (_: SecurityException) {
@@ -528,7 +565,7 @@ object DayPlans {
     internal fun carried(from: DayPlan, to: DayPlan): DayPlan {
         fun fresh(goals: List<Goal>) = goals
             .filter { goal -> !goal.done && to.tasks.none { it.text.equals(goal.text, ignoreCase = true) } }
-            .map { it.copy(id = UUID.randomUUID().toString()) }
+            .map { it.copy(id = UUID.randomUUID().toString(), missed = true) }
         val goals = fresh(from.written)
         val room = (MAX_GOALS - to.written.size).coerceAtLeast(0)
         val extras = (goals.drop(room) + fresh(from.extrasWritten)).take((MAX_EXTRAS - to.extrasWritten.size).coerceAtLeast(0))

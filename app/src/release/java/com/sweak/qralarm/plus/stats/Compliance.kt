@@ -62,7 +62,7 @@ object Compliance {
                 kind,
                 applied = wins.size,
                 done = wins.count { it.second.done },
-                missed = wins.filter { !it.second.done }.map { Missed(it.first, it.second.detail) }.asReversed()
+                missed = wins.filter { !it.second.done }.map { Missed(it.first, it.second.detail + if (it.second.almost) " · casi" else "") }.asReversed()
             )
         }
 

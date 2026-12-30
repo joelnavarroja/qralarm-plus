@@ -75,6 +75,8 @@ import java.util.Calendar
 /** Which tab the plan screen opens on (the home card's "plan tomorrow" asks for the second). */
 internal object PlanNav {
     var openTomorrow = false
+    /** The goal (by its text) whose steps are to be written right away. */
+    var split: String? = null
 }
 
 private val PLACEHOLDERS = listOf("El más importante", "El segundo", "El tercero")
@@ -102,6 +104,15 @@ internal fun GoalsEditor(day: String, showDone: Boolean, onFocus: ((Goal) -> Uni
         goals = goals.toMutableList().also { it[index] = goal }
         dirty = true
         onChange(DayPlans.get(prefs, day).copy(goals = goals))
+    }
+
+    /** The same, with its moment when that finishes the goal. */
+    fun finish(index: Int, goal: Goal) {
+        val finished = goal.done && !goals[index].done
+        update(index, goal)
+        if (!finished) return
+        val all = goals.filter { it.text.isNotBlank() }.all { it.done }
+        CelebrateActivity.launch(context, if (all) CelebrateActivity.KIND_ALL_GOALS else CelebrateActivity.KIND_GOAL, goal.text)
     }
 
     LaunchedEffect(goals) {
@@ -137,17 +148,7 @@ internal fun GoalsEditor(day: String, showDone: Boolean, onFocus: ((Goal) -> Uni
                         Checkbox(
                             checked = goal.done,
                             enabled = goal.text.isNotBlank(),
-                            onCheckedChange = { done ->
-                                update(index, goal.copy(done = done))
-                                if (done) {
-                                    val all = goals.filter { it.text.isNotBlank() }.all { it.done }
-                                    CelebrateActivity.launch(
-                                        context,
-                                        if (all) CelebrateActivity.KIND_ALL_GOALS else CelebrateActivity.KIND_GOAL,
-                                        goal.text
-                                    )
-                                }
-                            }
+                            onCheckedChange = { done -> finish(index, goal.copy(done = done)) }
                         )
                     } else {
                         Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
@@ -203,6 +204,7 @@ internal fun GoalsEditor(day: String, showDone: Boolean, onFocus: ((Goal) -> Uni
                             Text("$count", style = MaterialTheme.typography.bodySmall, color = muted())
                         }
                     }
+                    StepsEditor(goal, showDone) { finish(index, it) }
                 }
             }
         }
@@ -338,6 +340,10 @@ internal fun ExtrasEditor(day: String, showDone: Boolean, onFocus: ((Goal) -> Un
                             )
                         }
                     }
+                    StepsEditor(goal, showDone) { changed ->
+                        store(extras.map { if (it.id == goal.id) changed else it })
+                        if (changed.done && !goal.done) CelebrateActivity.extraDone(context, goal.text)
+                    }
                 }
                 IconButton(onClick = { store(extras.filter { it.id != goal.id }) }) {
                     Icon(Icons.Rounded.Close, contentDescription = "Quitar «${goal.text}»", tint = muted(), modifier = Modifier.size(18.dp))
@@ -383,6 +389,66 @@ internal fun ExtrasEditor(day: String, showDone: Boolean, onFocus: ((Goal) -> Un
                 picking = null
             }
         )
+    }
+}
+
+/**
+ * The small steps of a goal: write them, tick them, take them out. Closed until asked for, and
+ * suggested when the goal was left undone the day before.
+ */
+@Composable
+private fun StepsEditor(goal: Goal, showDone: Boolean, onChange: (Goal) -> Unit) {
+    if (goal.text.isBlank()) return
+    var open by remember(goal.id) { mutableStateOf(PlanNav.split.equals(goal.text, ignoreCase = true)) }
+    var draft by remember(goal.id) { mutableStateOf("") }
+    LaunchedEffect(goal.id) { if (open) PlanNav.split = null }
+    if (goal.steps.isEmpty() && !open) {
+        if (goal.done) return
+        if (goal.missed) Text(
+            "Se te quedó pendiente. En pasos pequeños cuesta menos empezar.",
+            style = MaterialTheme.typography.bodySmall,
+            color = muted()
+        )
+        TextButton(colors = dialogButtonColors(), onClick = { open = true }) { Text("Dividir en pasos") }
+        return
+    }
+    fun add() {
+        val text = draft.trim()
+        if (text.isEmpty() || goal.steps.size >= DayPlans.MAX_STEPS) return
+        // A new step is something still to do: the goal is open again.
+        onChange(goal.copy(steps = goal.steps + com.sweak.qralarm.plus.plan.SubStep(text = text), done = false))
+        draft = ""
+    }
+    Column(Modifier.padding(bottom = 4.dp)) {
+        goal.steps.forEach { step ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (showDone) Checkbox(checked = step.done, onCheckedChange = { onChange(goal.withStep(step.id, it)) })
+                Text(
+                    if (showDone) step.text else "· ${step.text}",
+                    style = MaterialTheme.typography.bodyMedium.copy(textDecoration = if (step.done) TextDecoration.LineThrough else null),
+                    color = if (step.done) muted() else LocalContentColor.current,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(onClick = { onChange(goal.copy(steps = goal.steps.filter { it.id != step.id })) }) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Quitar el paso «${step.text}»", tint = muted(), modifier = Modifier.size(16.dp))
+                }
+            }
+        }
+        if (!goal.done && goal.steps.size < DayPlans.MAX_STEPS) Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = draft,
+                onValueChange = { draft = it.replace('\n', ' ').take(60) },
+                placeholder = { Text(if (goal.steps.isEmpty()) "Lo primero, en 5 minutos" else "Siguiente paso") },
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium,
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { add() }),
+                modifier = Modifier.weight(1f)
+            )
+            IconButton(onClick = { add() }, enabled = draft.isNotBlank()) {
+                Icon(Icons.Rounded.Add, contentDescription = "Añadir paso")
+            }
+        }
     }
 }
 
@@ -535,7 +601,7 @@ internal fun PlanScreen(scope: ModuleScope) {
         }
 
         if (!tomorrow && leftover.isNotEmpty()) {
-            item { LeftoverCard(scope, leftover) { editorKey++ } }
+            item { LeftoverCard(scope, leftover, inPlan = true) { editorKey++ } }
         }
 
         if (tomorrow) {
@@ -770,6 +836,11 @@ internal fun TodayCard(scope: ModuleScope) {
                 }
             }
             WordLines(scope)
+            if (evening) {
+                val wins = remember(scope.version) { com.sweak.qralarm.plus.stats.Wins.forDay(prefs, plan.day) }
+                wins.wins.filter { it.kind == com.sweak.qralarm.plus.stats.WinKind.GOALS || it.kind == com.sweak.qralarm.plus.stats.WinKind.WORD }
+                    .forEach { AlmostLine(scope, plan.day, it, it.kind.title) }
+            }
             NextUpLine(scope)
             RowDivider()
             FocusLine(scope)
@@ -847,11 +918,36 @@ private fun TaskLine(scope: ModuleScope, plan: DayPlan, goal: Goal) {
             Spacer(Modifier.width(12.dp))
         }
     }
+    if (!goal.done) goal.steps.forEach { step ->
+        fun tick(done: Boolean) {
+            if (DayPlans.setStep(context, plan.day, goal.id, step.id, done)) celebrate()
+            scope.refresh()
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(start = 32.dp).clickable { tick(!step.done) },
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Checkbox(checked = step.done, onCheckedChange = { tick(it) })
+            Text(
+                step.text,
+                style = MaterialTheme.typography.bodyMedium.copy(textDecoration = if (step.done) TextDecoration.LineThrough else null),
+                color = if (step.done) muted() else LocalContentColor.current,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(end = 12.dp)
+            )
+        }
+    }
 }
 
 /** What yesterday left undone, to bring to today one by one, all at once, or to let go. */
 @Composable
-private fun LeftoverCard(scope: ModuleScope, items: List<com.sweak.qralarm.plus.plan.Leftovers.Item>, onChange: () -> Unit) {
+private fun LeftoverCard(
+    scope: ModuleScope,
+    items: List<com.sweak.qralarm.plus.plan.Leftovers.Item>,
+    inPlan: Boolean = false,
+    onChange: () -> Unit
+) {
     fun bring(chosen: List<com.sweak.qralarm.plus.plan.Leftovers.Item>) {
         com.sweak.qralarm.plus.plan.Leftovers.bring(scope.context, chosen)
         onChange()
@@ -863,8 +959,17 @@ private fun LeftoverCard(scope: ModuleScope, items: List<com.sweak.qralarm.plus.
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(item.text, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    if (item.extra) Text("Extra", style = MaterialTheme.typography.bodySmall, color = muted())
+                    val detail = listOfNotNull(
+                        "Extra".takeIf { item.extra },
+                        "${item.stepsDone} de ${item.steps} pasos hechos".takeIf { item.steps > 0 }
+                    )
+                    if (detail.isNotEmpty()) Text(detail.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = muted())
                 }
+                if (item.steps == 0) TextButton(colors = dialogButtonColors(), onClick = {
+                    PlanNav.split = item.text
+                    bring(listOf(item))
+                    if (!inPlan) scope.open("plan")
+                }) { Text("En pasos") }
                 TextButton(colors = dialogButtonColors(), onClick = { bring(listOf(item)) }) { Text("Traer a hoy") }
             }
         }

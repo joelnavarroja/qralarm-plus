@@ -583,6 +583,8 @@ object Rewards {
 
     fun evening(context: Context) {
         val prefs = PlusPrefs(context)
+        // Already in bed: a fanfare can wait. What was earned is still there tomorrow evening.
+        if (com.sweak.qralarm.plus.routine.NightRoutine.resting(prefs)) return
         // Every reward earned and not yet celebrated: also the ones marked during the day by
         // [progress] (the home card, the good-morning screen…), which never got their moment.
         val all = progress(prefs).map { it.reward }
@@ -670,7 +672,7 @@ object Rewards {
         if (run.keyDay && !run.todayWon) {
             channel(context)
             val today = Wins.forDay(prefs, DayPlans.dayKey(prefs, 0))
-            val needed = (today.possible / 2 + 1 - today.achieved).coerceAtLeast(1)
+            val needed = today.needed.coerceAtLeast(1)
             val title = "Hoy es día clave"
             val prize = next(prefs)?.reward?.text?.let { " y seguir hacia «$it»" }.orEmpty()
             val text = "Ayer se escapó, y no pasa nada. Lo que cuenta es no fallar dos seguidos: " +

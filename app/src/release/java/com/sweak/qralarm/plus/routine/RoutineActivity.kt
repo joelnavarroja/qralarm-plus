@@ -110,6 +110,8 @@ private fun RoutineScreen(onClose: () -> Unit) {
         WaitingStep(snapshot, step, onClose = onClose, onStop = { confirmStop = true })
     } else if (step.isMove) {
         MoveStep(snapshot, step, now, onStop = { confirmStop = true })
+    } else if (step.mode == StepMode.AWAY) {
+        AwayStep(snapshot, step, onClose = onClose, onStop = { confirmStop = true })
     } else if (step.mode == StepMode.PLAN) {
         PlanStep(snapshot, step, isLast, onStop = { confirmStop = true })
     } else if (step.mode == StepMode.CREED) {
@@ -257,7 +259,12 @@ private fun RoutineScreen(onClose: () -> Unit) {
         AlertDialog(
             onDismissRequest = { confirmStop = false },
             title = { Text("¿Parar la rutina?") },
-            text = { Text("Se cancela lo que queda de la rutina de hoy.") },
+            text = {
+                Text(
+                    if (stopIsAlmost(snapshot.index, snapshot.total)) "Solo te falta «${step.title}»: contará como casi, la mitad de una victoria."
+                    else "Se cancela lo que queda de la rutina de hoy."
+                )
+            },
             confirmButton = {
                 TextButton(colors = dialogButtonColors(), onClick = {
                     confirmStop = false
@@ -371,6 +378,46 @@ private fun CreedStep(snapshot: RoutineEngine.Snapshot, step: RoutineStep, isLas
     }
 }
 
+/** Out (the gym): the routine waits, without a clock, and carries on when you are back. */
+@Composable
+private fun AwayStep(snapshot: RoutineEngine.Snapshot, step: RoutineStep, onClose: () -> Unit, onStop: () -> Unit) {
+    val context = LocalContext.current
+    val next = remember(snapshot.index) { RoutineEngine.nextTitle(context) }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .safeDrawingPadding()
+            .padding(24.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("Paso ${snapshot.index + 1} de ${snapshot.total}", style = MaterialTheme.typography.labelLarge)
+            Spacer(Modifier.height(8.dp))
+            LinearProgressIndicator(progress = { (snapshot.index + 1f) / snapshot.total }, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(56.dp))
+            Text(step.title, fontSize = 40.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(16.dp))
+            if (step.instructions.isNotBlank()) Text(step.instructions, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+            if (next != null) {
+                Spacer(Modifier.height(12.dp))
+                Text("Al volver: $next", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+            }
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Button(onClick = { RoutineEngine.next(context) }, modifier = Modifier.fillMaxWidth().height(72.dp)) {
+                Text("Ya he vuelto", fontSize = 24.sp)
+            }
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text("Me voy · cerrar esta pantalla") }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(colors = dialogButtonColors(), onClick = { RoutineEngine.next(context) }) { Text("Hoy no toca") }
+                if (snapshot.canStop) TextButton(colors = dialogButtonColors(), onClick = onStop) { Text("Parar rutina") }
+            }
+        }
+    }
+}
+
 /** A night step waiting for its time: nothing to do until then. */
 @Composable
 private fun WaitingStep(snapshot: RoutineEngine.Snapshot, step: RoutineStep, onClose: () -> Unit, onStop: () -> Unit) {
@@ -473,6 +520,7 @@ private fun MoveStep(snapshot: RoutineEngine.Snapshot, step: RoutineStep, now: L
     val camera = exercise == Exercise.PUSHUPS || exercise == Exercise.HAMSTRINGS
     var count by androidx.compose.runtime.saveable.rememberSaveable(step.id) { mutableStateOf(0) }
     var available by remember(step.id) { mutableStateOf(true) }
+    var phase by remember(step.id) { mutableStateOf(SquatDetector.Phase.STILL) }
     val nudge = remember(step.id) { MoveNudge(context, step) }
     fun rep() {
         if (count >= step.reps) return
@@ -485,7 +533,7 @@ private fun MoveStep(snapshot: RoutineEngine.Snapshot, step: RoutineStep, now: L
         }
     }
     androidx.compose.runtime.DisposableEffect(step.id) {
-        val counter = if (camera) null else MoveCounter(context, exercise) { rep() }
+        val counter = if (camera) null else MoveCounter(context, exercise, onPhase = { phase = it }) { rep() }
         available = counter?.available ?: true
         counter?.start()
         if (available) nudge.play()
@@ -530,6 +578,10 @@ private fun MoveStep(snapshot: RoutineEngine.Snapshot, step: RoutineStep, now: L
                 progress = { (count.toFloat() / step.reps).coerceIn(0f, 1f) },
                 modifier = Modifier.fillMaxWidth().height(10.dp)
             )
+            if (exercise == Exercise.SQUATS && available) {
+                Spacer(Modifier.height(12.dp))
+                com.sweak.qralarm.plus.wake.SquatPill(phase)
+            }
             if (snapshot.endsAt > 0) {
                 val remaining = ((snapshot.endsAt - now) / 1000).coerceAtLeast(0)
                 Spacer(Modifier.height(12.dp))

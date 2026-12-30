@@ -406,7 +406,7 @@ object Pomodoro {
             close = if (startAgain) "Ahora no" else "Vale"
         )
         // Rings once: a pomodoro's end never comes back again and again like a missed alarm.
-        AlarmLike.show(context, NOTIFICATION_DONE, builder, screen, RC_ALERT, canRepeat = false)
+        AlarmLike.show(context, NOTIFICATION_DONE, builder, screen, RC_ALERT, canRepeat = false, quietAtNight = false)
     }
 }
 

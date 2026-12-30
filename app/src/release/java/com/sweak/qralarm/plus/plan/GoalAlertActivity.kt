@@ -227,6 +227,7 @@ private fun GoalAlert(
         }
         Spacer(Modifier.height(12.dp))
         CalmTitle(goal.text)
+        goal.nextStep?.let { CalmText("Primero: ${it.text}") }
         if (position.isNotBlank()) CalmText(position)
         if (quote != null) CalmQuote(quote)
     }

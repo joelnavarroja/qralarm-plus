@@ -91,8 +91,24 @@ object AlarmLike {
      * full-screen reminder for [screen], rings, and opens [screen] directly when the protection
      * service is on (Android then lets the app open a screen over others).
      */
-    fun show(context: Context, id: Int, builder: NotificationCompat.Builder, screen: Intent, requestCode: Int, attempt: Int = 0, canRepeat: Boolean = true) {
+    fun show(
+        context: Context, id: Int, builder: NotificationCompat.Builder, screen: Intent, requestCode: Int,
+        attempt: Int = 0, canRepeat: Boolean = true,
+        /** False for what you have just asked for (a test, your own pomodoro): it rings even after the night routine. */
+        quietAtNight: Boolean = true
+    ) {
         val manager = context.getSystemService(NotificationManager::class.java)
+        if (quietAtNight && com.sweak.qralarm.plus.routine.NightRoutine.resting(PlusPrefs(context))) {
+            // The night routine is done: it is there to read, but it does not wake anybody up.
+            builder.setSilent(true)
+                .setContentIntent(PendingIntent.getActivity(context, requestCode, screen, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+            try {
+                manager.notify(id, builder.build())
+            } catch (_: SecurityException) {
+                /* notifications not allowed */
+            }
+            return
+        }
         val built = builder.build()
         val soundChannel = built.channelId
         val title = built.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()

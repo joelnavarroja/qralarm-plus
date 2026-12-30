@@ -7,10 +7,11 @@ import java.util.UUID
 
 /**
  * How a step ends: by its timer, by tapping "Hecho", by scanning a code somewhere else, or by
- * writing the goals of the day plan (today's in the morning, tomorrow's at night).
+ * writing the goals of the day plan (today's in the morning, tomorrow's at night). AWAY: you go
+ * out (the gym) and the routine waits, without a rush, until you are back.
  */
 @Serializable
-enum class StepMode { TIMER, MANUAL, SCAN, PLAN, CREED, MOVE }
+enum class StepMode { TIMER, MANUAL, SCAN, PLAN, CREED, MOVE, AWAY }
 
 /** MOVE steps: what the phone's sensors count. */
 enum class Exercise(val key: String, val label: String, val unit: String, val how: String) {
@@ -132,6 +133,20 @@ object RoutineStore {
         )
     )
 
+    /** Out to train between getting up and the shower: the routine waits until you are back. */
+    fun gymStep() = RoutineStep(
+        title = "Gimnasio",
+        instructions = "Coge la mochila y sal. La rutina te espera aquí.",
+        mode = StepMode.AWAY,
+        minutes = 0
+    )
+
+    /** [steps] with the gym right before the shower, or at the end without one. */
+    fun withGym(steps: List<RoutineStep>): List<RoutineStep> {
+        val shower = steps.indexOfFirst { "ducha" in it.title.lowercase() }
+        return steps.toMutableList().apply { add(if (shower < 0) size else shower, gymStep()) }
+    }
+
     /** The step that writes the day plan: tomorrow's at night, today's in the morning. */
     fun planStep(kind: RoutineKind) = RoutineStep(
         title = planTitle(kind),
@@ -201,3 +216,12 @@ object RoutineStore {
         if (kind == RoutineKind.NIGHT) prefs.nightRoutineJson = encoded else prefs.routineJson = encoded
     }
 }
+
+/**
+ * How long a routine waits for you before it is taken as left behind. Out at the gym nothing is
+ * tapped for hours: it still counts, as long as the morning does.
+ */
+internal fun resumeWindowMs(step: RoutineStep?): Long = (if (step?.mode == StepMode.AWAY) 6 else 3) * 3_600_000L
+
+/** On the last of several steps: stopping there leaves one single thing undone. */
+internal fun stopIsAlmost(index: Int, total: Int) = total >= 2 && index == total - 1

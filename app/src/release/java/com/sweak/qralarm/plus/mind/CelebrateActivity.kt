@@ -281,7 +281,7 @@ private fun Celebration(kind: String, what: String, onClose: () -> Unit) {
         )
     }
     // What this win means for the day: how close the day is, or what winning it brought.
-    val needed = (wins.possible / 2 + 1 - wins.achieved).coerceAtLeast(0)
+    val needed = wins.needed
     val meaning = remember {
         when {
             wins.won || wins.possible == 0 -> null
@@ -352,7 +352,7 @@ private fun Celebration(kind: String, what: String, onClose: () -> Unit) {
             }
             if (!keeping && (prizes.isNotEmpty() || wins.possible > 0)) {
                 Spacer(Modifier.height(18.dp))
-                RewardShowcase(prizes, tint, wins.achieved, wins.possible / 2 + 1)
+                RewardShowcase(prizes, tint, wins.achieved, if (wins.won) (wins.possible / 2 + 1).coerceAtMost(wins.achieved).coerceAtLeast(1) else wins.achieved + wins.needed)
             }
             if (stats.isNotEmpty()) {
                 Spacer(Modifier.height(18.dp))

@@ -170,6 +170,8 @@ object Bedtime {
         val now = System.currentTimeMillis()
         // A fixed bedtime: set tomorrow's reminders now that tonight's is done.
         if (atBedtime && isFixed(prefs)) reschedule(context, prefs.nextAlarmMillis)
+        // The night routine is already done, earlier than usual: nobody needs to be sent to bed.
+        if (com.sweak.qralarm.plus.routine.NightRoutine.doneTonight(prefs)) return
         // The alarm or the bedtimes may have changed since the reminder was set:
         val alarmAt = prefs.nextAlarmMillis
         val expected = nextBedtime(prefs, alarmAt, now - 5 * 60_000L)

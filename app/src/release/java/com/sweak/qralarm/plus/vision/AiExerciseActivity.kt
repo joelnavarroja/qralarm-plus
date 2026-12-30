@@ -403,18 +403,8 @@ class AiExerciseActivity : ComponentActivity() {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Big("$reps/$target", exercise.unit)
             Spacer(Modifier.height(16.dp))
-            val (text, color) = when (label) {
-                "up" -> exercise.upLabel to Color(0xFF7FD8A0)
-                "down" -> exercise.downLabel to Color(0xFFFFD27F)
-                "none" -> "No te veo: ponte en la imagen" to Color(0xFFFFB4A8)
-                else -> "Mirando…" to Color.White
-            }
-            Text(
-                text + if (label != null) " · ${(confidence * 100).toInt()} %" else "",
-                color = Color.Black,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.background(color, RoundedCornerShape(50)).padding(horizontal = 16.dp, vertical = 8.dp)
-            )
+            val status = PoseStatus.of(label, confidence)
+            StatusPill(status.text(exercise, confidence), status.color)
             Spacer(Modifier.height(16.dp))
             TextButton(onClick = { job?.cancel(); phase = Phase.DONE }) { Text("Parar", color = Color.White) }
         }

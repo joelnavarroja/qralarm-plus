@@ -86,8 +86,6 @@ object RoutineEngine {
         val paused: Boolean get() = pausedAt > 0
     }
 
-    private const val RESUME_WINDOW_MS = 3 * 3_600_000L
-
     private fun kind(prefs: PlusPrefs) = RoutineKind.of(prefs.routineKind)
 
     /** The running routine's own copy of its steps (settings edits apply from the next run). */
@@ -98,9 +96,9 @@ object RoutineEngine {
     fun isStale(prefs: PlusPrefs, now: Long = System.currentTimeMillis()): Boolean {
         if (!prefs.routineActive) return false
         val wait = prefs.routineWaitUntil
-        if (wait > 0) return now - wait !in -12 * 3_600_000L until RESUME_WINDOW_MS
+        if (wait > 0) return now - wait !in -12 * 3_600_000L until resumeWindowMs(null)
         val since = maxOf(prefs.routineStartedAt, prefs.routineTouchedAt)
-        return now - since !in 0 until RESUME_WINDOW_MS
+        return now - since !in 0 until resumeWindowMs(steps(prefs).getOrNull(prefs.routineStepIndex))
     }
 
     /** When a step with its own time is due: tonight (after midnight counts as tonight), or 0 if due now. */
@@ -137,6 +135,12 @@ object RoutineEngine {
             canPause = canPause(prefs, steps.getOrNull(index)),
             pauseEndsAt = if (prefs.routinePausedAt > 0) prefs.routineStepEndsAt else 0
         )
+    }
+
+    /** What comes after the current step, or null on the last one. */
+    fun nextTitle(context: Context): String? {
+        val prefs = PlusPrefs(context)
+        return steps(prefs).getOrNull(prefs.routineStepIndex + 1)?.title
     }
 
     /** Any step can be paused except a code with a deadline: that one is what gets you up. */
@@ -343,8 +347,10 @@ object RoutineEngine {
         val prefs = PlusPrefs(context)
         if (!prefs.routineActive) return true
         if (prefs.isRoutineLockActive()) return false
-        val current = steps(prefs).getOrNull(prefs.routineStepIndex)
-        finish(context, previous = current, completed = false)
+        val steps = steps(prefs)
+        // Only the last step was missing: that is «casi», not nothing.
+        if (stopIsAlmost(prefs.routineStepIndex, steps.size)) Wins.onRoutineAlmost(prefs, night = kind(prefs) == RoutineKind.NIGHT)
+        finish(context, previous = steps.getOrNull(prefs.routineStepIndex), completed = false)
         return true
     }
 
@@ -479,7 +485,7 @@ object RoutineEngine {
             secondary = if (waitingUntil > 0) null else ReminderActivity.Answer("Aplazar $SNOOZE_MINUTES min", ReminderActivity.ACTION_SNOOZE_ROUTINE),
             close = "Vale"
         )
-        AlarmLike.show(context, ALERT_ID, builder, screen, ALERT_REQUEST_CODE)
+        AlarmLike.show(context, ALERT_ID, builder, screen, ALERT_REQUEST_CODE, quietAtNight = false)
     }
 
     /** How the day goes, to close it well: " Hoy llevas 3 de 5 victorias: la rutina suma otra." */
@@ -678,6 +684,7 @@ object RoutineEngine {
         val text = step.instructions.ifBlank {
             when {
                 step.isScan -> "Escanea el código para seguir."
+                step.mode == StepMode.AWAY -> "Cuando vuelvas, sigue con el resto."
                 step.isMove -> "${step.reps} ${Exercise.of(step.exercise).unit}: el móvil las cuenta."
                 endsAt > 0 -> context.getString(R.string.plus_routine_timer_hint)
                 else -> context.getString(R.string.plus_routine_manual_hint)
@@ -705,11 +712,12 @@ object RoutineEngine {
         if (!step.isProof) {
             builder.addAction(
                 0,
-                context.getString(if (isLast) R.string.plus_routine_finish else R.string.plus_routine_done),
+                if (step.mode == StepMode.AWAY) "Ya he vuelto"
+                else context.getString(if (isLast) R.string.plus_routine_finish else R.string.plus_routine_done),
                 receiverIntent(context, ACTION_NEXT, 1)
             )
         }
-        if (canPause(PlusPrefs(context), step)) {
+        if (step.mode != StepMode.AWAY && canPause(PlusPrefs(context), step)) {
             builder.addAction(0, "Pausar", receiverIntent(context, ACTION_PAUSE, 3))
         }
         if (canStop) {

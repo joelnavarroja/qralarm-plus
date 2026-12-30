@@ -16,13 +16,16 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.lifecycle.awaitInstance
 import androidx.camera.viewfinder.core.ImplementationMode
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.StayCurrentLandscape
 import androidx.compose.material.icons.rounded.StayCurrentPortrait
 import androidx.compose.material3.*
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.*
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
@@ -43,6 +46,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import com.sweak.qralarm.plus.mind.Soundscape
 
 private const val MAX_SESSION_MS = 5 * 60_000L
 private const val NO_REPS_MS = 45_000L
@@ -164,6 +168,18 @@ private fun CameraSession(
     var surface by remember { mutableStateOf<SurfaceRequest?>(null) }
     var countdown by remember { mutableIntStateOf(0) }
     var cue by remember { mutableStateOf("Abriendo cámara…") }
+    // As in the test: what it sees right now, and how sure it is.
+    var pose by remember { mutableStateOf<String?>(null) }
+    var confidence by remember { mutableDoubleStateOf(0.0) }
+    var watched by remember { mutableStateOf(false) }
+    var flash by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { Soundscape.prepare() }
+    LaunchedEffect(count) {
+        if (count == 0) return@LaunchedEffect
+        flash = true
+        delay(600)
+        flash = false
+    }
     var rotation by remember { mutableIntStateOf(Surface.ROTATION_0) }
     val analysis = remember(front) {
         ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
@@ -207,6 +223,8 @@ private fun CameraSession(
             }
             countdown = 0
             cue = "Buscándote…"
+            pose = null
+            watched = true
             watching = true
             val startedAt = SystemClock.elapsedRealtime()
             var progressAt = startedAt
@@ -227,8 +245,12 @@ private fun CameraSession(
                 }
             ) { answer, counted, counter ->
                 val now = SystemClock.elapsedRealtime()
+                pose = answer.choice
+                confidence = answer.confidence
                 if (counted) {
                     progressAt = now
+                    // Heard from the floor, without looking at the screen.
+                    Soundscape.bowl(0.5f)
                     rep()
                 }
                 cue = when {
@@ -259,6 +281,7 @@ private fun CameraSession(
         } catch (_: Exception) {
             fail(if (watching) "No se pudo consultar la IA" else "Cámara no disponible")
         } finally {
+            watched = false
             analysis.clearAnalyzer()
             cameras?.unbind(preview, analysis)
             executor.shutdown()
@@ -274,6 +297,9 @@ private fun CameraSession(
                 modifier = Modifier.fillMaxSize()
             )
         }
+        val status = PoseStatus.of(pose, confidence)
+        // A frame seen at a glance from the floor: green or yellow, it sees you; red, it does not.
+        if (watched) Box(Modifier.fillMaxSize().border(10.dp, status.color))
         // Readable from the floor, also with the phone on its side.
         Column(
             Modifier
@@ -286,11 +312,22 @@ private fun CameraSession(
         ) {
             Text(
                 if (countdown > 0) "$countdown" else "$count / $target",
-                color = Color.White,
+                color = if (flash) PoseStatus.UP.color else Color.White,
                 fontSize = 84.sp,
                 fontWeight = FontWeight.Black,
                 maxLines = 1
             )
+            if (watched) {
+                LinearProgressIndicator(
+                    progress = { (count.toFloat() / target.coerceAtLeast(1)).coerceIn(0f, 1f) },
+                    color = PoseStatus.UP.color,
+                    trackColor = Color.White.copy(alpha = 0.2f),
+                    modifier = Modifier.fillMaxWidth().height(8.dp)
+                )
+                Spacer(Modifier.height(12.dp))
+                StatusPill(status.text(exercise, confidence), status.color, 18.sp)
+                Spacer(Modifier.height(8.dp))
+            }
             Text(cue, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
             val lying = rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270
             if (countdown > 0 && lying != exercise.landscape) Text(

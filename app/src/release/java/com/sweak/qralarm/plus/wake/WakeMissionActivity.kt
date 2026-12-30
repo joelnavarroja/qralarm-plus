@@ -111,6 +111,7 @@ private fun MissionScreen(onClose: () -> Unit) {
     val quietLeft = WakeMission.quietLeft()
     var lux by remember { mutableFloatStateOf(-1f) }
     var noCounter by remember { mutableStateOf(false) }
+    var phase by remember { mutableStateOf(com.sweak.qralarm.plus.routine.SquatDetector.Phase.STILL) }
     var reading by remember { mutableStateOf(false) }
     // The glass: «Empezar» gives 20 s to drink it before «Me lo he bebido» unlocks.
     var glassLeft by remember { mutableStateOf(-1) }
@@ -135,7 +136,7 @@ private fun MissionScreen(onClose: () -> Unit) {
     DisposableEffect(squatsNeeded) {
         if (squatsNeeded <= 0 || prefs.missionSquatsDone >= squatsNeeded) return@DisposableEffect onDispose { }
         val base = prefs.missionSquatsDone
-        val counter = MoveCounter(context, Exercise.SQUATS) { n ->
+        val counter = MoveCounter(context, Exercise.SQUATS, onPhase = { phase = it }) { n ->
             view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
             WakeMission.onSquats(context, base + n)
         }
@@ -257,7 +258,9 @@ private fun MissionScreen(onClose: () -> Unit) {
                     done = squats >= squatsNeeded,
                     progress = squats.toFloat() / squatsNeeded,
                     status = "$squats / $squatsNeeded"
-                )
+                ) {
+                    if (active && !noCounter) SquatPill(phase)
+                }
             }
             if (pushupsNeeded > 0) {
                 Challenge(
@@ -426,6 +429,17 @@ private fun MissionScreen(onClose: () -> Unit) {
             }
         }
     }
+}
+
+/** What the sensor notices right now: that it is following you, before the count moves. */
+@Composable
+internal fun SquatPill(phase: com.sweak.qralarm.plus.routine.SquatDetector.Phase) {
+    val status = when (phase) {
+        com.sweak.qralarm.plus.routine.SquatDetector.Phase.STILL -> com.sweak.qralarm.plus.vision.PoseStatus.LOOKING
+        com.sweak.qralarm.plus.routine.SquatDetector.Phase.DOWN -> com.sweak.qralarm.plus.vision.PoseStatus.DOWN
+        com.sweak.qralarm.plus.routine.SquatDetector.Phase.UP -> com.sweak.qralarm.plus.vision.PoseStatus.UP
+    }
+    com.sweak.qralarm.plus.vision.StatusPill(phase.label, status.color)
 }
 
 @Composable

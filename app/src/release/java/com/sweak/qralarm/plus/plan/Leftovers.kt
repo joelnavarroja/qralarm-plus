@@ -6,15 +6,17 @@ import com.sweak.qralarm.plus.PlusPrefs
 /** Only unfinished tasks and extras. Palabra dada already repeats on its own. */
 object Leftovers {
 
-    data class Item(val text: String, val extra: Boolean = false, val minute: Int = -1)
+    data class Item(val text: String, val extra: Boolean = false, val minute: Int = -1, val steps: Int = 0, val stepsDone: Int = 0)
 
     fun pending(prefs: PlusPrefs): List<Item> {
         val today = DayPlans.today(prefs)
         if (prefs.leftoversClosedDay == today.day) return emptyList()
         val day = DayPlans.dayKey(prefs, -1)
         val yesterday = DayPlans.get(prefs, day)
-        val tasks = yesterday.written.filter { !it.done }.map { Item(it.text.trim(), minute = it.minute) } +
-            yesterday.extrasWritten.filter { !it.done }.map { Item(it.text.trim(), extra = true, minute = it.minute) }
+        fun item(goal: Goal, extra: Boolean) =
+            Item(goal.text.trim(), extra, goal.minute, goal.steps.size, goal.steps.count { it.done })
+        val tasks = yesterday.written.filter { !it.done }.map { item(it, false) } +
+            yesterday.extrasWritten.filter { !it.done }.map { item(it, true) }
         val planned = (today.written + today.extrasWritten).map { it.text.trim().lowercase() }.toSet()
         return tasks.distinctBy { it.text.lowercase() }.filter { it.text.lowercase() !in planned }
     }
@@ -31,7 +33,8 @@ object Leftovers {
         main.forEach { DayPlans.moveGoal(context, yesterday, it.text, 1, it.time()) }
         if (extras.isNotEmpty()) {
             val today = DayPlans.today(prefs)
-            DayPlans.save(context, today.copy(extras = today.extrasWritten + extras.map { Goal(text = it.text, minute = it.time()) }))
+            val from = DayPlans.get(prefs, yesterday)
+            DayPlans.save(context, today.copy(extras = today.extrasWritten + extras.map { DayPlans.again(from, it.text, it.time()) }))
         }
     }
 

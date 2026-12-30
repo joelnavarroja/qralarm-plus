@@ -61,6 +61,13 @@ object NightRoutine {
     fun doneTonight(prefs: PlusPrefs): Boolean =
         com.sweak.qralarm.plus.stats.FocusLog.dayKey(System.currentTimeMillis() + prefs.clockOffset - 6 * 3_600_000L) in prefs.nightDoneDays
 
+    /**
+     * The night routine is done and no alarm has rung since: you may be asleep already, also when
+     * you did it early. Until then reminders wait in the notifications, without a sound.
+     */
+    fun resting(prefs: PlusPrefs): Boolean = doneTonight(prefs) && prefs.nightDoneAt > 0 &&
+        (com.sweak.qralarm.plus.stats.WakeLog.load(prefs).lastOrNull()?.ringAt ?: 0L) < prefs.nightDoneAt
+
     internal fun onStart(context: Context) {
         val prefs = PlusPrefs(context)
         // A morning routine left open all day (a manual step never tapped) gives way to the night one.

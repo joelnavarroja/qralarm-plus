@@ -87,7 +87,7 @@ object Reasons {
         val morning = WakeLog.load(prefs).lastOrNull { FocusLog.dayKey(it.ringAt + prefs.clockOffset) == day }
         val skip = mutableSetOf(WinKind.GOALS, WinKind.WORD)
         if (day >= today) skip.addAll(listOf(WinKind.JOURNAL, WinKind.NIGHT_ROUTINE))
-        val wins = Wins.forDay(prefs, day).wins.filter { it.applies && !it.done && it.kind !in skip }
+        val wins = Wins.forDay(prefs, day).wins.filter { it.applies && !it.done && !it.almost && it.kind !in skip }
             .map { Miss("win:${it.kind.name}", it.kind.title) }.toMutableList()
         if (morning?.isUp == true && (morning.rangAgain || morning.wakeChecksFailed > 0 || morning.snoozes > 0)) {
             wins += Miss("win:WAKE", when {

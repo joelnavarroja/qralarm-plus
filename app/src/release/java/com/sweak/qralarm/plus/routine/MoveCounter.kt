@@ -20,7 +20,13 @@ import kotlin.math.sqrt
  *
  * Steps: the phone's own step detector.
  */
-class MoveCounter(private val context: Context, private val exercise: Exercise, private val onCount: (Int) -> Unit) : SensorEventListener {
+class MoveCounter(
+    private val context: Context,
+    private val exercise: Exercise,
+    /** Squats: what the sensor notices right now, to see that it is following you. */
+    private val onPhase: (SquatDetector.Phase) -> Unit = {},
+    private val onCount: (Int) -> Unit
+) : SensorEventListener {
 
     private val manager = context.getSystemService(SensorManager::class.java)
     var count = 0
@@ -114,6 +120,7 @@ class MoveCounter(private val context: Context, private val exercise: Exercise, 
     private var gReady = false
     private val g = floatArrayOf(0f, 0f, SensorManager.GRAVITY_EARTH)
     private val detector = SquatDetector { bump() }
+    private var phase = SquatDetector.Phase.STILL
 
     private fun squatSample(x: Float, y: Float, z: Float, timestampNs: Long) {
         val norm = sqrt(g[0] * g[0] + g[1] * g[1] + g[2] * g[2])
@@ -121,6 +128,11 @@ class MoveCounter(private val context: Context, private val exercise: Exercise, 
         // Upwards acceleration (gravity points down in the sensor's reading of "up").
         val up = (x * g[0] + y * g[1] + z * g[2]) / norm
         detector.sample(up, timestampNs / 1_000_000L)
+        val now = detector.phase
+        if (now != phase) {
+            phase = now
+            onPhase(now)
+        }
     }
 }
 
@@ -129,6 +141,20 @@ class MoveCounter(private val context: Context, private val exercise: Exercise, 
  * Kept apart from the sensors so its rules are plain to read.
  */
 class SquatDetector(private val onRep: () -> Unit) {
+
+    /** For the screen only: the count does not depend on it. */
+    enum class Phase(val label: String) {
+        STILL("Listo: baja"), DOWN("Bajando"), UP("Subiendo")
+    }
+
+    val phase: Phase get() {
+        val first = lobes.firstOrNull()?.takeIf { last - lobes.last().end <= MAX_GAP_MS }
+        return when {
+            first?.sign == -1 && (lobes.size >= 2 || current?.sign == 1) -> Phase.UP
+            first?.sign == -1 || current?.sign == -1 -> Phase.DOWN
+            else -> Phase.STILL
+        }
+    }
 
     private class Lobe(val sign: Int, val start: Long, var end: Long, var area: Float, var peak: Float)
 

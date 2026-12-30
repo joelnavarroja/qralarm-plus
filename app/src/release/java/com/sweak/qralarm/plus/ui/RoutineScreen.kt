@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.Explore
@@ -197,6 +198,19 @@ internal fun RoutineScreen(scope: ModuleScope, kind: RoutineKind) {
             }
         }
 
+        if (kind == RoutineKind.MORNING && steps.none { it.mode == StepMode.AWAY }) item {
+            SettingsGroup("¿Entrenas por la mañana?") {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Añade el gimnasio antes de la ducha: la rutina te espera mientras entrenas y sigue al volver. El día que no vayas, pulsa «Hoy no toca».",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = muted()
+                    )
+                    OutlinedButton(onClick = { save(RoutineStore.withGym(steps)) }) { Text("Añadir gimnasio") }
+                }
+            }
+        }
+
         if (kind == RoutineKind.NIGHT && steps.none { com.sweak.qralarm.plus.mind.Guide.of(it.mediaLink) == com.sweak.qralarm.plus.mind.Guide.GRATITUDE }) item {
             SettingsGroup("Idea") {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -296,6 +310,7 @@ private fun stepIcon(step: RoutineStep): ImageVector = when (step.mode) {
     StepMode.PLAN -> Icons.Rounded.Flag
     StepMode.CREED -> Icons.Rounded.Explore
     StepMode.MOVE -> Icons.Rounded.FitnessCenter
+    StepMode.AWAY -> Icons.AutoMirrored.Rounded.DirectionsRun
 }
 
 private fun stepDetail(step: RoutineStep, kind: RoutineKind): String = buildList {
@@ -304,6 +319,7 @@ private fun stepDetail(step: RoutineStep, kind: RoutineKind): String = buildList
         StepMode.MANUAL -> add("hasta pulsar «Hecho»")
         StepMode.PLAN -> add(if (kind == RoutineKind.NIGHT) "objetivos de mañana" else "objetivos de hoy")
         StepMode.CREED -> add("leer mi código")
+        StepMode.AWAY -> add("fuera, hasta que vuelvas")
         StepMode.SCAN -> {
             add(if (step.code.isBlank()) "escanear · falta registrar el código" else "escanear código")
             if (kind == RoutineKind.MORNING && step.minutes > 0) add("${step.minutes} min o vuelve a sonar")
@@ -435,7 +451,8 @@ private fun StepEditor(
     // 0 right after the previous step, 1 after a wait, 2 at its own time (night)
     var start by remember { mutableStateOf(if (kind == RoutineKind.NIGHT && initial.atMinute >= 0) 2 else if (initial.waitMinutes > 0) 1 else 0) }
     var pickingTime by remember { mutableStateOf(false) }
-    val modes = listOf(StepMode.TIMER to "Tiempo", StepMode.MANUAL to "Hecho", StepMode.SCAN to "Código", StepMode.MOVE to "Mover", StepMode.PLAN to "Plan")
+    val modes = listOf(StepMode.TIMER to "Tiempo", StepMode.MANUAL to "Hecho", StepMode.SCAN to "Código", StepMode.MOVE to "Mover", StepMode.PLAN to "Plan") +
+        if (kind == RoutineKind.MORNING) listOf(StepMode.AWAY to "Salir") else emptyList()
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -453,22 +470,14 @@ private fun StepEditor(
                     modifier = Modifier.fillMaxWidth()
                 )
                 Text("Cómo se pasa al siguiente", style = MaterialTheme.typography.labelLarge)
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    modes.forEachIndexed { i, (value, label) ->
-                        SegmentedButton(
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    modes.forEach { (value, label) ->
+                        androidx.compose.material3.FilterChip(
                             selected = mode == value,
                             enabled = !lockCode,
                             onClick = { mode = value },
-                            shape = SegmentedButtonDefaults.itemShape(index = i, count = modes.size),
-                            icon = {}
-                        ) {
-                            Text(
-                                label,
-                                maxLines = 1,
-                                softWrap = false,
-                                style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.sp)
-                            )
-                        }
+                            label = { Text(label) }
+                        )
                     }
                 }
                 Text(
@@ -482,6 +491,7 @@ private fun StepEditor(
                         } else {
                             "Escribes o repasas los 3 objetivos de hoy, cada uno con su hora si quieres."
                         }
+                        StepMode.AWAY -> "Sales de casa (gimnasio, correr…) y la rutina te espera. Al volver pulsas «Ya he vuelto» y sigue con el paso siguiente."
                         StepMode.CREED -> "Lees tus principios, tu palabra dada y tu testamento; puedes retocarlos ahí mismo."
                     },
                     style = MaterialTheme.typography.bodySmall,

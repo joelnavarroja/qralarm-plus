@@ -76,9 +76,27 @@ internal fun WinKind.short(): String = when (this) {
 internal fun dayLine(day: DayWins): String {
     if (day.possible == 0) return "Hoy aún no hay nada que contar"
     if (day.achieved == day.possible) return "¡Día redondo! ${day.achieved} de ${day.possible}"
-    if (day.won) return "¡Día ganado! ${day.achieved} de ${day.possible}"
-    val needed = day.possible / 2 + 1 - day.achieved
-    return "${day.achieved} de ${day.possible} · te ${if (needed == 1) "falta 1" else "faltan $needed"} para ganar el día"
+    val almost = if (day.almost > 0) " y ${day.almost} casi" else ""
+    if (day.won) return "¡Día ganado! ${day.achieved} de ${day.possible}$almost"
+    return "${day.achieved} de ${day.possible}$almost · te ${if (day.needed == 1) "falta 1" else "faltan ${day.needed}"} para ganar el día"
+}
+
+/** A win with one single thing missing: «casi» is not a fail, it counts half. */
+@Composable
+internal fun AlmostLine(scope: ModuleScope, day: String, win: Win, label: String? = null, modifier: Modifier = Modifier) {
+    if (!win.canBeAlmost) return
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            (label?.let { "$it: " }.orEmpty()) + if (win.almost) "casi, cuenta la mitad" else "te falta solo una cosa",
+            style = MaterialTheme.typography.bodySmall,
+            color = if (win.almost) Ok else muted(),
+            modifier = Modifier.weight(1f)
+        )
+        TextButton(colors = dialogButtonColors(), onClick = {
+            Wins.setAlmost(scope.prefs, day, win.kind, !win.almost)
+            scope.refresh()
+        }) { Text(if (win.almost) "Quitar" else "Contar como casi") }
+    }
 }
 
 /** A win as a round badge: lit when done, outlined when still to do, faint when it does not count today. */
@@ -91,6 +109,7 @@ private fun WinBadge(win: Win, size: Int = 40) {
             .then(
                 when {
                     win.applies && win.done -> Modifier.background(Ok, CircleShape)
+                    win.almost -> Modifier.background(Ok.copy(alpha = 0.35f), CircleShape).border(1.5.dp, Ok, CircleShape)
                     win.applies -> Modifier.border(1.5.dp, content.copy(alpha = 0.55f), CircleShape)
                     else -> Modifier.background(content.copy(alpha = 0.05f), CircleShape)
                 }
@@ -219,6 +238,7 @@ internal fun WinsScreen(scope: ModuleScope) {
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (win.applies && win.done) Ok else muted()
                             )
+                            AlmostLine(scope, today.day, win)
                         }
                         val action = when {
                             win.done -> null
@@ -240,6 +260,15 @@ internal fun WinsScreen(scope: ModuleScope) {
                     color = if (today.won) Ok else muted(),
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)
                 )
+            }
+        }
+
+        // Often it is only the morning after that you look back: yesterday can still be a «casi».
+        val yesterday = week[week.size - 2]
+        val close = yesterday.wins.filter { it.canBeAlmost }
+        if (close.isNotEmpty()) item {
+            SettingsGroup("Ayer, por poco") {
+                close.forEach { AlmostLine(scope, yesterday.day, it, it.kind.title, Modifier.padding(start = 16.dp, end = 8.dp)) }
             }
         }
 
@@ -268,7 +297,7 @@ internal fun WinsScreen(scope: ModuleScope) {
                             }
                             week.forEach { day ->
                                 val win = day.wins.first { it.kind == kind }
-                                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { Dot(win.applies, win.done, 14) }
+                                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { Dot(win.applies, win.done, 14, win.almost) }
                             }
                         }
                     }
@@ -293,7 +322,7 @@ internal fun WinsScreen(scope: ModuleScope) {
             Note(
                 "Una sola puntuación: días ganados. Ganas el día con más de la mitad de lo que toca hoy (sin alarma no " +
                     "cuenta levantarse, sin plan no cuentan los objetivos). Todo suma ahí: levantarte, rutinas, plan, palabra " +
-                    "dada y el jardín del pomodoro. Tu nivel, tus premios y tu racha se miden en días ganados. " +
+                    "dada y el jardín del pomodoro. Si te falta solo una cosa, márcalo como casi: cuenta la mitad. Tu nivel, tus premios y tu racha se miden en días ganados. " +
                     "Fallar un día no pasa nada; dos seguidos, sí."
             )
         }
@@ -301,7 +330,7 @@ internal fun WinsScreen(scope: ModuleScope) {
 }
 
 @Composable
-private fun Dot(applies: Boolean, done: Boolean, size: Int) {
+private fun Dot(applies: Boolean, done: Boolean, size: Int, almost: Boolean = false) {
     val content = LocalContentColor.current
     Box(
         Modifier
@@ -309,6 +338,7 @@ private fun Dot(applies: Boolean, done: Boolean, size: Int) {
             .then(
                 when {
                     applies && done -> Modifier.background(Ok, CircleShape)
+                    almost -> Modifier.background(Ok.copy(alpha = 0.35f), CircleShape).border(1.5.dp, Ok, CircleShape)
                     applies -> Modifier.border(1.5.dp, content.copy(alpha = 0.5f), CircleShape)
                     else -> Modifier.background(content.copy(alpha = 0.08f), CircleShape)
                 }
