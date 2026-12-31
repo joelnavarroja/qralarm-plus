@@ -46,7 +46,7 @@ object Backup {
         "unlocked_until", "unlocks_used", "unlocks_night",
         "clock_offset", "clock_anchor_wall", "clock_anchor_elapsed", "last_user_action",
         "wake_check_alarm", "wake_check_due", "wake_check_deadline",
-        "update_exempt_until", "update_status", "next_alarm", "ringing_since", "bedtime_for",
+        "update_exempt_until", "update_status", "next_alarm", "ringing_since", "bedtime_for", "guard_seen_at", "guard_loss_logged", "guard_warned_for",
         "restore_pending", "backup_at", "limit_sessions"
     )
 

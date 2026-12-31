@@ -46,7 +46,7 @@ internal fun ProtectionStatus(scope: ModuleScope, showSwitch: Boolean = false) {
         if (showSwitch) {
             if (!running) RowDivider()
             SwitchSetting("Avisar si se pierde la accesibilidad", scope.prefs.guardReminders,
-                description = "Después de activarla, recibirás como máximo un recordatorio al día si sigue desconectada.") {
+                description = "Después de activarla, recibirás como máximo un recordatorio al día si sigue desconectada, y otro antes de dormir si tienes alarma.") {
                 scope.prefs.guardReminders = it
                 GuardAlert.monitor(context, it)
                 scope.refresh()

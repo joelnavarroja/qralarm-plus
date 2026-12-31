@@ -48,6 +48,7 @@ internal fun BugReportScreen(scope: ModuleScope) {
         appendLine("\n---")
         appendLine("Versión: ${runCatching { Updater.installedVersionName(context) }.getOrDefault("?")}")
         appendLine("Móvil: ${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE}")
+        appendLine("Protección: ${runCatching { com.sweak.qralarm.plus.guard.GuardWatch.status(context) }.getOrDefault("?")}")
         val diary = MorningDiary.events(scope.prefs).takeLast(15)
         if (diary.isNotEmpty()) {
             appendLine("\nÚltimo registro de la alarma:")

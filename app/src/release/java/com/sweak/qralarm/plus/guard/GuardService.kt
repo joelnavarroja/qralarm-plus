@@ -207,7 +207,8 @@ class GuardService : AccessibilityService() {
         // A ringing state saved before the service (or the phone) stopped is stale:
         val wasRingingSince = prefs.ringingSince
         if (!Upstream.isAlarmRinging(this)) prefs.ringingSince = 0L
-        MorningDiary.log(prefs, "Protección en marcha" + if (wasRingingSince > 0) " (estaba sonando al pararse)" else "")
+        GuardWatch.onConnected(this, prefs)
+        MorningDiary.log(prefs, GuardWatch.STARTED + if (wasRingingSince > 0) " (estaba sonando al pararse)" else "")
         recoverMissedMorning()
         prefs.bedtimeScheduledFor = -1L // reminders do not survive a reboot or an update
         prefs.planReminderAt = -1L
@@ -236,6 +237,7 @@ class GuardService : AccessibilityService() {
 
     /** The guard is being switched off: if that happens while it should protect, say so loudly. */
     override fun onUnbind(intent: Intent?): Boolean {
+        if (::prefs.isInitialized) GuardWatch.onUnbound(this, prefs, lastWindow.contains("settings"))
         if (::prefs.isInitialized && System.currentTimeMillis() >= prefs.updateExemptUntil &&
             (ringing || prefs.isLocked() || prefs.protectAlways)
         ) {
@@ -300,6 +302,8 @@ class GuardService : AccessibilityService() {
                     0L
                 }
                 prefs.nextAlarmMillis = next
+                prefs.guardSeenAt = now
+                GuardWatch.schedule(this@GuardService, prefs, next.takeIf { it > 0 })
                 try {
                     capCancelLock()
                 prefs.alarmsWithoutCancelLock = Upstream.allAlarms(this@GuardService).count {
@@ -550,6 +554,7 @@ class GuardService : AccessibilityService() {
 
         when (event.eventType) {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
+                if (!cls.contains("Toast")) lastWindow = pkg
                 if (prefs.calibrateUntil > now) recordCalibration(pkg, cls)
 
                 if (pkg == packageName && cls == Upstream.alarmActivityClassName && !ringing) {
@@ -579,6 +584,8 @@ class GuardService : AccessibilityService() {
         }
     }
 
+    /** The last window opened: tells, when the protection goes off, whether Settings was open. */
+    private var lastWindow = ""
     private var lastForeground: String? = null
 
     /** Only an actual foreground transition counts, never a toast, a timer tick or a child window. */

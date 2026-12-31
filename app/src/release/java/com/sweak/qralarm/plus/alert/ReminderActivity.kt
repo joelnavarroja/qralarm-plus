@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.NightsStay
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -130,6 +131,7 @@ class ReminderActivity : ComponentActivity() {
             }
             action == ACTION_ROUTINE -> com.sweak.qralarm.plus.routine.RoutineEngine.answerAlert(this)
             action == ACTION_SNOOZE_ROUTINE -> com.sweak.qralarm.plus.routine.RoutineEngine.snooze(this)
+            action == ACTION_PROTECTION -> com.sweak.qralarm.plus.ui.openProtectionSettings(this)
             action != null && action.startsWith(ACTION_OPEN) -> open(action.removePrefix(ACTION_OPEN))
         }
         close()
@@ -161,6 +163,7 @@ class ReminderActivity : ComponentActivity() {
         const val KIND_ROUTINE = "routine"
         const val KIND_KEY_DAY = "keyday"
         const val KIND_JOURNAL = "journal"
+        const val KIND_PROTECTION = "protection"
 
         const val ACTION_FOCUS = "focus"
         /** Ticks what the pomodoro was for, and celebrates it. */
@@ -172,6 +175,8 @@ class ReminderActivity : ComponentActivity() {
         const val ACTION_ROUTINE = "routine"
         /** The night routine's step comes back in a few minutes. */
         const val ACTION_SNOOZE_ROUTINE = "routine_snooze"
+        /** Android's accessibility settings, to switch the protection on. */
+        const val ACTION_PROTECTION = "protection"
         private const val ACTION_OPEN = "open:"
 
         fun open(key: String) = ACTION_OPEN + key
@@ -239,6 +244,7 @@ private fun Reminder(
                 ReminderActivity.KIND_WEEK -> Icons.Rounded.DateRange
                 ReminderActivity.KIND_KEY_DAY -> Icons.Rounded.EmojiEvents
                 ReminderActivity.KIND_JOURNAL -> Icons.Rounded.EditNote
+                ReminderActivity.KIND_PROTECTION -> Icons.Rounded.Shield
                 else -> Icons.Rounded.NightsStay
             }
         )

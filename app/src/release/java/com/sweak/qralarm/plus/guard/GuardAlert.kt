@@ -86,6 +86,7 @@ class GuardReminderWorker(context: Context, params: WorkerParameters) : Worker(c
             System.currentTimeMillis() < prefs.updateExemptUntil) return Result.success()
         // Give Android time to bind the service after boot or process startup.
         if (runAttemptCount == 0) return Result.retry()
+        runCatching { kotlinx.coroutines.runBlocking { GuardWatch.look(context, upFor = TimeUnit.HOURS.toMillis(1)) } }
         val state = context.getSharedPreferences("guard_alerts", Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
         if (!GuardService.isRunning() && now - state.getLong("last", 0L) >= TimeUnit.DAYS.toMillis(1)) {

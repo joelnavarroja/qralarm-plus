@@ -789,6 +789,18 @@ class PlusPrefs(context: Context) {
     var guardReminders: Boolean
         get() = sp.getBoolean("guard_reminders", true)
         set(v) = sp.edit { putBoolean("guard_reminders", v) }
+    /** The last minute the protection was on (guard/GuardWatch.kt). */
+    var guardSeenAt: Long
+        get() = sp.getLong("guard_seen_at", 0)
+        set(v) = sp.edit { putLong("guard_seen_at", v) }
+    /** Its loss is already in the diary; until it is on again. */
+    var guardLossLogged: Boolean
+        get() = sp.getBoolean("guard_loss_logged", false)
+        set(v) = sp.edit { putBoolean("guard_loss_logged", v) }
+    /** The alarm already warned about for having no protection. */
+    var guardWarnedFor: Long
+        get() = sp.getLong("guard_warned_for", 0)
+        set(v) = sp.edit { putLong("guard_warned_for", v) }
 
     // Pause before distracting apps (focus/PauseGate.kt)
     var pauseEnabled: Boolean

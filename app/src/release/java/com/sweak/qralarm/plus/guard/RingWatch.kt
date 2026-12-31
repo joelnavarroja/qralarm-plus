@@ -30,10 +30,13 @@ object RingWatch {
     private var ringing = false
     private var since = 0L
     private var alarmId: Long? = null
+    private var startedAt = 0L
+    private var lastLook = 0L
 
     fun start(context: Context) {
         if (started) return
         started = true
+        startedAt = android.os.SystemClock.elapsedRealtime()
         app = context.applicationContext
         handler.post(tick)
     }
@@ -54,6 +57,11 @@ object RingWatch {
         }
         val prefs = PlusPrefs(ctx)
         val now = System.currentTimeMillis()
+        val up = android.os.SystemClock.elapsedRealtime()
+        if (lastLook == 0L || up - lastLook > 30_000L) {
+            lastLook = up
+            scope.launch { runCatching { GuardWatch.look(ctx, upFor = up - startedAt) } }
+        }
         val ringingNow = Upstream.isAlarmRinging(ctx)
         if (ringingNow && !ringing) {
             ringing = true

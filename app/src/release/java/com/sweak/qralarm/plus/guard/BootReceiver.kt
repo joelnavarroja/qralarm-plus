@@ -47,6 +47,7 @@ class BootReceiver : BroadcastReceiver() {
                     // Alarms are gone after a reboot or an update: the pomodoro and the goal reminders.
                     Pomodoro.restore(context)
                     DayPlans.reschedule(context)
+                    runCatching { GuardWatch.schedule(context, prefs, Upstream.nextAlarmTimeMillis(context)) }
                     com.sweak.qralarm.plus.stats.WeekSummary.schedule(context)
                     com.sweak.qralarm.plus.stats.Rewards.schedule(context)
                 }
