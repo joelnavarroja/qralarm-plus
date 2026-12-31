@@ -86,7 +86,8 @@ class PlanWidget : AppWidgetProvider() {
                 }
                 views.setViewVisibility(viewId, View.VISIBLE)
                 val time = DayPlans.timeLabel(goal)?.let { "$it  " }.orEmpty()
-                views.setTextViewText(viewId, (if (goal.done) "✓  " else "○  ") + time + goal.text)
+                views.setTextViewText(viewId, (if (goal.done) "✓  " else "○  ") + time + goal.text +
+                    if (!goal.done && goal.steps.isNotEmpty()) " · ${goal.steps.count { it.done }}/${goal.steps.size}" else "")
                 views.setTextColor(viewId, if (goal.done) 0x80FFFFFF.toInt() else 0xFFFFFFFF.toInt())
                 views.setInt(viewId, "setPaintFlags", if (goal.done) Paint.STRIKE_THRU_TEXT_FLAG or Paint.ANTI_ALIAS_FLAG else Paint.ANTI_ALIAS_FLAG)
                 val tap = if (goal.done) open(context, "plan", 7_960 + index)

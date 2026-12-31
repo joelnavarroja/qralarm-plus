@@ -449,9 +449,9 @@ private fun StepsEditor(goal: Goal, showDone: Boolean, splitting: MutableList<St
         draft = ""
     }
     Column(Modifier.padding(bottom = 4.dp)) {
-        goal.steps.forEach { step ->
+        goal.steps.forEach { step -> androidx.compose.runtime.key(step.id) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                if (showDone) Checkbox(checked = step.done, onCheckedChange = { onChange(goal.withStep(step.id, it)) })
+                if (showDone) MiniWin(step.done) { Checkbox(checked = step.done, onCheckedChange = { onChange(goal.withStep(step.id, it)) }) }
                 else StepDot()
                 Text(
                     step.text,
@@ -463,7 +463,7 @@ private fun StepsEditor(goal: Goal, showDone: Boolean, splitting: MutableList<St
                     Icon(Icons.Rounded.Close, contentDescription = "Quitar el paso «${step.text}»", tint = muted(), modifier = Modifier.size(18.dp))
                 }
             }
-        }
+        } }
         if (room && writing) {
             val focus = remember { androidx.compose.ui.focus.FocusRequester() }
             LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
@@ -974,25 +974,31 @@ private fun TaskLine(scope: ModuleScope, plan: DayPlan, goal: Goal) {
         }
     }
     // Only the step that comes next: one thing at a time (all of them are in the plan).
-    if (!goal.done) goal.nextStep?.let { step ->
+    // Once ticked it stays a moment, for its small win, before the next one takes its place.
+    var ticked by remember(goal.id) { mutableStateOf<com.sweak.qralarm.plus.plan.SubStep?>(null) }
+    LaunchedEffect(ticked) { if (ticked != null) { delay(900); ticked = null } }
+    if (!goal.done) (ticked ?: goal.nextStep)?.let { step ->
+        val justDone = ticked != null
         fun tick() {
-            if (DayPlans.setStep(context, plan.day, goal.id, step.id, true)) celebrate()
+            if (justDone) return
+            if (DayPlans.setStep(context, plan.day, goal.id, step.id, true)) celebrate() else ticked = step
             scope.refresh()
         }
         Row(
             Modifier.fillMaxWidth().padding(start = 32.dp).clickable { tick() },
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Checkbox(checked = false, onCheckedChange = { tick() })
+            MiniWin(justDone) { Checkbox(checked = justDone, onCheckedChange = { tick() }) }
             Text(
                 step.text,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodyMedium.copy(textDecoration = if (justDone) TextDecoration.LineThrough else null),
+                color = if (justDone) muted() else LocalContentColor.current,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
             Text(
-                "paso ${goal.steps.indexOf(step) + 1} de ${goal.steps.size}",
+                goal.stepPosition(step.id),
                 style = MaterialTheme.typography.bodySmall,
                 color = muted(),
                 modifier = Modifier.padding(start = 8.dp, end = 12.dp)

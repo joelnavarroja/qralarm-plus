@@ -119,7 +119,8 @@ object DayTimeline {
                     prefs.planRemind -> "Te avisará a esta hora"
                     extra -> "Si te da tiempo"
                     else -> "Objetivo del día"
-                }.let { if (extra && it != "Si te da tiempo") "Extra · $it" else it },
+                }.let { if (extra && it != "Si te da tiempo") "Extra · $it" else it } +
+                    if (!goal.done && goal.steps.isNotEmpty()) " · ${goal.steps.count { it.done }} de ${goal.steps.size} pasos" else "",
                 done = goal.done,
                 goal = goal,
                 extra = extra

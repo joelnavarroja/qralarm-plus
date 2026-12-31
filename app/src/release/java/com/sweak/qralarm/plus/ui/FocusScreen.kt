@@ -117,7 +117,9 @@ internal fun FocusLine(scope: ModuleScope) {
                     style = MaterialTheme.typography.titleMedium
                 )
                 if (focus && prefs.focusTask.isNotBlank()) {
+                    val step = remember(scope.version) { Pomodoro.task(prefs)?.nextStepLine }
                     Text(prefs.focusTask, style = MaterialTheme.typography.bodySmall, color = muted(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (step != null) Text(step.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.bodySmall, color = muted(), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             } else {
                 Text("Pomodoro", style = MaterialTheme.typography.titleMedium)
@@ -158,15 +160,23 @@ internal fun FocusScreen(scope: ModuleScope) {
         val plan = DayPlans.today(prefs)
         val week = com.sweak.qralarm.plus.stats.WeeklyReview.current(prefs)
         listOf(
-            "Lo importante de hoy" to plan.written.filter { !it.done }.map { it.id to it.text },
-            "Si te da tiempo" to plan.extrasWritten.filter { !it.done }.map { it.id to it.text },
-            "Objetivos de la semana" to (week?.goals?.mapIndexedNotNull { i, g -> if (g.done) null else "week:${week.week}:$i" to g.text } ?: emptyList())
+            "Lo importante de hoy" to plan.written.filter { !it.done }.map { Triple(it.id, it.text, it.nextStepLine) },
+            "Si te da tiempo" to plan.extrasWritten.filter { !it.done }.map { Triple(it.id, it.text, it.nextStepLine) },
+            "Objetivos de la semana" to (week?.goals?.mapIndexedNotNull { i, g -> if (g.done) null else Triple("week:${week.week}:$i", g.text, null) } ?: emptyList())
         ).filter { it.second.isNotEmpty() }
     }
     val canFinishLast = remember(scope.version) {
         Pomodoro.isTaskOpen(prefs) && prefs.trustedNow() - prefs.focusLastEndAt < 3 * 3_600_000L
     }
     val grownToday = remember(scope.version) { FocusLog.doneOn(log, todayKey).size }
+    // What the pomodoro is for, when it is split into steps: they are ticked here too.
+    val stepped = remember(scope.version, phase) { Pomodoro.task(prefs)?.takeIf { it.steps.isNotEmpty() && !it.done } }
+    @Composable fun Steps() {
+        if (stepped != null) StepList(stepped, Modifier.padding(vertical = 8.dp), accent = BreakColor) { step, done ->
+            Pomodoro.tickStep(context, step.id, done)
+            scope.refresh()
+        }
+    }
 
     var task by remember { mutableStateOf("") }
     var goalId by remember { mutableStateOf("") }
@@ -207,6 +217,7 @@ internal fun FocusScreen(scope: ModuleScope) {
                                 style = MaterialTheme.typography.titleMedium,
                                 textAlign = TextAlign.Center
                             )
+                            Steps()
                             val blocked = when (prefs.focusBlockMode) {
                                 Pomodoro.BLOCK_ALL -> "Todo el móvil bloqueado hasta que florezca."
                                 Pomodoro.BLOCK_APPS -> when (val n = prefs.focusPackages.size) {
@@ -251,6 +262,7 @@ internal fun FocusScreen(scope: ModuleScope) {
                             )
                             Spacer(Modifier.height(16.dp))
                             if (Pomodoro.isTaskOpen(prefs)) {
+                                Steps()
                                 Button(
                                     onClick = { Pomodoro.markTaskDone(context); scope.refresh() },
                                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF5BD08A), contentColor = Color(0xFF0E2A18)),
@@ -276,6 +288,7 @@ internal fun FocusScreen(scope: ModuleScope) {
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
                                     Text("¿Terminaste «${prefs.focusTask}»?", style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
+                                    Steps()
                                     TextButton(onClick = { Pomodoro.markTaskDone(context); scope.refresh() }) {
                                         Text("¡Sí, hecho!", color = Color(0xFF5BD08A), fontWeight = FontWeight.Bold)
                                     }
@@ -309,7 +322,7 @@ internal fun FocusScreen(scope: ModuleScope) {
                                     color = muted(),
                                     modifier = Modifier.fillMaxWidth().padding(top = 10.dp)
                                 )
-                                options.forEach { (id, text) ->
+                                options.forEach { (id, text, step) ->
                                     val picked = goalId == id
                                     Row(
                                         Modifier
@@ -326,7 +339,16 @@ internal fun FocusScreen(scope: ModuleScope) {
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(if (picked) "✓" else "•", color = if (picked) accent else muted(), modifier = Modifier.width(20.dp))
-                                        Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Column {
+                                            Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            if (step != null) Text(
+                                                step.replaceFirstChar { it.uppercase() },
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = muted(),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
                                     }
                                 }
                             }

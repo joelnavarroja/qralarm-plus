@@ -77,7 +77,8 @@ class LimitActivity : ComponentActivity() {
         val state = AppLimit.state(prefs, pkg)
         if (state == AppLimit.State.FREE) return finish()
         val today = AppLimit.todayMillis(prefs, pkg)
-        val nextGoal = DayPlans.today(prefs).written.firstOrNull { !it.done && it.text.isNotBlank() }?.text
+        val nextGoal = DayPlans.today(prefs).written.firstOrNull { !it.done && it.text.isNotBlank() }
+            ?.let { goal -> goal.text + (goal.nextStep?.let { " · ahora toca: ${it.text}" } ?: "") }
         setContent {
             PlusTheme {
                 BackHandler { goHome() }

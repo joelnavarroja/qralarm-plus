@@ -23,7 +23,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.MusicNote
@@ -62,10 +64,13 @@ import androidx.compose.ui.unit.sp
 import com.sweak.qralarm.plus.PlusPrefs
 import com.sweak.qralarm.plus.mind.Soundscape
 import com.sweak.qralarm.plus.plan.DayPlans
+import com.sweak.qralarm.plus.plan.Goal
+import com.sweak.qralarm.plus.plan.SubStep
 import com.sweak.qralarm.plus.stats.FocusLog
 import com.sweak.qralarm.plus.ui.FocusPlant
 import com.sweak.qralarm.plus.ui.PlusActivity
 import com.sweak.qralarm.plus.ui.PlusTheme
+import com.sweak.qralarm.plus.ui.StepList
 import kotlinx.coroutines.delay
 
 /**
@@ -165,7 +170,12 @@ private fun Focus(onLeave: () -> Unit, onStop: () -> Unit) {
     val grownToday = remember(tick / 30) { FocusLog.doneOn(FocusLog.load(prefs), DayPlans.dayKey(prefs)).size }
     val focusing = phase == Pomodoro.FOCUS
     val accent = if (focusing) Leaf else Bloom
-    val taskOpen = remember(tick / 5) { Pomodoro.isTaskOpen(prefs) }
+    var ticks by remember { mutableIntStateOf(0) }
+    val taskOpen = remember(tick / 5, ticks) { Pomodoro.isTaskOpen(prefs) }
+    // With steps to tick, the plant makes room for them.
+    val stepped = remember(tick / 5, ticks) { Pomodoro.task(prefs)?.takeIf { it.steps.isNotEmpty() && !it.done } }
+    val dialSize = if (stepped == null) 300.dp
+    else (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.24f).coerceIn(110f, 220f).dp
 
     Box(
         Modifier
@@ -187,12 +197,12 @@ private fun Focus(onLeave: () -> Unit, onStop: () -> Unit) {
                 Spacer(Modifier.weight(1f))
                 if (focusing) SoundMenu(prefs) else Spacer(Modifier.size(48.dp))
             }
-            Spacer(Modifier.weight(0.35f))
-            Box(Modifier.size(300.dp), contentAlignment = Alignment.Center) {
+            if (stepped == null) Spacer(Modifier.weight(0.35f))
+            Box(Modifier.size(dialSize), contentAlignment = Alignment.Center) {
                 androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) { dial(progress, accent) }
                 FocusPlant(
                     if (focusing) progress else 1f,
-                    Modifier.size(200.dp),
+                    Modifier.size(dialSize * 2 / 3),
                     variant = if (focusing) grownToday else (grownToday - 1).coerceAtLeast(0),
                     alive = true
                 )
@@ -200,7 +210,7 @@ private fun Focus(onLeave: () -> Unit, onStop: () -> Unit) {
             Spacer(Modifier.height(4.dp))
             Text(
                 clock(remaining),
-                fontSize = 76.sp,
+                fontSize = if (stepped == null) 76.sp else 56.sp,
                 fontWeight = FontWeight.Thin,
                 color = Ink,
                 style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
@@ -211,16 +221,24 @@ private fun Focus(onLeave: () -> Unit, onStop: () -> Unit) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = accent.copy(alpha = 0.85f)
             )
-            Spacer(Modifier.height(18.dp))
-            TaskCard(
+            Spacer(Modifier.height(if (stepped == null) 18.dp else 12.dp))
+            // The card takes the room left and scrolls inside: the buttons below never leave the screen.
+            Box(if (stepped == null) Modifier else Modifier.weight(1f)) { TaskCard(
                 label = if (focusing) "AHORA MISMO" else "AHORA",
                 text = if (focusing) prefs.focusTask.ifBlank { "Una sola cosa. Sin el móvil." }
                 else if (Pomodoro.isLongBreak(prefs)) "Sal a caminar o estírate: te lo has ganado."
                 else "Levántate, bebe agua y mira lejos.",
                 accent = accent,
-                done = if (taskOpen) ({ com.sweak.qralarm.plus.alert.AlarmLike.silence(context); Pomodoro.markTaskDone(context); tick++ }) else null
-            )
-            Spacer(Modifier.weight(1f))
+                done = if (taskOpen) ({ com.sweak.qralarm.plus.alert.AlarmLike.silence(context); Pomodoro.markTaskDone(context); ticks++ }) else null,
+                stepped = stepped,
+                stepsTitle = if (focusing) null else prefs.focusTask,
+                onStep = { step, done ->
+                    com.sweak.qralarm.plus.alert.AlarmLike.silence(context)
+                    Pomodoro.tickStep(context, step.id, done)
+                    ticks++
+                }
+            ) }
+            if (stepped == null) Spacer(Modifier.weight(1f)) else Spacer(Modifier.height(10.dp))
             Garden(grownToday, prefs.focusDailyGoal)
             Spacer(Modifier.height(14.dp))
             if (focusing) {
@@ -337,7 +355,16 @@ private fun Pill(text: String, accent: Color) {
 }
 
 @Composable
-private fun TaskCard(label: String, text: String, accent: Color, done: (() -> Unit)?) {
+private fun TaskCard(
+    label: String,
+    text: String,
+    accent: Color,
+    done: (() -> Unit)?,
+    stepped: Goal?,
+    /** Whose steps they are, when [text] is about something else (the rest). */
+    stepsTitle: String?,
+    onStep: (SubStep, Boolean) -> Unit
+) {
     Column(
         Modifier
             .fillMaxWidth()
@@ -345,8 +372,32 @@ private fun TaskCard(label: String, text: String, accent: Color, done: (() -> Un
             .border(1.dp, Ink.copy(alpha = 0.08f), RoundedCornerShape(22.dp))
             .padding(horizontal = 18.dp, vertical = 14.dp)
     ) {
-        Text(label, style = MaterialTheme.typography.labelSmall, letterSpacing = 1.5.sp, color = Ink.copy(alpha = 0.45f))
-        Text(text, style = MaterialTheme.typography.titleLarge, color = Ink, modifier = Modifier.padding(top = 4.dp))
+        Row {
+            Text(label, style = MaterialTheme.typography.labelSmall, letterSpacing = 1.5.sp, color = Ink.copy(alpha = 0.45f), modifier = Modifier.weight(1f))
+            if (stepped != null) Text(
+                "${stepped.steps.count { it.done }} de ${stepped.steps.size} pasos",
+                style = MaterialTheme.typography.labelSmall,
+                color = accent
+            )
+        }
+        Text(
+            text,
+            style = if (stepped == null) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
+            color = Ink,
+            modifier = Modifier.padding(top = 4.dp)
+        )
+        if (stepped != null) {
+            val scroll = rememberScrollState()
+            Column(Modifier.weight(1f, fill = false).padding(top = 4.dp).verticalScroll(scroll)) {
+                if (!stepsTitle.isNullOrBlank()) Text(
+                    stepsTitle,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Ink.copy(alpha = 0.6f),
+                    modifier = Modifier.padding(top = 6.dp)
+                )
+                StepList(stepped, ink = Ink, accent = accent, follow = true, onTick = onStep)
+            }
+        }
         if (done != null) {
             TextButton(onClick = done, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
                 Text("✓  ¡Lo he terminado!", color = accent, fontWeight = FontWeight.SemiBold)

@@ -216,6 +216,29 @@ object Pomodoro {
     private fun weekRef(id: String): Pair<String, Int>? =
         id.takeIf { it.startsWith("week:") }?.split(":")?.takeIf { it.size == 3 }?.let { it[1] to (it[2].toIntOrNull() ?: return null) }
 
+    /** What the focus is for, when it is something of today's plan (with its steps). */
+    fun task(prefs: PlusPrefs): com.sweak.qralarm.plus.plan.Goal? = prefs.focusGoalId.takeIf { it.isNotBlank() }?.let { id ->
+        com.sweak.qralarm.plus.plan.DayPlans.today(prefs).tasks.firstOrNull { it.id == id }
+    }
+
+    /** Ticks a step of what the focus is for; the last one finishes it, with its celebration. */
+    fun tickStep(context: Context, stepId: String, done: Boolean) {
+        val prefs = PlusPrefs(context)
+        val goal = task(prefs) ?: return
+        val plans = com.sweak.qralarm.plus.plan.DayPlans
+        val plan = plans.today(prefs)
+        if (!plans.setStep(context, plan.day, goal.id, stepId, done)) return
+        val celebrate = com.sweak.qralarm.plus.mind.CelebrateActivity
+        if (plan.isExtra(goal.id)) celebrate.extraDone(context, goal.text) else celebrate.goalDone(context, plan.day, goal.text)
+        prefs.focusGoalId = ""
+    }
+
+    /** The step the focus is on is another one now: its notification says so. */
+    internal fun stepChanged(context: Context) {
+        val prefs = PlusPrefs(context)
+        if (isFocus(prefs)) showRunning(context, prefs)
+    }
+
     /** The focus was for something on today's plan or this week's goals that is not done yet. */
     fun isTaskOpen(prefs: PlusPrefs): Boolean {
         val id = prefs.focusGoalId
@@ -253,7 +276,7 @@ object Pomodoro {
         prefs.focusGoalId = ""
     }
 
-    private fun taskLine(prefs: PlusPrefs) = prefs.focusTask.takeIf { it.isNotBlank() }?.let { "«$it»" }
+    private fun taskLine(prefs: PlusPrefs) = prefs.focusTask.takeIf { it.isNotBlank() }?.let { "«$it»" + (task(prefs)?.nextStepLine?.let { step -> " · $step" } ?: "") }
 
     private fun enter(context: Context, prefs: PlusPrefs, phase: String, minutes: Int) {
         val trusted = prefs.trustedNow()

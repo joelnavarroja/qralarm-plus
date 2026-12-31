@@ -274,7 +274,8 @@ private fun GoodMorning(withRoutine: Boolean, onClose: () -> Unit) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     goals.forEachIndexed { i, g ->
                         Text(
-                            "${i + 1}. ${g.text}" + (DayPlans.timeLabel(g)?.let { " · $it" } ?: ""),
+                            "${i + 1}. ${g.text}" + (DayPlans.timeLabel(g)?.let { " · $it" } ?: "") +
+                                (g.nextStep?.let { " · primero: ${it.text}" } ?: ""),
                             style = MaterialTheme.typography.bodyLarge
                         )
                     }

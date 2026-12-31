@@ -152,12 +152,16 @@ internal fun WordMoments(prefs: PlusPrefs, item: WordItem, version: Int, modifie
     androidx.compose.foundation.layout.FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         item.moments.forEachIndexed { index, minute ->
             val done = remember(version, item) { Word.isMomentDone(prefs, item, index) }
-            androidx.compose.material3.FilterChip(
-                selected = done,
-                onClick = { onToggle(index) },
-                label = { Text("${Word.momentName(minute)} · ${AppBlocker.minuteLabel(minute)}") },
-                leadingIcon = if (done) ({ Icon(Icons.Rounded.CheckCircle, contentDescription = "Hecho", tint = Ok) }) else null
-            )
+            androidx.compose.runtime.key(item.id, minute) {
+                MiniWin(done, from = 20.dp) {
+                    androidx.compose.material3.FilterChip(
+                        selected = done,
+                        onClick = { onToggle(index) },
+                        label = { Text("${Word.momentName(minute)} · ${AppBlocker.minuteLabel(minute)}") },
+                        leadingIcon = if (done) ({ Icon(Icons.Rounded.CheckCircle, contentDescription = "Hecho", tint = Ok) }) else null
+                    )
+                }
+            }
         }
     }
 }

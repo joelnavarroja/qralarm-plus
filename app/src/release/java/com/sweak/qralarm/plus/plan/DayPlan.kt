@@ -49,6 +49,11 @@ data class Goal(
 ) {
     val hasTime: Boolean get() = minute >= 0
     val nextStep: SubStep? get() = steps.firstOrNull { !it.done }
+    /** "paso 2 de 4: Escribir la intro", or null with no step left to do. */
+    val nextStepLine: String? get() = nextStep?.let { "${stepPosition(it.id)}: ${it.text}" }
+
+    /** "paso 2 de 4" */
+    fun stepPosition(stepId: String): String = "paso ${steps.indexOfFirst { it.id == stepId } + 1} de ${steps.size}"
 
     /** With one step ticked (or not): the last one finishes the goal, and unticking one reopens it. */
     fun withStep(stepId: String, done: Boolean): Goal {
@@ -131,13 +136,18 @@ object DayPlans {
     fun save(context: Context, plan: DayPlan) {
         val prefs = PlusPrefs(context)
         val cutoff = dayKey(prefs, -KEEP_DAYS)
-        val others = loadAll(prefs).filter { it.day != plan.day && it.day >= cutoff }
+        val saved = loadAll(prefs)
+        val others = saved.filter { it.day != plan.day && it.day >= cutoff }
         val goals = plan.goals.take(MAX_GOALS)
         val extras = plan.extrasWritten.take(MAX_EXTRAS)
         val all = if (goals.none { it.text.isNotBlank() } && extras.isEmpty()) others
         else others + plan.copy(goals = goals, extras = extras)
         prefs.planJson = json.encodeToString(all.sortedBy { it.day })
         reschedule(context)
+        // The pomodoro's notification says the step it is on.
+        val focusId = prefs.focusGoalId
+        fun step(of: DayPlan?) = of?.tasks?.firstOrNull { it.id == focusId }?.nextStepLine
+        if (focusId.isNotBlank() && step(saved.firstOrNull { it.day == plan.day }) != step(plan)) Pomodoro.stepChanged(context)
     }
 
     /** [day] plus [days] ("yyyy-MM-dd"). */
@@ -391,7 +401,7 @@ object DayPlans {
             early -> "A las ${timeLabel(goal)}. Cierra lo que estés haciendo y prepárate."
             Pomodoro.isFocus(prefs) -> "Lo tenías para las ${timeLabel(goal)}. Cuando acabe este pomodoro, a por ello."
             else -> "Lo tenías para las ${timeLabel(goal)}. Un pomodoro y empiezas con buen pie."
-        }
+        } + (goal.nextStep?.takeIf { !test }?.let { " Primero: ${it.text}." } ?: "")
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_qralarm)
             .setColor(com.sweak.qralarm.plus.PlusNotify.ACCENT)

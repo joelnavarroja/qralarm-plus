@@ -80,7 +80,8 @@ class PauseActivity : ComponentActivity() {
         val soft = intent.getBooleanExtra(EXTRA_SOFT_BLOCK, false)
         val prefs = PlusPrefs(this)
         val label = AppBlocker.cachedLabel(this, pkg)
-        val nextGoal = DayPlans.today(prefs).written.firstOrNull { !it.done && it.text.isNotBlank() }?.text
+        val nextGoal = DayPlans.today(prefs).written.firstOrNull { !it.done && it.text.isNotBlank() }
+            ?.let { goal -> goal.text + (goal.nextStep?.let { " · ahora toca: ${it.text}" } ?: "") }
         setContent {
             PlusTheme {
                 BackHandler { stayOut(prefs, pkg) }
